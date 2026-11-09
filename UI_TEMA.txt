@@ -1,0 +1,15 @@
+Aragi Studio — Sky Black (CP020)
+8 November 2026
+
+Mayoritas UI tetap hitam/charcoal. Putih digunakan untuk teks, biru langit untuk tombol, navigasi aktif, tautan, dan fokus.
+
+Latar: #0D1117
+Sidebar: #0B0F14
+Panel: #171C23
+Teks utama: #F3F7FB
+Teks sekunder: #A8B5C4
+Aksen biru langit: #7DD3FC
+Fokus/hover biru: #38BDF8
+Teks tombol: #0B2538
+
+Engine CP020, logo asli, dan gate generate berbayar tidak diubah oleh pembaruan tema ini.
