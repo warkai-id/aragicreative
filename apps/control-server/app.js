@@ -603,7 +603,7 @@ $('image-from-plan').addEventListener('click',()=>{
  const p=activeWorkspace?.prompts?.find(p=>p.shotId===$('image-shot').value)||activeWorkspace?.prompts?.[0];if(!p){$('image-status').textContent='Prepare a project in Projects & Story first.';return;}
  $('image-prompt').value=p.prompt;$('image-shot').value=p.shotId;updatePromptCount('image-prompt');$('image-status').textContent='Deskripsi dari '+p.shotId+' siap disunting.';
 });
-$('image-to-video').addEventListener('click',()=>{transferVideoPrompt($('image-prompt').value,'image-status');});
+$('image-to-video').addEventListener('click',()=>{if(window.AragiImageStudio){window.AragiImageStudio.toVideo();return;}transferVideoPrompt($('image-prompt').value,'image-status');});
 // CP-012: Two independent encrypted key groups, with provider-aware dry-run routing.
 let keyPoolData=null;
 async function keyPoolsLoad(){

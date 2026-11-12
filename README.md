@@ -1,4 +1,8 @@
-## Latest: Aragi cinematic workflow (CP032)
+## Latest: Image Studio and Aragi header (CP033)
+
+The sidebar now shows the Aragi logo alone; the original ARAGI / STUDIO wordmark is in the header. Image Studio shares Workflow shot size, framing and angle choices and compiles them into its prompt. One image reference slot is ready by default, with additional slots up to ten; direction and ordered references persist in image drafts and team packages. Common image formats normalize locally when supported by the installed decoder. Paid image generation remains OFF. See [CP033 details and validation](checkpoints/CP-033.md).
+
+## Aragi cinematic workflow (CP032)
 
 The approved production workflow is integrated into the local Aragi application: separate medium/realism/genre, seven visual/audio profile groups, per-shot direction and locks, scoped asset references, and single/multishot/auto prompt packaging. Live action enforces **Realism / Photorealistic**. No paid calls are made by local checks; generation still requires the existing provider activation and explicit cost confirmation.
 

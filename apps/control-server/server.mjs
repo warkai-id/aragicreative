@@ -1,3 +1,4 @@
+import {importImage} from './image-import.mjs';
 import {createWorkflowStore,localWorkflowPlan,validateWorkflow,workflowTimeline,reconcileWorkflowReferences} from './workflow-store.mjs';
 import {extractWorkflowDocument} from './workflow-documents.mjs';
 import {runWorkflowLlm} from './workflow-llm.mjs';
@@ -75,7 +76,7 @@ export function createLocalConsole({host='127.0.0.1',port=4184,teamLogin=false,a
  const sessions=new Map(),failed=new Map();const originSet=new Set([`http://127.0.0.1:${port}`,`http://localhost:${port}`,`http://[::1]:${port}`]);
  const denyKey=(a,b)=>{const h1=createHash('sha256').update(String(a)).digest(),h2=createHash('sha256').update(String(b)).digest();return !timingSafeEqual(h1,h2);};
  function session(req){const cookie=req.headers.cookie||'';const m=/(?:^|;\s*)aragi_session=([a-f0-9]{64})(?:;|$)/.exec(cookie);if(!m)return null;const s=sessions.get(m[1]);if(!s)return null;if(s.expires<Date.now()){sessions.delete(m[1]);return null;}return s;}
- const security={ 'cache-control':'no-store, max-age=0','x-content-type-options':'nosniff','x-frame-options':'DENY','referrer-policy':'no-referrer','permissions-policy':'camera=(), microphone=(), geolocation=()', 'content-security-policy':"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; media-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"};
+ const security={ 'cache-control':'no-store, max-age=0','x-content-type-options':'nosniff','x-frame-options':'DENY','referrer-policy':'no-referrer','permissions-policy':'camera=(), microphone=(), geolocation=()', 'content-security-policy':"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' blob:; media-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"};
  const server=http.createServer(async(req,res)=>{
   const send=(status,payload,extra={})=>{res.writeHead(status,{'content-type':'application/json; charset=utf-8',...security,...extra});res.end(JSON.stringify(payload));};
   const fail=(status,code)=>send(status,{error:code});
@@ -103,8 +104,9 @@ export function createLocalConsole({host='127.0.0.1',port=4184,teamLogin=false,a
    if(req.method==='GET'&&p==='/internal.js'){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8',...security});res.end(await readFile(join(dir,'internal.js')));return;}
    if(req.method==='GET'&&p==='/app.js'){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8',...security});res.end(await readFile(join(dir,'app.js')));return;}
    if(req.method==='GET'&&p==='/api/health')return send(200,{ok:true,mode:'local_operator',production:false,paidCallsEnabled:(liveEnabled&&capabilityVerified)||(activation?(await activation.status({cachedOnly:true})).ready:(aiideVideoEnabled&&aiideVideoCapabilityVerified))||(ttsEnabled&&(ttsCapabilityVerified||aiideTtsCapabilityVerified))});
+   if(req.method==='GET'&&p==='/image-studio.js'){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8',...security});res.end(await readFile(join(dir,'image-studio.js')));return;}
    if(req.method==='GET'&&p==='/workflow.js'){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8',...security});res.end(await readFile(join(dir,'workflow.js')));return;}
-   if(req.method==='GET'&&/^\/workflow-core\/(index|profile|intent|grades|camera)\.mjs$/.test(p)){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8',...security});res.end(await readFile(resolve(dir,'../../packages/workflow/src',p.split('/').at(-1))));return;}
+   if(req.method==='GET'&&/^\/workflow-core\/(index|profile|intent|grades|camera|image)\.mjs$/.test(p)){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8',...security});res.end(await readFile(resolve(dir,'../../packages/workflow/src',p.split('/').at(-1))));return;}
    if(req.method==='GET'&&/^\/workflow-(cinematic-ui|visual|diagram)\.mjs$/.test(p)){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8',...security});res.end(await readFile(join(dir,p.slice(1))));return;}
    if(req.method==='GET'&&p==='/workflow-cinematic.css'){res.writeHead(200,{'content-type':'text/css; charset=utf-8',...security});res.end(await readFile(join(dir,'workflow-cinematic.css')));return;}
    if(req.method==='GET'&&/^\/workflow-styles\/[a-z0-9-]+\.jpg$/.test(p)){res.writeHead(200,{'content-type':'image/jpeg',...security});res.end(await readFile(join(dir,'workflow-styles',p.split('/').at(-1))));return;}
@@ -281,6 +283,13 @@ export function createLocalConsole({host='127.0.0.1',port=4184,teamLogin=false,a
    if(req.method==='GET'&&p==='/api/seedance/assets'){const projectId=await currentProject();return send(200,{assets:seedance.listAssets().filter(a=>!a.projectId||a.projectId===projectId)});}
    if(req.method==='POST'&&/^\/api\/seedance\/assets\/[a-f0-9]{24}\/reference$/.test(p)){const {reference}=await readJson(3000);return send(200,{asset:await seedance.bindReference(p.split('/')[4],reference)});}
    if(req.method==='POST'&&/^\/api\/seedance\/assets\/[a-f0-9]{24}\/inspect$/.test(p))return send(200,{asset:await seedance.inspectAsset(p.split('/')[4])});
+   if(req.method==='POST'&&p==='/api/image-studio/import'){
+    let name;try{name=decodeURIComponent(req.headers['x-asset-name']||'reference');}catch{return fail(422,'INVALID_ASSET_NAME');}
+    if(!name.trim()||name.length>180)return fail(422,'INVALID_ASSET_NAME');
+    const result=await importImage(await readBinary(),name);
+    const asset=await seedance.addAsset(result.bytes,result.name,{projectId:await currentProject()});await seedance.inspectAsset(asset.id);
+    return send(201,{asset:seedance.resolveAsset(asset.id),converted:result.converted});
+   }
    if(req.method==='POST'&&p==='/api/seedance/assets'){
       const encoded=req.headers['x-asset-name']||'attachment';let name;try{name=decodeURIComponent(encoded);}catch{ return fail(422,'INVALID_ASSET_NAME');}
       const asset=await seedance.addAsset(await readBinary(),name,{projectId:await currentProject()});return send(201,{asset});

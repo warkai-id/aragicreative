@@ -87,7 +87,7 @@ function internalPaintMedia(){
  paintAssetLibrary();
  const images=$('image-library'),voices=$('voice-library');images.replaceChildren();voices.replaceChildren();
  for(const a of sdAssets){
-  if(a.kind==='image'){const card=internalNode('article',undefined,'internal-media-card');card.append(internalMedia(a),internalNode('strong',a.name),internalButton('Gunakan sebagai Frame Awal',()=>{if(!internalSelectMode('image_to_video'))return;sdChosen=[{assetId:a.id,role:'first_frame'}];sdRevise();}));images.append(card);}
+  if(a.kind==='image'){const card=internalNode('article',undefined,'internal-media-card');card.append(internalMedia(a),internalNode('strong',a.name),internalButton('Lampirkan gambar',()=>window.AragiImageStudio?.attach(a.id)),internalButton('Gunakan sebagai Frame Awal',()=>{if(!internalSelectMode('image_to_video'))return;sdChosen=[{assetId:a.id,role:'first_frame'}];sdRevise();}));images.append(card);}
   if(a.kind==='audio'){const card=internalNode('article',undefined,'internal-media-card');card.append(internalNode('strong',a.name),internalMedia(a));voices.append(card);}
  }
  if(!images.children.length)images.textContent='Belum ada gambar lokal.';if(!voices.children.length)voices.textContent='Belum ada audio lokal.';
@@ -112,7 +112,7 @@ function internalSelectMode(mode,kind){
 function internalPaintBriefs(){
  for(const [kind,id,target] of [['image','image-briefs','image-prompt'],['motion','motion-briefs','motion-prompt']]){
   const list=$(id);list.replaceChildren();for(const b of internalState.briefs.filter(b=>b.kind===kind)){
-   const row=internalNode('div',undefined,'activity-item');row.append(internalNode('span',`${b.shotId||'Draf'} · ${new Date(b.createdAt).toLocaleString()}`),internalButton('Buka Draf',()=>{if($(target).value.trim()&&!confirm('Ganti isian yang belum disimpan dengan draf ini?'))return;$(target).value=b.prompt;if(kind==='image'){$('image-shot').value=b.shotId||'';updatePromptCount('image-prompt');}}));list.append(row);
+   const row=internalNode('div',undefined,'activity-item');row.append(internalNode('span',`${b.shotId||'Draf'} · ${new Date(b.createdAt).toLocaleString()}`),internalButton('Buka Draf',()=>{if($(target).value.trim()&&!confirm('Ganti isian yang belum disimpan dengan draf ini?'))return;$(target).value=b.prompt;if(kind==='image'){if(window.AragiImageStudio)window.AragiImageStudio.restore(b);else{$('image-shot').value=b.shotId||'';updatePromptCount('image-prompt');}}}));list.append(row);
   }
  }
 }
@@ -210,7 +210,7 @@ function internalPaintHistory(){
 $('history-search').addEventListener('input',internalPaintHistory);
 $('history-job-filter').addEventListener('change',internalPaintHistory);
 async function internalReload(){
- const state=await api('/api/production'),previous=internalState;internalState=state;
+ const state=await api('/api/production'),previous=internalState;internalState=state;window.AragiImageStudio?.syncProject(state.projectId);
  if(previous?.projectId!==state.projectId){$('film-player').pause();$('film-player').removeAttribute('src');$('film-player').load();$('film-download').hidden=true;}
  if(internalDirty){
   internalTimeline=internalTimeline.filter(clip=>sdAssets.some(a=>a.id===clip.assetId));
@@ -243,7 +243,6 @@ $('image-generate').onclick=()=>internalChange('brief',{kind:'image',prompt:$('i
 $('motion-save').onclick=()=>internalChange('brief',{kind:'motion',prompt:$('motion-prompt').value},'motion-status');
 $('motion-generate').onclick=()=>{const prompt=$('motion-prompt').value.trim();if(!prompt){$('motion-status').textContent='Tulis arahan gerak terlebih dahulu.';return;}if(internalSelectMode('image_to_video'))transferVideoPrompt(prompt,'motion-status');};
 document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>internalSelectMode(b.dataset.mode));
-$('image-upload-button').onclick=()=>internalUpload('image-upload','image-status');
 $('voice-upload-button').onclick=()=>internalUpload('voice-upload','tts-message');
 $('film-asset').onchange=async()=>{try{const {asset}=await api(`/api/seedance/assets/${$('film-asset').value}/inspect`,{method:'POST',body:{}});$('film-start').value='0';$('film-duration').value=String(Math.min(3,asset.durationSeconds||3));}catch(e){$('film-status').textContent=studioError(e);}};
 $('film-add').onclick=async()=>{try{const {asset}=await api(`/api/seedance/assets/${$('film-asset').value}/inspect`,{method:'POST',body:{}});const start=Number($('film-start').value),duration=Number($('film-duration').value);if(!Number.isFinite(start)||start<0||!Number.isFinite(duration)||duration<1||duration>60||(asset.kind==='video'&&start+duration>asset.durationSeconds+0.1)||(asset.kind==='image'&&start!==0))throw Error('CLIP_RANGE_INVALID');if(internalTimeline.length>=24)throw Error('TIMELINE_INVALID');internalTimeline.push({assetId:asset.id,start,duration});internalDirty=true;internalPaintTimeline();}catch(e){$('film-status').textContent=studioError(e);}};

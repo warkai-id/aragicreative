@@ -135,3 +135,16 @@ test('v2 team package preserves cinematic workflow and remaps references without
   assert.notEqual(imported.data.referenceLibrary[0].assetId,file.id);assert.equal(imported.data.referenceLibrary[0].assetId,imported.data.assets[0].assetId);assert.deepEqual((await target.assets.readAsset(imported.data.assets[0].assetId)).bytes,png);
  }finally{await source.close();await target.close();}
 });
+
+test('image direction and ordered references persist, transfer in team packages and reject other-project media',async()=>{
+ const a=await harness(),b=await harness();try{
+  const first=await a.assets.addAsset(png,'identity.png',{projectId:a.projectId}),second=await a.assets.addAsset(png,'room.png',{projectId:a.projectId});
+  const imageSpec={size:'Close-up',framing:'Over-the-shoulder',angle:'Low angle',references:[second.id,first.id]};
+  await a.production.brief({...await a.expected(),kind:'image',prompt:'An adult listens at the doorway.',imageSpec});
+  assert.deepEqual((await a.production.state()).briefs[0].imageSpec,imageSpec);
+  const bundle=await a.packages.export();assert.equal(bundle.payload.assets.length,2);await b.packages.import({bundle,replace:true,expectedCurrentInputHash:(await b.production.state()).projectHash,expectedProductionRevision:(await b.production.state()).revision});
+  const imported=(await b.production.state()).briefs[0];assert.equal(imported.imageSpec.size,'Close-up');assert.notEqual(imported.imageSpec.references[0],second.id);assert.equal(b.assets.resolveAsset(imported.imageSpec.references[0]).name,'room.png');assert.equal(b.assets.resolveAsset(imported.imageSpec.references[0]).retention,'project_master');
+  const other=await a.assets.addAsset(png,'private.png',{projectId:'another-project'});await assert.rejects(a.production.brief({...await a.expected(),kind:'image',prompt:'Test ownership.',imageSpec:{...imageSpec,references:[other.id]}}),{code:'IMAGE_REFERENCE_MISSING'});
+  await a.assets.removeAsset(first.id,a.projectId);await a.production.pruneMissingAssets();assert.deepEqual((await a.production.state()).briefs[0].imageSpec.references,[second.id]);
+ }finally{await a.close();await b.close();}
+});
