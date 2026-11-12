@@ -1,4 +1,10 @@
-## Latest: Image Studio and Aragi header (CP033)
+## Latest: Image generation and Motion workspace (CP034)
+
+Studio Gambar now generates an image from prompt and optional local references using the documented AIIDE GPT Image 2 contract, with results, download and reuse as an asset. Studio Gerak now directly prepares/generates camera animation or image+video reference tasks and shows their results. Dedicated character performance transfer remains visibly unsupported and server-gated until a provider contract is integrated. The header **ARAGI STUDIO** is inline.
+
+See [current usage, provider limits and verification evidence](docs/CP034_IMAGE_AND_MOTION_ENGINES.md). Real generation requires a supported key and explicit charge confirmation; mock tests do not spend credits. Studio Suara remains TTS. Studio Film awaits the owner's replacement design.
+
+## Image Studio and Aragi header (CP033)
 
 The sidebar now shows the Aragi logo alone; the original ARAGI / STUDIO wordmark is in the header. Image Studio shares Workflow shot size, framing and angle choices and compiles them into its prompt. One image reference slot is ready by default, with additional slots up to ten; direction and ordered references persist in image drafts and team packages. Common image formats normalize locally when supported by the installed decoder. Paid image generation remains OFF. See [CP033 details and validation](checkpoints/CP-033.md).
 

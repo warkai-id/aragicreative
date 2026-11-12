@@ -7,6 +7,10 @@
     import("/workflow-core/index.mjs"),
     import("/workflow-core/image.mjs"),
   ]);
+  let live = null,
+    sending = false,
+    poll = null,
+    selectedResult = null;
   let slots = [{ assetId: null }],
     projectId,
     uploading = 0;
@@ -48,17 +52,39 @@
     return compileImagePrompt($("image-prompt").value, spec(), resolve);
   }
   function preview() {
+    $("image-generate").disabled =
+      !!uploading ||
+      sending ||
+      !live?.enabled ||
+      !live.availableModels?.includes($("image-model").value) ||
+      !$("image-prompt").value.trim();
     try {
       $("image-compiled-prompt").textContent = $("image-prompt").value.trim()
         ? compiled()
         : "Isi deskripsi gambar untuk menyusun prompt.";
     } catch (e) {
       $("image-compiled-prompt").textContent = message(e);
+      $("image-generate").disabled = true;
     }
   }
   function message(e) {
     return (
       {
+        IMAGE_LIVE_DISABLED: "Generate gambar sedang OFF.",
+        IMAGE_KEY_REQUIRED: "Tambahkan key AIIDE terlebih dahulu.",
+        IMAGE_MODEL_NOT_AVAILABLE:
+          "Model gambar tidak tersedia pada key aktif.",
+        IMAGE_SUBMISSION_UNCERTAIN:
+          "Status pengiriman belum pasti. Periksa log AIIDE sebelum mencoba lagi.",
+        IMAGE_DUPLICATE_PENDING:
+          "Permintaan yang sama masih berjalan atau belum pasti. Periksa riwayat.",
+        IMAGE_ACCOUNT_CHANGED:
+          "Key aktif berubah. Periksa API gambar dan ulangi setelah ditinjau.",
+        IMAGE_REQUEST_CHANGED:
+          "Pengaturan berubah. Periksa ulang sebelum generate.",
+        AIIDE_RESULT_HOST_NOT_APPROVED:
+          "Domain hasil belum terverifikasi. Ambil ulang hanya setelah domain disetujui; jangan generate ulang.",
+
         IMAGE_DIRECTION_INVALID: "Periksa deskripsi dan pilihan shot.",
         IMAGE_REFERENCE_MISSING:
           "Referensi tidak tersedia. Lampirkan ulang gambar.",
@@ -220,25 +246,31 @@
       root.append(row);
     }
     $("image-add-reference").disabled = slots.length >= 10 || !!uploading;
-    $("image-generate").disabled = !internalState?.projectHash || !!uploading;
+    $("image-save-draft").disabled = !internalState?.projectHash || !!uploading;
+    $("image-generate").disabled =
+      !!uploading ||
+      sending ||
+      !live?.enabled ||
+      !live.availableModels?.includes($("image-model").value);
     preview();
   }
   function attach(id) {
-    if (uploading) return;
+    if (uploading) return false;
     const asset = resolve(id);
-    if (!asset || asset.kind !== "image") return;
+    if (!asset || asset.kind !== "image") return false;
     if (slots.some((s) => s.assetId === id)) {
       $("image-reference-status").textContent = "Gambar sudah dilampirkan.";
-      return;
+      return false;
     }
     const empty = slots.find((s) => !s.assetId);
     if (empty) empty.assetId = id;
     else if (slots.length < 10) slots.push({ assetId: id });
     else {
       $("image-reference-status").textContent = "Maksimal 10 gambar referensi.";
-      return;
+      return false;
     }
     paint();
+    return true;
   }
   function restore(draft) {
     $("image-prompt").value = draft.prompt;
@@ -287,15 +319,227 @@
       $("image-status").textContent = message(e);
     }
   }
+
+  function banner() {
+    if (location.hash !== "#image-studio") return;
+    sdText(
+      "engine-state",
+      live?.availableModels?.length
+        ? "Engine Gambar AIIDE aktif"
+        : "Studio Gambar · API belum siap",
+    );
+    $("engine-matches").hidden = true;
+    sdText("engine-hint", "Generate satu gambar memerlukan konfirmasi biaya.");
+  }
+  function showResult(job) {
+    if (!job?.assetId) return;
+    selectedResult = job.id;
+    const target = $("image-result");
+    target.replaceChildren();
+    const image = internalNode("img");
+    image.src = "/api/images/jobs/" + job.id + "/media";
+    image.alt = "Hasil gambar AIIDE";
+    const download = internalNode("a", "Unduh gambar");
+    download.href = image.src + "?download=1";
+    download.download = "aragi-image-" + job.id;
+    target.append(
+      image,
+      download,
+      internalButton("Lampirkan hasil", () => {
+        if (attach(job.assetId))
+          $("image-status").textContent =
+            "Hasil dilampirkan untuk variasi berikutnya.";
+      }),
+      internalButton("Gunakan di video", () => {
+        if (internalSelectMode("image_to_video", "image")) {
+          sdChosen = [{ assetId: job.assetId, role: "first_frame" }];
+          sdRevise();
+          sdRenderAssets();
+        }
+      }),
+    );
+  }
+  function paintJobs() {
+    const root = $("image-jobs");
+    root.replaceChildren();
+    for (const job of live?.jobs || []) {
+      const row = internalNode("article", undefined, "image-job");
+      row.append(
+        internalNode(
+          "strong",
+          job.model +
+            " · target " +
+            job.size +
+            (job.actualSize ? " · hasil " + job.actualSize : ""),
+        ),
+        internalNode(
+          "p",
+          ({
+            running: "Sedang membuat gambar…",
+            ready: job.assetId
+              ? "Selesai"
+              : "Berkas hasil sudah tidak tersedia",
+            submission_unknown:
+              "Pengiriman belum pasti. Periksa log AIIDE; jangan kirim ulang otomatis.",
+            result_pending:
+              "Gambar diterima; penyimpanan lokal perlu diperiksa.",
+            download_pending: "Gambar diterima; unduhan perlu diperiksa.",
+          }[job.status] || job.status) +
+            (job.errorCode ? " · " + message(Error(job.errorCode)) : ""),
+        ),
+      );
+      if (job.assetId)
+        row.append(internalButton("Lihat hasil", () => showResult(job)));
+      if (["result_pending", "download_pending"].includes(job.status))
+        row.append(
+          internalButton("Ambil hasil yang sama", async () => {
+            try {
+              await api("/api/images/jobs/" + job.id + "/check", {
+                method: "POST",
+                body: {},
+              });
+              await loadLive();
+            } catch (e) {
+              $("image-status").textContent = message(e);
+            }
+          }),
+        );
+      root.append(row);
+    }
+    if (!root.children.length)
+      root.textContent = "Belum ada generate gambar di proyek ini.";
+    const ready = live?.jobs.find(
+      (j) =>
+        j.status === "ready" &&
+        j.assetId &&
+        (selectedResult ? j.id === selectedResult : true),
+    );
+    if (ready) showResult(ready);
+  }
+  async function loadLive() {
+    clearTimeout(poll);
+    if (!csrf) return;
+    const owner = projectId;
+    try {
+      const status = await api("/api/images/status");
+      if (owner !== projectId) return;
+      live = status;
+      if (live.jobs.some((j) => j.assetId && !resolve(j.assetId))) {
+        await sdRefresh();
+        if (owner !== projectId) return;
+        internalPaintMedia();
+      }
+      $("image-engine-status").textContent = live.availableModels.length
+        ? "Key " +
+          live.keyLabel +
+          " terhubung · " +
+          live.availableModels.length +
+          " profil gambar didukung. Saldo dan hasil nyata mengikuti provider."
+        : live.enabled
+          ? live.configured
+            ? "Key terbaca, tetapi GPT Image 2 belum tersedia atau katalog belum berhasil diperiksa."
+            : "Tambahkan key AIIDE di Kunci API untuk mengaktifkan generator gambar."
+          : "Mode offline: preview dan draf tersedia; generate gambar OFF.";
+      paintJobs();
+      paint();
+      banner();
+      if (
+        location.hash === "#image-studio" &&
+        live.jobs.some((j) => j.status === "running")
+      )
+        poll = setTimeout(loadLive, 2500);
+    } catch (e) {
+      $("image-engine-status").textContent = message(e);
+    }
+  }
+  $("image-engine-refresh").onclick = () => loadLive();
+  $("image-generate").onclick = async () => {
+    if (sending || uploading) return;
+    sending = true;
+    paint();
+    try {
+      const input = {
+        model: $("image-model").value,
+        prompt: compiled(),
+        size: $("image-output-size").value,
+        references: spec().references,
+      };
+      const current = await api("/api/images/status");
+      if (!current.availableModels.includes(input.model))
+        throw Error("IMAGE_MODEL_NOT_AVAILABLE");
+      const preview = await api("/api/images/preview", {
+        method: "POST",
+        body: input,
+      });
+      if (
+        !confirm(
+          "Hasilkan SATU gambar melalui " +
+            input.model +
+            " dengan " +
+            input.references.length +
+            " referensi? AIIDE mengenakan biaya sesuai akun " +
+            current.keyLabel +
+            ".",
+        )
+      )
+        return;
+      const token = [...crypto.getRandomValues(new Uint8Array(12))]
+        .map((v) => v.toString(16).padStart(2, "0"))
+        .join("");
+      const { job } = await api("/api/images/generate", {
+        method: "POST",
+        body: {
+          input,
+          token,
+          expectedRequestHash: preview.requestHash,
+          expectedKeyId: current.keyId,
+          expectedProjectId: preview.projectId,
+          consent: "I_ACCEPT_PROVIDER_CHARGES",
+        },
+      });
+      selectedResult = job.id;
+      $("image-result").replaceChildren(
+        internalNode("p", "Sedang menghasilkan gambar baru…"),
+      );
+      $("image-status").textContent =
+        "Permintaan gambar dikirim. Hasil akan tampil otomatis; jangan kirim ulang saat status belum pasti.";
+      await loadLive();
+    } catch (e) {
+      $("image-status").textContent = message(e);
+    } finally {
+      sending = false;
+      paint();
+    }
+  };
+  window.addEventListener("hashchange", () => {
+    if (location.hash === "#image-studio") loadLive();
+    else clearTimeout(poll);
+  });
+  const imageRefreshBefore = refresh;
+  refresh = async function () {
+    await imageRefreshBefore();
+    if (csrf) await loadLive();
+  };
   window.AragiImageStudio = {
     attach,
+    prepareFile: async (file) =>
+      /\.svg$/i.test(file.name) || file.type === "image/svg+xml"
+        ? svgAsPng(file)
+        : file,
     restore,
     toVideo,
+    banner,
+    refresh: loadLive,
     syncProject(id) {
       if (projectId !== id) {
         projectId = id;
         slots = [{ assetId: null }];
         $("image-reference-status").textContent = "";
+        selectedResult = null;
+        $("image-result").replaceChildren(
+          internalNode("p", "Gambar hasil generate akan tampil di sini."),
+        );
+        loadLive();
         paint();
       }
     },
@@ -314,7 +558,7 @@
   ])
     $(id).addEventListener("input", preview);
   $("image-from-plan").addEventListener("click", preview);
-  $("image-generate").onclick = async () => {
+  $("image-save-draft").onclick = async () => {
     if (uploading) return;
     try {
       compiled();
@@ -343,6 +587,7 @@
   window.AragiImageStudio.syncProject(internalState?.projectId ?? null);
   internalPaintMedia();
   paint();
+  await loadLive();
 })().catch(() => {
   $("image-status").textContent =
     "Pengaturan gambar belum termuat. Muat ulang halaman.";

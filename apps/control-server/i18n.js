@@ -1,6 +1,8 @@
 /** Creative-facing translations; no credentials or production data stored in browser. */
 (()=>{
  const pairs=[
+ ['Hasilkan Gerak','Generate Motion'],['Model gambar','Image model'],['Ukuran keluaran','Output size'],['Periksa API gambar','Check image API'],['Hasil gambar','Image results'],['Riwayat generate gambar','Image generation history'],['Unduh gambar','Download image'],['Lampirkan hasil','Attach result'],['Gerak Kamera','Camera Motion'],['Referensi Gerak','Motion Reference'],['Kontrol Karakter','Character Control'],['Hasil gerak','Motion results'],['Unduh video gerak','Download motion video'],['Cek pengaturan lokal','Check local settings'],['Gerakan kamera','Camera movement'],
+
  ['Hasil generate AIIDE','AIIDE video result'],['Buka Aset','Open assets'],['Simpan ke Aset proyek aktif','Save to current project assets'],
  ['AIIDE menolak parameter permintaan. Tidak ada video yang dapat diunduh.','AIIDE rejected the request parameters. No video is available to download.'],['Task gagal di AIIDE. Tidak ada video yang dapat diunduh.','The AIIDE task failed. No video is available to download.'],
   ['Pengaturan video','Video settings'],
@@ -37,7 +39,7 @@
  ['Klik tag untuk memasukkannya ke prompt. Untuk live, pasangkan file dengan URL publik aset yang sama.','Click a tag to insert it into the prompt. For live generation, pair each file with its matching public asset URL.'],
  ['Tempel key AIIDE untuk Video. Koneksi dan katalog diperiksa tanpa membuat video.','Paste an AIIDE key for Video. Connection and catalog checks do not generate videos.'],
  ['Pengaturan lanjutan / provider lain','Advanced settings / other providers'],
- ['Pilih penyedia secara manual untuk key selain AIIDE. Aktivasi video otomatis saat ini hanya mendukung AIIDE.','Select the provider manually for non-AIIDE keys. Automatic video activation currently supports AIIDE only.'],
+ ['Pilih penyedia secara manual untuk key selain AIIDE. Aktivasi otomatis gambar dan video saat ini mendukung AIIDE, sesuai model pada katalog key.','Select the provider manually for non-AIIDE keys. Automatic image/video activation supports AIIDE according to the key model catalog.'],
  ['Otomatis jika dikosongkan','Automatic if left blank'],
  ['Simpan Draf Gambar','Save Image Brief'],['Siapkan di Buat Video','Prepare in Video Studio'],['Render Film Lokal','Render Local Film'],['Uji Mode Lokal','Test Mode Locally'],['Ekspor Paket Tim','Export Team Package'],['Impor Paket Tim','Import Team Package'],['Simpan Draf Gerak','Save Motion Brief'],['Setujui Aset','Approve Asset'],['Minta Revisi','Request Revision'],['Simpan Susunan','Save Timeline'],['Keluar','Sign Out'],
  ['Periksa Koneksi','Check Connection'],

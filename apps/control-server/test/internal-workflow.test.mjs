@@ -148,3 +148,7 @@ test('image direction and ordered references persist, transfer in team packages 
   await a.assets.removeAsset(first.id,a.projectId);await a.production.pruneMissingAssets();assert.deepEqual((await a.production.state()).briefs[0].imageSpec.references,[second.id]);
  }finally{await a.close();await b.close();}
 });
+
+test('motion drafts persist and portable references remap while unsupported dedicated motion remains a draft',async()=>{
+ const a=await harness(),b=await harness();try{const image=await a.assets.addAsset(png,'character.png',{projectId:a.projectId}),clip=await a.assets.addAsset(video,'driving.mp4',{projectId:a.projectId});const motionSpec={mode:'character',imageId:image.id,videoId:clip.id,cameraMove:'Locked camera',sceneSource:'video'};await a.production.brief({...await a.expected(),kind:'motion',prompt:'Preserve the character and requested performance.',motionSpec});assert.equal((await a.production.state()).briefs[0].motionSpec.mode,'character');const bundle=await a.packages.export();const state=await b.production.state();await b.packages.import({bundle,replace:true,expectedCurrentInputHash:state.projectHash,expectedProductionRevision:state.revision});const imported=(await b.production.state()).briefs[0].motionSpec;assert.equal(imported.mode,'character');assert.notEqual(imported.imageId,image.id);assert.equal(b.assets.resolveAsset(imported.videoId).name,'driving.mp4');assert.equal(b.assets.resolveAsset(imported.videoId).retention,'project_master');}finally{await a.close();await b.close();}
+});

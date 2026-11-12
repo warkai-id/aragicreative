@@ -88,6 +88,7 @@ export function createAiideVideoEngine({root,keyPool,fetchImpl=fetch,enabled=fal
   // Only known provider task IDs are polled. A restart must never resubmit a job.
   job(id){ready();return pub(find(id));},
   pendingIds(){return jobs.filter(j=>j.providerTaskId&&['submitted','queued','running','download_pending'].includes(j.status)&&!j.errorCode).map(j=>j.id);},
+  motionJobs(projectId){ready();return jobs.filter(j=>j.projectId===projectId&&['motion_camera','motion_reference'].includes(j.source)).slice(-30).reverse().map(pub);},
   async list(){ready();const pool=await keyPool.preview('video','aiide');const keys=await accounts();const readiness=activation?await activation.status():null;return {provider:'aiide',enabled:readiness?readiness.ready:enabled,readOnlyEnabled,capabilityVerified,credentialVerified:readiness?.ready||false,activationState:readiness?.state||'manual',availableModels:readiness?.models||[],autoActivation:!!activation,configured:keys.length>0,maxDaily:dailyCap(pool.selected),usedToday:usedToday(),autoRetry:false,costEstimate:'provider_quote_required',modelCompatibility:'AIIDE public contracts 2026-11-08; local tests only, live account unverified',availableAccounts:keys.map(k=>({id:k.id,label:k.label})),jobs:jobs.slice(-30).reverse().map(pub)};},
   // Import a task already created on AIIDE. Only GET status and GET media; no billable POST.
   async importTask({providerTaskId,keyId}={},projectId=null){ready();if(!readOnlyEnabled)throw bad('AIIDE_READ_ONLY_IMPORT_DISABLED',403);
@@ -107,7 +108,7 @@ export function createAiideVideoEngine({root,keyPool,fetchImpl=fetch,enabled=fal
     return pub(j);
    });
   },
-  async submit({input,consent,expectedRequestHash}={},projectId=null){ready();if(!enabled&&!activation)throw bad('AIIDE_VIDEO_DISABLED',403);if(!activation&&!capabilityVerified)throw bad('AIIDE_MODEL_PROFILE_UNVERIFIED',403);if(consent!=='I_ACCEPT_PROVIDER_CHARGES')throw bad('AIIDE_COST_CONSENT_REQUIRED',403);
+  async submit({input,consent,expectedRequestHash}={},projectId=null,source='local_generation'){ready();if(!['local_generation','motion_camera','motion_reference'].includes(source))throw bad('AIIDE_SOURCE_INVALID');if(!enabled&&!activation)throw bad('AIIDE_VIDEO_DISABLED',403);if(!activation&&!capabilityVerified)throw bad('AIIDE_MODEL_PROFILE_UNVERIFIED',403);if(consent!=='I_ACCEPT_PROVIDER_CHARGES')throw bad('AIIDE_COST_CONSENT_REQUIRED',403);
    const plan=compileAiideRequest(input,resolveAsset,{forDispatch:true});
    if(expectedRequestHash!==undefined&&expectedRequestHash!==plan.requestHash)throw bad('AIIDE_REQUEST_CHANGED',409);
    return serial(async()=>{
@@ -118,7 +119,7 @@ export function createAiideVideoEngine({root,keyPool,fetchImpl=fetch,enabled=fal
      checkDispatch(key,plan.requestHash);
      if(activation)await activation.authorize(key.id,plan.model);
     }});
-    const now=new Date().toISOString();const job={id:randomBytes(12).toString('hex'),model:plan.model,mode:plan.mode,projectId,source:'local_generation',keyId:reserved.keyId,requestHash:plan.requestHash,createdAt:now,updatedAt:now,status:'submission_unknown'};
+    const now=new Date().toISOString();const job={id:randomBytes(12).toString('hex'),model:plan.model,mode:plan.mode,projectId,source,keyId:reserved.keyId,requestHash:plan.requestHash,createdAt:now,updatedAt:now,status:'submission_unknown'};
     jobs.push(job);await save(); // intent durable BEFORE paid call
     try{
      const a=createAiideVideoAdapter({apiKey:reserved.secret,fetchImpl,networkAllowed:enabled||!!activation});

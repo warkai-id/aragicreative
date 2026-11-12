@@ -25,7 +25,7 @@ process.env.PATH=[process.env.PATH||'',...mediaDirs.filter(dir=>existsSync(resol
 const s=await secrets();const port=Number(process.env.PORT||4284);
 if(!Number.isInteger(port)||port<1024||port>65535)throw Error('PORT must be 1024..65535');
 // CP021: validated AIIDE video credentials enable manual paid submission. Offline mode remains available.
-const app=createLocalConsole({port,teamLogin:true,adminToken:s.token,vaultKey:s.key,vaultFile:resolve(root,'.local-private','credentials.enc.json'),liveEnabled:false,capabilityVerified:false,aiideAutoActivate:process.env.STUDIO_OFFLINE!=='1',aiideVideoEnabled:false,aiideVideoCapabilityVerified:false,aiideReadOnlyEnabled:true,aiideMediaHosts:(process.env.DRAMASAKU_AIIDE_MEDIA_HOSTS||'').split(',').map(x=>x.trim().toLowerCase()).filter(Boolean),ttsEnabled:false,ttsCapabilityVerified:false,aiideTtsCapabilityVerified:false});
+const app=createLocalConsole({port,teamLogin:true,adminToken:s.token,vaultKey:s.key,vaultFile:resolve(root,'.local-private','credentials.enc.json'),liveEnabled:false,capabilityVerified:false,imageEnabled:process.env.STUDIO_OFFLINE!=='1',imageMediaHosts:(process.env.ARAGI_IMAGE_MEDIA_HOSTS||'').split(',').map(x=>x.trim()).filter(Boolean),aiideAutoActivate:process.env.STUDIO_OFFLINE!=='1',aiideVideoEnabled:false,aiideVideoCapabilityVerified:false,aiideReadOnlyEnabled:true,aiideMediaHosts:(process.env.DRAMASAKU_AIIDE_MEDIA_HOSTS||'').split(',').map(x=>x.trim().toLowerCase()).filter(Boolean),ttsEnabled:false,ttsCapabilityVerified:false,aiideTtsCapabilityVerified:false});
 await app.listen();
 console.log('\nARAGI LOCAL OPERATOR CONSOLE (DEVELOPMENT ONLY)');
 console.log(`Open: http://127.0.0.1:${port}`);

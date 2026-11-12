@@ -54,19 +54,21 @@ export function createSeedanceLocalStore({root,clock=Date.now}={}){
   const next=assets.map(item=>item.id===id?{...item,retention:'project_master'}:item);
   await persist(next);assets=next;return structuredClone(this.resolveAsset(id));
  });},
- async addAsset(bytes,name,{projectId=null,generatedJobId=null,fromPackage=false}={}){return serialize(async()=>{
+ async addAsset(bytes,name,{projectId=null,generatedJobId=null,generatedImageJobId=null,fromPackage=false}={}){return serialize(async()=>{
+  if(generatedImageJobId&&!validId.test(generatedImageJobId))throw new AssetValidationError('INVALID_JOB_ID');
+  if(generatedJobId&&generatedImageJobId)throw new AssetValidationError('INVALID_JOB_ID');
   if(generatedJobId&&!validId.test(generatedJobId))throw new AssetValidationError('INVALID_JOB_ID');
-  const existing=generatedJobId&&assets.find(a=>a.generatedJobId===generatedJobId&&a.projectId===projectId);
+  const existing=assets.find(a=>a.projectId===projectId&&(generatedJobId&&a.generatedJobId===generatedJobId||generatedImageJobId&&a.generatedImageJobId===generatedImageJobId));
   if(existing)return structuredClone(existing);
   const maxBytes=(generatedJobId?120:fromPackage?64:20)*1024*1024;
   if(!Buffer.isBuffer(bytes)||bytes.length>maxBytes||bytes.length<12)throw new AssetValidationError('ASSET_SIZE_INVALID');
-  const type=sniff(bytes);if(bytes.length>(type.kind==='video'?maxBytes:type.max))throw new AssetValidationError('ASSET_TOO_LARGE');
+  const type=sniff(bytes);if(generatedImageJobId&&type.kind!=='image')throw new AssetValidationError('INVALID_IMAGE_RESULT');if(bytes.length>(type.kind==='video'?maxBytes:type.max))throw new AssetValidationError('ASSET_TOO_LARGE');
   if(assets.length>=250||assets.reduce((total,a)=>total+a.bytes,0)+bytes.length>500*1024*1024)throw new AssetValidationError('LOCAL_STORAGE_QUOTA');
   if(typeof name!=='string'||!name.trim()||name.length>180)throw new AssetValidationError('INVALID_ASSET_NAME');
   const clean=name.replace(/[\x00-\x1f\x7f]/g,'').split(/[\\/]/).pop().slice(0,120)||'attachment';
   const id=randomBytes(12).toString('hex'),path=join(folder,id+'.bin');
   const f=await open(path,'wx',0o600);try{await f.writeFile(bytes);}finally{await f.close();}
-  const asset={id,name:clean,kind:type.kind,mime:type.mime,bytes:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex'),createdAt:new Date(clock()).toISOString(),projectId,...(generatedJobId?{generatedJobId}:{})};
+  const asset={id,name:clean,kind:type.kind,mime:type.mime,bytes:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex'),createdAt:new Date(clock()).toISOString(),projectId,...(generatedJobId?{generatedJobId}:{}),...(generatedImageJobId?{generatedImageJobId}:{})};
   const next=[...assets,asset];
   try{await persist(next);}catch(e){await rm(path,{force:true});throw e;}
   assets=next;return structuredClone(asset);

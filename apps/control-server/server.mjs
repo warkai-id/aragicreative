@@ -1,3 +1,6 @@
+import {normalizeMotionSpec,compileMotion} from '../../packages/workflow/src/motion.mjs';
+import {createImageEngine} from './image-engine.mjs';
+import {createStudioCapabilities} from './studio-capabilities.mjs';
 import {importImage} from './image-import.mjs';
 import {createWorkflowStore,localWorkflowPlan,validateWorkflow,workflowTimeline,reconcileWorkflowReferences} from './workflow-store.mjs';
 import {extractWorkflowDocument} from './workflow-documents.mjs';
@@ -29,7 +32,7 @@ import {createProjectPackages} from './project-package.mjs';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 const dir=dirname(fileURLToPath(import.meta.url));
-export function createLocalConsole({host='127.0.0.1',port=4184,teamLogin=false,adminToken=process.env.DRAMASAKU_LOCAL_ADMIN_TOKEN,vaultKey=process.env.DRAMASAKU_VAULT_KEY_B64,vaultFile=process.env.DRAMASAKU_VAULT_FILE||resolve(dir,'../../.local-private/credentials.enc.json'),demo=null,assetRoot,liveEnabled=false,capabilityVerified=false,liveFetchImpl=fetch,aiideAutoActivate=false,aiideVideoEnabled=false,aiideVideoCapabilityVerified=false,aiideReadOnlyEnabled=false,aiideVideoFetchImpl=fetch,aiideMediaHosts=[],ttsEnabled=false,ttsCapabilityVerified=false,aiideTtsCapabilityVerified=false,ttsFetchImpl=fetch,keyTestFetchImpl=fetch,workflowLlmFetchImpl=fetch}={}){
+export function createLocalConsole({host='127.0.0.1',port=4184,teamLogin=false,adminToken=process.env.DRAMASAKU_LOCAL_ADMIN_TOKEN,vaultKey=process.env.DRAMASAKU_VAULT_KEY_B64,vaultFile=process.env.DRAMASAKU_VAULT_FILE||resolve(dir,'../../.local-private/credentials.enc.json'),demo=null,assetRoot,liveEnabled=false,capabilityVerified=false,liveFetchImpl=fetch,aiideAutoActivate=false,aiideVideoEnabled=false,aiideVideoCapabilityVerified=false,aiideReadOnlyEnabled=false,aiideVideoFetchImpl=fetch,aiideMediaHosts=[],ttsEnabled=false,ttsCapabilityVerified=false,aiideTtsCapabilityVerified=false,ttsFetchImpl=fetch,keyTestFetchImpl=fetch,workflowLlmFetchImpl=fetch,imageFetchImpl=fetch,imageEnabled=false,imageMediaHosts=[]}={}){
  if(!['127.0.0.1','::1'].includes(host))throw Error('Local operator console refuses public bind');
  if(typeof adminToken!=='string'||adminToken.length<20)throw Error('Set DRAMASAKU_LOCAL_ADMIN_TOKEN (20+ chars); not committed to repository');
  const password=teamLogin?teamPassword(join(dirname(vaultFile),'team-password.json')):null;
@@ -41,6 +44,8 @@ export function createLocalConsole({host='127.0.0.1',port=4184,teamLogin=false,a
  const workspace=createWorkspaceStore({file:resolve(dirname(vaultFile),'creative-workspace.json')});
  const live=createLocalLiveEngine({root:resolve(dirname(vaultFile),'live-video'),loadApiKey:()=>vault.getForServerOnly('volcengine_las'),fetchImpl:liveFetchImpl,enabled:liveEnabled,capabilityVerified,maxDaily:1});
  const aiideVideo=createAiideVideoEngine({root:resolve(dirname(vaultFile),'aiide-video'),keyPool:keyPools,activation,fetchImpl:aiideVideoFetchImpl,enabled:aiideVideoEnabled,capabilityVerified:aiideVideoCapabilityVerified,readOnlyEnabled:aiideReadOnlyEnabled,allowedMediaHosts:aiideMediaHosts,archiveVideo:async(path,id,projectId)=>seedance.addAsset(await readFile(path),'aiide-'+id+'.mp4',{projectId,generatedJobId:id}),resolveAsset:id=>seedance.resolveAsset(id),maxDaily:1});
+ const studioCapabilities=createStudioCapabilities({keyPools,fetchImpl:keyTestFetchImpl});
+ const images=createImageEngine({root:resolve(dirname(vaultFile),'image-jobs'),assets:seedance,keyPools,capabilities:studioCapabilities,fetchImpl:imageFetchImpl,enabled:imageEnabled,allowedMediaHosts:imageMediaHosts});
  const tts=createLocalTtsEngine({root:resolve(dirname(vaultFile),'tts-audio'),loadApiKey:slot=>vault.getForServerOnly(slot),fetchImpl:ttsFetchImpl,enabled:ttsEnabled,capabilityVerified:ttsCapabilityVerified,aiideCapabilityVerified:aiideTtsCapabilityVerified,maxDaily:1});
  const production=createProductionStore({root:resolve(dirname(vaultFile),'production'),workspace,assets:seedance});
  const workflow=createWorkflowStore({root:resolve(dirname(vaultFile),'workflow'),workspace,assets:seedance,submitVideo:{
@@ -104,14 +109,15 @@ export function createLocalConsole({host='127.0.0.1',port=4184,teamLogin=false,a
    if(req.method==='GET'&&p==='/internal.js'){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8',...security});res.end(await readFile(join(dir,'internal.js')));return;}
    if(req.method==='GET'&&p==='/app.js'){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8',...security});res.end(await readFile(join(dir,'app.js')));return;}
    if(req.method==='GET'&&p==='/api/health')return send(200,{ok:true,mode:'local_operator',production:false,paidCallsEnabled:(liveEnabled&&capabilityVerified)||(activation?(await activation.status({cachedOnly:true})).ready:(aiideVideoEnabled&&aiideVideoCapabilityVerified))||(ttsEnabled&&(ttsCapabilityVerified||aiideTtsCapabilityVerified))});
+   if(req.method==='GET'&&p==='/motion-studio.js'){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8',...security});res.end(await readFile(join(dir,'motion-studio.js')));return;}
    if(req.method==='GET'&&p==='/image-studio.js'){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8',...security});res.end(await readFile(join(dir,'image-studio.js')));return;}
    if(req.method==='GET'&&p==='/workflow.js'){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8',...security});res.end(await readFile(join(dir,'workflow.js')));return;}
-   if(req.method==='GET'&&/^\/workflow-core\/(index|profile|intent|grades|camera|image)\.mjs$/.test(p)){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8',...security});res.end(await readFile(resolve(dir,'../../packages/workflow/src',p.split('/').at(-1))));return;}
+   if(req.method==='GET'&&/^\/workflow-core\/(index|profile|intent|grades|camera|image|motion)\.mjs$/.test(p)){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8',...security});res.end(await readFile(resolve(dir,'../../packages/workflow/src',p.split('/').at(-1))));return;}
    if(req.method==='GET'&&/^\/workflow-(cinematic-ui|visual|diagram)\.mjs$/.test(p)){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8',...security});res.end(await readFile(join(dir,p.slice(1))));return;}
    if(req.method==='GET'&&p==='/workflow-cinematic.css'){res.writeHead(200,{'content-type':'text/css; charset=utf-8',...security});res.end(await readFile(join(dir,'workflow-cinematic.css')));return;}
    if(req.method==='GET'&&/^\/workflow-styles\/[a-z0-9-]+\.jpg$/.test(p)){res.writeHead(200,{'content-type':'image/jpeg',...security});res.end(await readFile(join(dir,'workflow-styles',p.split('/').at(-1))));return;}
    const s=session(req);
-   if(req.method==='GET'&&p==='/api/session')return send(200,{authenticated:!!s,csrf:s?.csrf??null,offlineOnly:!aiideAutoActivate&&!aiideVideoEnabled&&!liveEnabled&&!ttsEnabled});
+   if(req.method==='GET'&&p==='/api/session')return send(200,{authenticated:!!s,csrf:s?.csrf??null,offlineOnly:!aiideAutoActivate&&!aiideVideoEnabled&&!liveEnabled&&!ttsEnabled&&!imageEnabled});
    if(req.method==='POST'&&p==='/api/login'){
      const body=await readJson();
      return await edit(async()=>{
@@ -214,7 +220,7 @@ export function createLocalConsole({host='127.0.0.1',port=4184,teamLogin=false,a
      const input=await readJson(90_000);if(!input||typeof input!=='object'||Array.isArray(input)||Object.keys(input).some(k=>!['project','replace','expectedCurrentInputHash'].includes(k)))return fail(422,'PROJECT_IMPORT_INVALID');
      const imported=await edit(()=>workspace.importPortable(input.project,{replace:input.replace===true,expectedCurrentInputHash:input.expectedCurrentInputHash??null}));return send(200,{workspace:imported});
    }
-   if(req.method==='GET'&&p==='/api/image/status')return send(200,{liveAvailable:false,configured:false,reason:'IMAGE_PROVIDER_ADAPTER_NOT_CONNECTED',paidCalls:false});
+   if(req.method==='GET'&&p==='/api/image/status'){const s=await images.status(await currentProject());return send(200,{...s,liveAvailable:s.enabled&&s.availableModels.length>0,paidCalls:false});}
    if(req.method==='GET'&&p==='/api/seedance/catalog')return send(200,seedanceCatalog());
    if(req.method==='GET'&&p==='/api/tts/status'){const state=await tts.list(),projectId=await currentProject();state.jobs=state.jobs.filter(j=>!j.projectId||j.projectId===projectId);return send(200,state);}
    if(req.method==='POST'&&p==='/api/tts/preview')return send(200,tts.preview(await readJson(16000)));
@@ -239,7 +245,22 @@ export function createLocalConsole({host='127.0.0.1',port=4184,teamLogin=false,a
    if(req.method==='GET'&&p==='/api/project-package/export'){let skipped=0;const data=await edit(()=>packages.export({onMissingDrafts:n=>{skipped=n;}}));const body=JSON.stringify(data);res.writeHead(200,{'content-type':'application/json; charset=utf-8','content-disposition':'attachment; filename=aragi-project.studio.json','x-skipped-video-drafts':String(skipped),'content-length':Buffer.byteLength(body),...security});res.end(body);return;}
    if(req.method==='POST'&&p==='/api/project-package/preview')return send(200,packages.preview(await readJson(95_000_000)));
    if(req.method==='POST'&&p==='/api/project-package/import'){const input=await readJson(95_000_000);return send(200,await edit(()=>packages.import(input)));}
-   if(req.method==='GET'&&p==='/api/studio/status')return send(200,{version:'0.8.0',mode:'local_internal',tools:await localTools(),paidVideoEnabled:activation?(await activation.status()).ready:aiideVideoEnabled&&aiideVideoCapabilityVerified,paidTtsEnabled:ttsEnabled&&(ttsCapabilityVerified||aiideTtsCapabilityVerified),paidImageEnabled:false,readOnlyAiide:aiideReadOnlyEnabled,modelCount:aiideVideoCatalog().models.length,sharing:'portable_package',maxPackageMediaBytes:64*1024*1024,multiUser:false});
+   if(req.method==='GET'&&p==='/api/motion/status'){const projectId=await currentProject(),live=await aiideVideo.list();return send(200,{live:{...live,jobs:aiideVideo.motionJobs(projectId)},catalog:aiideVideoCatalog(),dedicatedMotionControl:false,dedicatedState:'MOTION_CONTROL_NOT_SUPPORTED'});}
+   if(req.method==='POST'&&(p==='/api/motion/preview'||p==='/api/motion/generate')){
+    const body=await readJson(12000),projectId=await currentProject();if(body.expectedProjectId!==projectId)return fail(409,'PROJECT_CHANGED_RELOAD');
+    const spec=normalizeMotionSpec(body.motionSpec),input=compileMotion(body.prompt,spec,body.settings||{},id=>{const a=seedance.resolveAsset(id);return a&&(!a.projectId||a.projectId===projectId)?a:null;});
+    for(const ref of input.assets)await seedance.inspectAsset(ref.assetId);
+    const plan=compileAiideRequest(input,id=>seedance.resolveAsset(id),{forDispatch:p.endsWith('/generate')});
+    if(p.endsWith('/preview'))return send(200,{input,requestHash:plan.requestHash,missingReferences:plan.missingReferences,projectId,paidCalls:0});
+    if(body.expectedRequestHash!==plan.requestHash)return fail(409,'AIIDE_REQUEST_CHANGED');
+    return send(202,{job:await aiideVideo.submit({input,consent:body.consent,expectedRequestHash:body.expectedRequestHash},projectId,'motion_'+spec.mode)});
+   }
+   if(req.method==='GET'&&p==='/api/images/status')return send(200,await images.status(await currentProject()));
+   if(req.method==='POST'&&p==='/api/images/preview')return send(200,images.preview(await readJson(12000),await currentProject()));
+   if(req.method==='POST'&&p==='/api/images/generate')return send(202,{job:await images.generate(await readJson(16000),await currentProject())});
+   if(req.method==='POST'&&/^\/api\/images\/jobs\/[a-f0-9]{24}\/check$/.test(p))return send(200,{job:await images.check(p.split('/')[4],await currentProject())});
+   if(req.method==='GET'&&/^\/api\/images\/jobs\/[a-f0-9]{24}\/media$/.test(p)){const {asset,bytes}=await images.media(p.split('/')[4],await currentProject());res.writeHead(200,{'content-type':asset.mime,'content-length':bytes.length,'content-disposition':u.searchParams.get('download')==='1'?'attachment; filename="aragi-image-'+p.split('/')[4]+'.'+(asset.mime==='image/jpeg'?'jpg':asset.mime==='image/webp'?'webp':'png')+'"':'inline',...security});res.end(bytes);return;}
+   if(req.method==='GET'&&p==='/api/studio/status')return send(200,{version:'0.8.0',mode:'local_internal',tools:await localTools(),paidVideoEnabled:activation?(await activation.status()).ready:aiideVideoEnabled&&aiideVideoCapabilityVerified,paidTtsEnabled:ttsEnabled&&(ttsCapabilityVerified||aiideTtsCapabilityVerified),paidImageEnabled:imageEnabled&&(await images.status(await currentProject())).availableModels.length>0,readOnlyAiide:aiideReadOnlyEnabled,modelCount:aiideVideoCatalog().models.length,sharing:'portable_package',maxPackageMediaBytes:64*1024*1024,multiUser:false});
    if(req.method==='GET'&&p==='/api/aiide-video/status')return send(200,{...await aiideVideo.list(),serverPolling:true});
    if(req.method==='POST'&&p==='/api/aiide-video/import')return send(201,{job:await aiideVideo.importTask(await readJson(3000),await currentProject())});
    if(req.method==='POST'&&p==='/api/aiide-video/submit'){const body=await readJson(16000);await inspectInput(body?.input);return send(201,{job:await aiideVideo.submit(body,await currentProject())});}
@@ -357,8 +378,9 @@ export function createLocalConsole({host='127.0.0.1',port=4184,teamLogin=false,a
  async function cleanAssets(){
   await seedance.expireAssets(production.isRenderSource);
   await production.pruneMissingAssets();
+  await images.cleanup();
  }
- return {server,vault,keyPools,demo,seedance,workspace,live,aiideVideo,tts,production,packages,workflow,listen:async()=>{await seedance.init();await live.init();await aiideVideo.init();await tts.init();await production.init();
+ return {server,vault,keyPools,demo,seedance,workspace,live,aiideVideo,tts,production,packages,workflow,images,listen:async()=>{await seedance.init();await images.init();await live.init();await aiideVideo.init();await tts.init();await production.init();
   await cleanAssets();
   await new Promise(resolve=>server.listen(port,host,resolve));
   let timer;

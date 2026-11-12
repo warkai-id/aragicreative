@@ -1,3 +1,4 @@
+import {normalizeMotionSpec} from '../../packages/workflow/src/motion.mjs';
 import {normalizeImageSpec,compileImagePrompt} from '../../packages/workflow/src/image.mjs';
 import {validateWorkflow} from "./workflow-store.mjs";
 /** Portable, bounded team project. Never includes keys, provider task IDs or signed URLs. */
@@ -24,7 +25,8 @@ function validate(bundle){
   const bytes=Buffer.from(a.data,'base64');total+=bytes.length;if(bytes.toString('base64')!==a.data||bytes.length<12||sha(bytes)!==a.sha256||total>64*1024*1024)throw bad('PACKAGE_ASSET_INTEGRITY');registry.set(a.id,a);
  }
  const ps=p.production;if(!exact(ps,['briefs','reviews','timeline','events'])||!Array.isArray(ps.briefs)||ps.briefs.length>200||!Array.isArray(ps.reviews)||ps.reviews.length>100||!Array.isArray(ps.events)||ps.events.length>200||!exact(ps.timeline,['clips','audioAssetId'])||!Array.isArray(ps.timeline.clips)||ps.timeline.clips.length>24)throw bad('PACKAGE_PRODUCTION_INVALID');
- for(const b of ps.briefs)if(!exact(b,['id','kind','prompt','shotId','createdAt',...(b.imageSpec?['imageSpec']:[])])||!id.test(b.id)||!['image','motion'].includes(b.kind)||typeof b.prompt!=='string'||!b.prompt.trim()||b.prompt.length>4000||(b.shotId&&!w.plan.shots.some(s=>s.id===b.shotId)))throw bad('PACKAGE_BRIEF_INVALID');
+ for(const b of ps.briefs)if(!exact(b,['id','kind','prompt','shotId','createdAt',...(b.imageSpec?['imageSpec']:[]),...(b.motionSpec?['motionSpec']:[])])||!id.test(b.id)||!['image','motion'].includes(b.kind)||typeof b.prompt!=='string'||!b.prompt.trim()||b.prompt.length>4000||(b.shotId&&!w.plan.shots.some(s=>s.id===b.shotId)))throw bad('PACKAGE_BRIEF_INVALID');
+ for(const b of ps.briefs)if(b.motionSpec){if(b.kind!=='motion')throw bad('PACKAGE_BRIEF_INVALID');const m=normalizeMotionSpec(b.motionSpec);for(const [id,kind]of [[m.imageId,'image'],[m.videoId,'video']])if(id&&registry.get(id)?.kind!==kind)throw bad('PACKAGE_BRIEF_INVALID');}
  for(const b of ps.briefs)if(b.imageSpec){if(b.kind!=='image')throw bad('PACKAGE_BRIEF_INVALID');compileImagePrompt(b.prompt,normalizeImageSpec(b.imageSpec),id=>registry.get(id));}
  for(const r of ps.reviews)if(!exact(r,['projectHash','assetId','sha256','decision','reviewer','note','at'])||!registry.has(r.assetId)||registry.get(r.assetId).sha256!==r.sha256||!['approved','revision'].includes(r.decision)||typeof r.reviewer!=='string'||r.reviewer.length>80||typeof r.note!=='string'||r.note.length>1000)throw bad('PACKAGE_REVIEW_INVALID');
  for(const c of ps.timeline.clips)if(!exact(c,['assetId','start','duration'])||!registry.has(c.assetId)||!Number.isFinite(c.start)||c.start<0||!Number.isFinite(c.duration)||c.duration<1||c.duration>60)throw bad('PACKAGE_TIMELINE_INVALID');
@@ -46,7 +48,7 @@ export function createProjectPackages({root,workspace,assets,production,tts,work
     if(request.assets.every(ref=>assets.resolveAsset(ref.assetId)))drafts.push(request);else skipped++;
    }
    onMissingDrafts?.(skipped);
-   const selected=new Set([...p.briefs.flatMap(b=>b.imageSpec?.references||[]),...p.reviews.map(x=>x.assetId),...p.timeline.clips.map(x=>x.assetId),...(p.timeline.audioAssetId?[p.timeline.audioAssetId]:[]),...drafts.flatMap(d=>d.assets.map(x=>x.assetId)),...assets.listAssets().filter(a=>a.projectId===current.projectId).map(a=>a.id),...(workflowData?[...workflowData.assets.map(a=>a.assetId).filter(Boolean),...workflowData.referenceLibrary.map(a=>a.assetId),...workflowData.shots.map(s=>s.storyboardAssetId).filter(Boolean)]:[])]);
+   const selected=new Set([...p.briefs.flatMap(b=>[...(b.imageSpec?.references||[]),...[b.motionSpec?.imageId,b.motionSpec?.videoId].filter(Boolean)]),...p.reviews.map(x=>x.assetId),...p.timeline.clips.map(x=>x.assetId),...(p.timeline.audioAssetId?[p.timeline.audioAssetId]:[]),...drafts.flatMap(d=>d.assets.map(x=>x.assetId)),...assets.listAssets().filter(a=>a.projectId===current.projectId).map(a=>a.id),...(workflowData?[...workflowData.assets.map(a=>a.assetId).filter(Boolean),...workflowData.referenceLibrary.map(a=>a.assetId),...workflowData.shots.map(s=>s.storyboardAssetId).filter(Boolean)]:[])]);
    const files=[];let size=0;for(const id of selected){const {asset,bytes}=await assets.readAsset(id);size+=bytes.length;if(size>64*1024*1024)throw bad('PACKAGE_MAX_64_MB');files.push({id:asset.id,name:asset.name,kind:asset.kind,sha256:asset.sha256,data:bytes.toString('base64')});}
    const payload={projectId:current.projectId,creative,production:p,assets:files,videoDrafts:drafts,voiceDrafts:await tts.exportDrafts(current.projectId),...(workflowData?{workflow:{...workflowData,documents:[],scores:[],hardChecks:[],qcSource:null,reviewer:''}}:{})};
    if(files.length>100||payload.voiceDrafts.length>200)throw bad('PACKAGE_LIMIT');
@@ -73,7 +75,7 @@ export function createProjectPackages({root,workspace,assets,production,tts,work
    for(const a of p.assets){const existing=assets.listAssets().find(x=>x.sha256===a.sha256&&x.projectId===p.projectId&&!used.has(x.id));const added=existing||await assets.addAsset(Buffer.from(a.data,'base64'),a.name,{projectId:p.projectId,fromPackage:true});if(added.kind!==a.kind)throw bad('PACKAGE_ASSET_TYPE_MISMATCH');await assets.inspectAsset(added.id);mapping.set(a.id,added.id);used.add(added.id);}
    const convert=id=>mapping.get(id);
    const imported=structuredClone(p.production);
-   imported.briefs=imported.briefs.map(b=>b.imageSpec?{...b,imageSpec:{...b.imageSpec,references:b.imageSpec.references.map(convert)}}:b);
+   imported.briefs=imported.briefs.map(b=>b.motionSpec?{...b,motionSpec:{...b.motionSpec,imageId:b.motionSpec.imageId?convert(b.motionSpec.imageId):null,videoId:b.motionSpec.videoId?convert(b.motionSpec.videoId):null}}:b.imageSpec?{...b,imageSpec:{...b.imageSpec,references:b.imageSpec.references.map(convert)}}:b);
    imported.reviews=imported.reviews.map(r=>({...r,assetId:convert(r.assetId),decision:'revision',note:('Impor: konfirmasi ulang review. '+r.note).slice(0,1000)}));
    imported.timeline.clips=imported.timeline.clips.map(c=>({...c,assetId:convert(c.assetId)}));
    imported.timeline.audioAssetId=imported.timeline.audioAssetId?convert(imported.timeline.audioAssetId):null;
@@ -82,7 +84,7 @@ export function createProjectPackages({root,workspace,assets,production,tts,work
    if(imported.timeline.audioAssetId&&assets.resolveAsset(imported.timeline.audioAssetId).kind!=='audio')throw bad('PACKAGE_TIMELINE_INVALID');
    for(const d of p.videoDrafts){const input={...d,assets:d.assets.map(a=>({...a,assetId:convert(a.assetId)}))};const plan=compileAiideRequest(input,id=>assets.resolveAsset(id));if(!assets.listJobs().some(j=>j.provider==='aiide'&&j.projectId===p.projectId&&j.requestHash===plan.requestHash))await assets.createJob(input,{provider:'aiide',projectId:p.projectId});}
    const priorVoice=new Set((await tts.exportDrafts(p.projectId)).map(hash));for(const d of p.voiceDrafts)if(!priorVoice.has(hash(d)))await tts.draft(d,{projectId:p.projectId});
-   for(const ref of new Set(imported.briefs.flatMap(b=>b.imageSpec?.references||[])))await assets.pinMaster(ref,p.projectId);
+   for(const ref of new Set(imported.briefs.flatMap(b=>[...(b.imageSpec?.references||[]),...[b.motionSpec?.imageId,b.motionSpec?.videoId].filter(Boolean)])))await assets.pinMaster(ref,p.projectId);
    await production.importState(p.projectId,imported);
    if(p.workflow&&workflow){const wf=structuredClone(p.workflow);for(const a of wf.assets)if(a.assetId)a.assetId=convert(a.assetId);for(const a of wf.referenceLibrary){a.assetId=convert(a.assetId);await assets.pinMaster(a.assetId,p.projectId);}for(const s of wf.shots)if(s.storyboardAssetId)s.storyboardAssetId=convert(s.storyboardAssetId);for(const a of wf.assets)if(a.assetId)await assets.pinMaster(a.assetId,p.projectId);await workflow.importState(p.projectId,wf);}
    const result=await workspace.importPortable(p.creative,{replace,expectedCurrentInputHash,projectId:p.projectId});
