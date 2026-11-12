@@ -1,7 +1,7 @@
 /** Image direction reuses Workflow vocabulary. Imports/drafts remain local. */
 (async () => {
   const [
-    { sizes, framings, angles },
+    { sizes, framings, angles, grades },
     { normalizeImageSpec, compileImagePrompt },
   ] = await Promise.all([
     import("/workflow-core/index.mjs"),
@@ -34,17 +34,20 @@
     select("image-size", "Jenis shot / ukuran", sizes, "Medium"),
     select("image-framing", "Hubungan dalam frame", framings, "Single"),
     select("image-angle", "Sudut kamera", angles, "Eye level"),
+    select("image-grade", "Filter color grading", ["", ...grades.recipes.map(r => r.title)], ""),
     internalNode(
       "p",
       "Pilihan mengikuti dasar sinematografi Workflow. Shot storyboard di atas menautkan gambar ke adegan proyek.",
       "image-studio-help",
     ),
   );
+  $("image-grade").options[0].textContent = "Tanpa grading tambahan";
   const spec = () =>
     normalizeImageSpec({
       size: $("image-size").value,
       framing: $("image-framing").value,
       angle: $("image-angle").value,
+      grade: $("image-grade").value,
       references: slots.map((s) => s.assetId).filter(Boolean),
     });
   const resolve = (id) => sdAssets.find((a) => a.id === id);
@@ -279,6 +282,7 @@
     $("image-size").value = value.size;
     $("image-framing").value = value.framing;
     $("image-angle").value = value.angle;
+    $("image-grade").value = value.grade;
     slots = value.references.length
       ? value.references.map((assetId) => ({ assetId }))
       : [{ assetId: null }];
@@ -554,6 +558,7 @@
     "image-size",
     "image-framing",
     "image-angle",
+    "image-grade",
     "image-prompt",
   ])
     $(id).addEventListener("input", preview);

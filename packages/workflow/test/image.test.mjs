@@ -29,3 +29,18 @@ test("image prompts reuse workflow camera vocabulary and bind ordered real refer
     code: "IMAGE_PROMPT_TOO_LONG",
   });
 });
+
+import { grades } from "../src/grades.mjs";
+test("image grading uses each canonical recipe and survives normalized drafts", () => {
+  for (const recipe of grades.recipes) {
+    const spec = normalizeImageSpec({ grade: recipe.title });
+    const restored = normalizeImageSpec(JSON.parse(JSON.stringify(spec)));
+    const prompt = compileImagePrompt("A woman listens beside a window.", restored);
+    assert.ok(prompt.includes(recipe.block));
+    assert.ok(prompt.includes("COLOR-ONLY ADAPTATION"));
+    assert.ok(prompt.includes("VISUAL BRIEF: A woman listens beside a window."));
+  }
+  assert.equal(normalizeImageSpec({}).grade, "");
+  assert.throws(() => normalizeImageSpec({grade:"unverified"}), {code:"IMAGE_DIRECTION_INVALID"});
+  assert.doesNotMatch(compileImagePrompt("A room.", {}), /COLOR GRADING/);
+});

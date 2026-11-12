@@ -1,3 +1,4 @@
+import { grades } from "./grades.mjs";
 import { sizes, framings, angles } from "./index.mjs";
 const bad = () => {
   throw Object.assign(Error("IMAGE_DIRECTION_INVALID"), {
@@ -11,17 +12,19 @@ export function normalizeImageSpec(value = {}) {
     Array.isArray(value) ||
     typeof value !== "object" ||
     Object.keys(value).some(
-      (k) => !["size", "framing", "angle", "references"].includes(k),
+      (k) => !["size", "framing", "angle", "references", "grade"].includes(k),
     )
   )
     bad();
   const spec = {
+    grade: value.grade ?? "",
     size: value.size ?? "Medium",
     framing: value.framing ?? "Single",
     angle: value.angle ?? "Eye level",
     references: value.references ?? [],
   };
   if (
+    (spec.grade !== "" && !grades.find(spec.grade)) ||
     !sizes.includes(spec.size) ||
     !framings.includes(spec.framing) ||
     !angles.includes(spec.angle) ||
@@ -61,6 +64,7 @@ export function compileImagePrompt(brief, spec, resolve = () => null) {
         ". Use only attached references for the subjects or details named in the brief. Preserve their approved identity, materials and spatial relationships."
       : "",
     "VISUAL BRIEF: " + brief.trim(),
+    spec.grade ? "COLOR GRADING: " + grades.compile({grade: spec.grade}) : "",
   ]
     .filter(Boolean)
     .join("\n\n");
