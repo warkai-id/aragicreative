@@ -116,7 +116,17 @@
         "kantong"
       ],
       "storyboardAssetId": null,
-      "prompt": ""
+      "prompt": "",
+      "direction": {
+        "purpose": "reaction",
+        "size": "Medium close-up",
+        "angle": "Eye level",
+        "framing": "Single",
+        "move": "Locked camera",
+        "attention": "Naya mengucapkan permintaan mendadak",
+        "cue": "Naya menghentikan Dimas.",
+        "why": "Permintaan Naya menjadi hook. Biarkan ekspresi dan jedanya terbaca sebelum balasan Dimas."
+      }
     },
     {
       "id": "EP01-SC01-SH02",
@@ -230,7 +240,17 @@
         "kantong"
       ],
       "storyboardAssetId": null,
-      "prompt": ""
+      "prompt": "",
+      "direction": {
+        "purpose": "reaction",
+        "size": "Medium close-up",
+        "angle": "Eye level",
+        "framing": "Over-the-shoulder",
+        "move": "Locked camera",
+        "attention": "Dimas terkejut Naya tahu namanya",
+        "cue": "Naya menyebut nama Dimas.",
+        "why": "Bahu Naya menjaga hubungan ruang. Coverage dekat memberi tempat untuk keterkejutan kecil Dimas."
+      }
     },
     {
       "id": "EP01-SC02-SH04",
@@ -306,7 +326,17 @@
         "kantong"
       ],
       "storyboardAssetId": null,
-      "prompt": ""
+      "prompt": "",
+      "direction": {
+        "purpose": "comedy",
+        "size": "Medium close-up",
+        "angle": "Eye level",
+        "framing": "Single",
+        "move": "Locked camera",
+        "attention": "Senyum tertahan Dimas setelah mengaku tetangga berisik",
+        "cue": "Naya mengatakan ia tetangga berisik.",
+        "why": "Jawaban Dimas bekerja melalui timing. Kamera tenang memberi ruang mendengar balasan dan membaca senyumnya."
+      }
     },
     {
       "id": "EP01-SC03-SH04",
@@ -382,7 +412,17 @@
         "kantong"
       ],
       "storyboardAssetId": null,
-      "prompt": ""
+      "prompt": "",
+      "direction": {
+        "purpose": "connection",
+        "size": "Medium close-up",
+        "angle": "Eye level",
+        "framing": "Over-the-shoulder",
+        "move": "Slow push-in",
+        "attention": "Naya menyadari Dimas memperhatikannya",
+        "cue": "Setelah jawaban tentang mesin kopi.",
+        "why": "Dorongan pendek mengikuti perubahan perasaan Naya. Berhenti sebelum kedekatan terasa menekan."
+      }
     },
     {
       "id": "EP01-SC04-SH04",
@@ -439,7 +479,17 @@
         "kantong"
       ],
       "storyboardAssetId": null,
-      "prompt": ""
+      "prompt": "",
+      "direction": {
+        "purpose": "comedy",
+        "size": "Insert",
+        "angle": "High angle",
+        "framing": "Insert",
+        "move": "Locked camera",
+        "attention": "Telur dan mi pada kantong yang masih di lantai",
+        "cue": "Setelah Ibu bertanya tentang menu.",
+        "why": "Detail bahan sederhana membuka lelucon. Posisi kantong mengikuti akhir adegan sebelumnya."
+      }
     },
     {
       "id": "EP01-SC05-SH03",
@@ -515,7 +565,17 @@
         "kantong"
       ],
       "storyboardAssetId": null,
-      "prompt": ""
+      "prompt": "",
+      "direction": {
+        "purpose": "reaction",
+        "size": "Close-up",
+        "angle": "Eye level",
+        "framing": "Single",
+        "move": "Locked camera",
+        "attention": "Naya membeku mendengar kata lobi",
+        "cue": "Ibu menjawab: Lobi.",
+        "why": "Tahan reaksi Naya sehingga informasi dari ponsel menjadi cliffhanger yang terasa."
+      }
     },
     {
       "id": "EP01-SC06-SH03",

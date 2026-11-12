@@ -1,4 +1,4 @@
-import {createWorkflowStore,localWorkflowPlan,validateWorkflow,workflowTimeline} from './workflow-store.mjs';
+import {createWorkflowStore,localWorkflowPlan,validateWorkflow,workflowTimeline,reconcileWorkflowReferences} from './workflow-store.mjs';
 import {extractWorkflowDocument} from './workflow-documents.mjs';
 import {runWorkflowLlm} from './workflow-llm.mjs';
 import {teamPassword,validTeamPassword} from './team-password.mjs';
@@ -45,15 +45,17 @@ export function createLocalConsole({host='127.0.0.1',port=4184,teamLogin=false,a
  const workflow=createWorkflowStore({root:resolve(dirname(vaultFile),'workflow'),workspace,assets:seedance,submitVideo:{
   prepare:async(shot,data,settings)=>{
    if(!settings||typeof settings!=='object')throw Object.assign(Error('WORKFLOW_VIDEO_SETTINGS'),{code:'WORKFLOW_VIDEO_SETTINGS',status:422});
-   for(const ref of shot.assetIds){const a=data.assets.find(a=>a.id===ref);if(a?.assetId)await seedance.inspectAsset(a.assetId);}
-   if(shot.assetIds.length&&settings.mode==='text_to_video')throw Object.assign(Error('WORKFLOW_REFERENCES_REQUIRED'),{code:'WORKFLOW_REFERENCES_REQUIRED',status:422});
-   const input={model:settings.model,mode:settings.mode,prompt:shot.prompt||workflow.promptFor(shot,data),duration:shot.duration,ratio:settings.ratio||data.target.ratio,resolution:settings.resolution,generateAudio:settings.generateAudio===true,watermark:false,assets:settings.mode==='text_to_video'?[]:shot.assetIds.map(ref=>data.assets.find(a=>a.id===ref)).filter(a=>a?.assetId).map(a=>{const f=seedance.resolveAsset(a.assetId);return {assetId:a.assetId,role:settings.mode==='image_to_video'?'first_frame':'reference_'+f.kind};})};
+   const clip=shot.clip;
+   const refs=clip?clip.manifest.bindings:shot.assetIds.map(ref=>data.assets.find(a=>a.id===ref)).filter(a=>a?.assetId).map(a=>({...seedance.resolveAsset(a.assetId),assetId:a.assetId}));
+   for(const ref of refs) await seedance.inspectAsset(ref.assetId);
+   if(refs.length&&settings.mode==='text_to_video')throw Object.assign(Error('WORKFLOW_REFERENCES_REQUIRED'),{code:'WORKFLOW_REFERENCES_REQUIRED',status:422});
+   const input={model:settings.model,mode:settings.mode,prompt:shot.prompt||workflow.promptFor(shot,data),duration:shot.duration,ratio:settings.ratio||data.target.ratio,resolution:settings.resolution,generateAudio:settings.generateAudio===true,watermark:false,assets:settings.mode==='text_to_video'?[]:refs.map((a,i)=>({assetId:a.assetId,role:settings.mode==='image_to_video'?'first_frame':settings.mode==='first_last'?(i===0?'first_frame':'last_frame'):'reference_'+seedance.resolveAsset(a.assetId).kind}))};
    compileAiideRequest(input,id=>seedance.resolveAsset(id),{forDispatch:true});return {input,consent:'I_ACCEPT_PROVIDER_CHARGES'};
   },
   send:(request,projectId)=>aiideVideo.submit(request,projectId),
   status:id=>{try{return aiideVideo.job(id);}catch{return null;}}
  }});
- const packages=createProjectPackages({root:dirname(vaultFile),workspace,assets:seedance,production,tts});
+ const packages=createProjectPackages({root:dirname(vaultFile),workspace,assets:seedance,production,tts,workflow});
  let edits=Promise.resolve();const edit=fn=>{const p=edits.then(fn);edits=p.catch(()=>{});return p;};
  const currentProject=async()=>(await workspace.read())?.projectId||null;
  const inspectInput=async input=>{for(const ref of input?.assets||[])await seedance.inspectAsset(ref.assetId);return input;};
@@ -102,6 +104,10 @@ export function createLocalConsole({host='127.0.0.1',port=4184,teamLogin=false,a
    if(req.method==='GET'&&p==='/app.js'){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8',...security});res.end(await readFile(join(dir,'app.js')));return;}
    if(req.method==='GET'&&p==='/api/health')return send(200,{ok:true,mode:'local_operator',production:false,paidCallsEnabled:(liveEnabled&&capabilityVerified)||(activation?(await activation.status({cachedOnly:true})).ready:(aiideVideoEnabled&&aiideVideoCapabilityVerified))||(ttsEnabled&&(ttsCapabilityVerified||aiideTtsCapabilityVerified))});
    if(req.method==='GET'&&p==='/workflow.js'){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8',...security});res.end(await readFile(join(dir,'workflow.js')));return;}
+   if(req.method==='GET'&&/^\/workflow-core\/(index|profile|intent|grades|camera)\.mjs$/.test(p)){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8',...security});res.end(await readFile(resolve(dir,'../../packages/workflow/src',p.split('/').at(-1))));return;}
+   if(req.method==='GET'&&/^\/workflow-(cinematic-ui|visual|diagram)\.mjs$/.test(p)){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8',...security});res.end(await readFile(join(dir,p.slice(1))));return;}
+   if(req.method==='GET'&&p==='/workflow-cinematic.css'){res.writeHead(200,{'content-type':'text/css; charset=utf-8',...security});res.end(await readFile(join(dir,'workflow-cinematic.css')));return;}
+   if(req.method==='GET'&&/^\/workflow-styles\/[a-z0-9-]+\.jpg$/.test(p)){res.writeHead(200,{'content-type':'image/jpeg',...security});res.end(await readFile(join(dir,'workflow-styles',p.split('/').at(-1))));return;}
    const s=session(req);
    if(req.method==='GET'&&p==='/api/session')return send(200,{authenticated:!!s,csrf:s?.csrf??null,offlineOnly:!aiideAutoActivate&&!aiideVideoEnabled&&!liveEnabled&&!ttsEnabled});
    if(req.method==='POST'&&p==='/api/login'){
@@ -141,10 +147,12 @@ export function createLocalConsole({host='127.0.0.1',port=4184,teamLogin=false,a
     return send(200,{...state,live,llmModels});
    }
    if(req.method==='GET'&&p==='/api/workflow/example')return send(200,JSON.parse(await readFile(resolve(dir,'../../examples/workflow-romcom.json'),'utf8')));
-   if(req.method==='POST'&&p==='/api/workflow/save'){const body=await readJson(700000);return send(200,await edit(()=>workflow.save(body)));}
+   if(req.method==='POST'&&p==='/api/workflow/save'){const body=await readJson(8000000);return send(200,await edit(()=>workflow.save(body)));}
    if(req.method==='POST'&&p==='/api/workflow/approve'){const body=await readJson();return send(200,await edit(()=>workflow.approve(body)));}
    if(req.method==='POST'&&p==='/api/workflow/rollback'){const body=await readJson();return send(200,await edit(()=>workflow.rollback(body)));}
    if(req.method==='POST'&&p==='/api/workflow/master'){const body=await readJson();return send(200,await edit(()=>workflow.attachMaster(body)));}
+   if(req.method==='POST'&&p==='/api/workflow/reference'){const body=await readJson();return send(200,await edit(()=>workflow.reference(body)));}
+   if(req.method==='POST'&&p==='/api/workflow/reference/remove'){const body=await readJson();return send(200,await edit(()=>workflow.removeReference(body)));}
    if(req.method==='POST'&&p==='/api/workflow/storyboard'){const body=await readJson();return send(200,await edit(()=>workflow.setStoryboard(body)));}
    if(req.method==='POST'&&p==='/api/workflow/dispatch'){const body=await readJson();return send(200,await edit(()=>workflow.dispatch(body)));}
    if(req.method==='POST'&&p==='/api/workflow/analyse'){
@@ -161,7 +169,7 @@ export function createLocalConsole({host='127.0.0.1',port=4184,teamLogin=false,a
      data=validateWorkflow({...data,scores:result.scores,hardChecks:result.hardChecks,qcSource:'aiide'});
     }else if(body.mode==='aiide'){
      const result=await runWorkflowLlm({data,operation:'analyse',model:body.model,keyPools,activation,fetchImpl:workflowLlmFetchImpl,consent:body.consent});
-     data=validateWorkflow({...data,assets:result.assets,scenes:result.scenes,shots:result.shots,hardGoals:result.hardGoals,scores:[],hardChecks:[],qcSource:null});
+     data=validateWorkflow(reconcileWorkflowReferences(data,{...data,assets:result.assets,scenes:result.scenes,shots:result.shots,hardGoals:result.hardGoals,scores:[],hardChecks:[],qcSource:null}));
     }else data=validateWorkflow(localWorkflowPlan(data));
     if(!workflowTimeline(data).valid)return fail(422,'WORKFLOW_DURATION_MISMATCH');
     return send(200,await edit(()=>workflow.save({...body,data,note:body.operation==='qc'?'Review QC AIIDE':body.mode==='aiide'?'Mapping AIIDE':'Kerangka mapping lokal'})));

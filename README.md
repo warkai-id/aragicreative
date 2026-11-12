@@ -1,3 +1,9 @@
+## Latest: Aragi cinematic workflow (CP032)
+
+The approved production workflow is integrated into the local Aragi application: separate medium/realism/genre, seven visual/audio profile groups, per-shot direction and locks, scoped asset references, and single/multishot/auto prompt packaging. Live action enforces **Realism / Photorealistic**. No paid calls are made by local checks; generation still requires the existing provider activation and explicit cost confirmation.
+
+See [the operator flow and current limits](docs/CP032_ARAGI_CINEMATIC_WORKFLOW.md). Earlier checkpoint descriptions below are historical; use this guide and current runtime status for present behavior.
+
 # Aragi Studio — CP022 AIIDE Model Plaza (0.8.0)
 
 Repositori utama untuk pembaruan tim adalah [warkai-id/aragicreative](https://github.com/warkai-id/aragicreative). [Checkpoint CP027](checkpoints/CP027_REPO_BASELINE.md).

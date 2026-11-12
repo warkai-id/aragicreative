@@ -59,11 +59,11 @@ function sdRevise(){const model=sdCurrent();if(!model)return;
 }
 const sdReferenceEdits=new Map(),sdReferenceWrites=new Map();
 const sdRoles={image:[['first_frame','First frame'],['last_frame','Last frame'],['reference_image','Reference image']],video:[['reference_video','Reference video']],audio:[['reference_audio','Reference audio']]};
-function sdTags(){const counts={image:0,audio:0,video:0};return new Map(sdChosen.map(r=>{const a=sdAssets.find(x=>x.id===r.assetId);return [r.assetId,a?'@'+a.kind+(++counts[a.kind]):''];}));}
+function sdTags(){const counts={image:0,audio:0,video:0};return new Map(sdChosen.map(r=>{const a=sdAssets.find(x=>x.id===r.assetId);return [r.assetId,a?'@'+a.kind[0].toUpperCase()+a.kind.slice(1)+' '+(++counts[a.kind]):''];}));}
 function sdRemapPromptTags(before){
  const after=sdTags();
  const mapping=new Map([...before].map(([id,tag])=>[tag,after.get(id)||'']));
- $('sd-prompt').value=$('sd-prompt').value.replace(/@(image|audio|video)\d+\b/g,tag=>mapping.has(tag)?mapping.get(tag):tag);
+ $('sd-prompt').value=$('sd-prompt').value.replace(/@(image|audio|video)\s*(\d+)\b/gi,(tag,kind,n)=>{const canonical='@'+kind[0].toUpperCase()+kind.slice(1).toLowerCase()+' '+Number(n);return mapping.has(canonical)?mapping.get(canonical):tag;});
 }
 function sdRemoveAttachment(id){
  const before=sdTags();
@@ -771,3 +771,12 @@ $('change-password').addEventListener('submit',async event=>{
 });
 
 $('pool-secret').addEventListener('input',()=>{$('quick-provider').value='';$('quick-choice').hidden=true;});
+
+async function transferWorkflowClip(input){
+ await api('/api/aiide-video/preview',{method:'POST',body:input});
+ $('sd-provider').value='aiide'; await sdLoad();
+ $('sd-model').value=input.model; sdChosen=[]; sdRevise();$('sd-mode').value=input.mode;sdRevise();
+ sdChosen=input.assets.map(ref=>({...ref}));
+ for(const [field,value]of Object.entries({'sd-prompt':input.prompt,'sd-ratio':input.ratio,'sd-resolution':input.resolution,'sd-duration':input.duration}))$(field).value=String(value);
+ $('sd-audio').checked=input.generateAudio===true;$('sd-watermark').checked=input.watermark===true;$('sd-draft').checked=false;$('sd-seed').value='';$('sd-prompt-language').value='en';sdRenderAssets();sdText('sd-duration-value',input.duration+' detik');openView('video-studio');sdText('sd-plan-status','Clip Workflow dimuat beserta urutan lampiran. Belum ada generate; periksa URL aset dan konfirmasi biaya sebelum kirim.');
+}

@@ -1,3 +1,4 @@
+import {validateWorkflow} from "./workflow-store.mjs";
 /** Portable, bounded team project. Never includes keys, provider task IDs or signed URLs. */
 import {mkdir,writeFile,mkdtemp,rm} from 'node:fs/promises';
 import {join} from 'node:path';
@@ -12,8 +13,8 @@ const bad=(code,status=422)=>Object.assign(new Error(code),{code,status});
 const exact=(o,keys)=>o&&typeof o==='object'&&!Array.isArray(o)&&Object.keys(o).sort().join(',')===keys.sort().join(',');
 const id=/^[a-f0-9]{24}$/;
 function validate(bundle){
- if(!exact(bundle,['kind','version','exportedAt','payload','sha256'])||bundle.kind!=='studio.internal-project'||bundle.version!==1||hash(bundle.payload)!==bundle.sha256)throw bad('PACKAGE_INTEGRITY_INVALID');
- const p=bundle.payload;if(!exact(p,['projectId','creative','production','assets','videoDrafts','voiceDrafts'])||!/^[a-f0-9]{32,64}$/.test(p.projectId))throw bad('PACKAGE_INVALID');
+ if(!exact(bundle,['kind','version','exportedAt','payload','sha256'])||bundle.kind!=='studio.internal-project'||![1,2].includes(bundle.version)||hash(bundle.payload)!==bundle.sha256)throw bad('PACKAGE_INTEGRITY_INVALID');
+ const p=bundle.payload;if(!exact(p,(bundle.version===2?['projectId','creative','production','assets','videoDrafts','voiceDrafts','workflow']:['projectId','creative','production','assets','videoDrafts','voiceDrafts']))||!/^[a-f0-9]{32,64}$/.test(p.projectId))throw bad('PACKAGE_INVALID');
  const w=validateCreativeProject(p.creative);
  if(!Array.isArray(p.assets)||p.assets.length>100||!Array.isArray(p.videoDrafts)||p.videoDrafts.length>100||!Array.isArray(p.voiceDrafts)||p.voiceDrafts.length>200)throw bad('PACKAGE_LIMIT');
  let total=0;const registry=new Map();
@@ -29,24 +30,25 @@ function validate(bundle){
  for(const e of ps.events)if(!exact(e,['at','label'])||typeof e.label!=='string'||e.label.length>500||typeof e.at!=='string'||!Number.isFinite(Date.parse(e.at)))throw bad('PACKAGE_EVENTS_INVALID');
  for(const draft of p.videoDrafts){const plan=compileAiideRequest(draft,id=>registry.get(id));if(!exact(draft,Object.keys(plan.input)))throw bad('PACKAGE_VIDEO_INVALID');}
  for(const draft of p.voiceDrafts){const plan=compileSpeechInput(draft);if(!exact(draft,['provider','voice','language','speed','text']))throw bad('PACKAGE_VOICE_INVALID');}
+ if(bundle.version===2){const wf=validateWorkflow(p.workflow);for(const assetId of [...wf.assets.map(a=>a.assetId).filter(Boolean),...wf.referenceLibrary.map(a=>a.assetId),...wf.shots.map(s=>s.storyboardAssetId).filter(Boolean)])if(!registry.has(assetId))throw bad('PACKAGE_WORKFLOW_ASSET_MISSING');}
  return {payload:p,workspace:w,bytes:total};
 }
-export function createProjectPackages({root,workspace,assets,production,tts}){
+export function createProjectPackages({root,workspace,assets,production,tts,workflow}){
  return {
   async export({onMissingDrafts}={}){
    const current=await workspace.read();if(!current)throw bad('PROJECT_NOT_SAVED',409);
-   const creative=await workspace.exportPortable(),p=await production.exportState();
+   const creative=await workspace.exportPortable(),p=await production.exportState(),workflowData=workflow?(await workflow.state()).data:null;
    let skipped=0;
    const drafts=[];for(const d of assets.listJobs().filter(x=>x.provider==='aiide'&&x.projectId===current.projectId)){
     const request=(await assets.getJob(d.id)).request;
     if(request.assets.every(ref=>assets.resolveAsset(ref.assetId)))drafts.push(request);else skipped++;
    }
    onMissingDrafts?.(skipped);
-   const selected=new Set([...p.reviews.map(x=>x.assetId),...p.timeline.clips.map(x=>x.assetId),...(p.timeline.audioAssetId?[p.timeline.audioAssetId]:[]),...drafts.flatMap(d=>d.assets.map(x=>x.assetId)),...assets.listAssets().filter(a=>a.projectId===current.projectId).map(a=>a.id)]);
+   const selected=new Set([...p.reviews.map(x=>x.assetId),...p.timeline.clips.map(x=>x.assetId),...(p.timeline.audioAssetId?[p.timeline.audioAssetId]:[]),...drafts.flatMap(d=>d.assets.map(x=>x.assetId)),...assets.listAssets().filter(a=>a.projectId===current.projectId).map(a=>a.id),...(workflowData?[...workflowData.assets.map(a=>a.assetId).filter(Boolean),...workflowData.referenceLibrary.map(a=>a.assetId),...workflowData.shots.map(s=>s.storyboardAssetId).filter(Boolean)]:[])]);
    const files=[];let size=0;for(const id of selected){const {asset,bytes}=await assets.readAsset(id);size+=bytes.length;if(size>64*1024*1024)throw bad('PACKAGE_MAX_64_MB');files.push({id:asset.id,name:asset.name,kind:asset.kind,sha256:asset.sha256,data:bytes.toString('base64')});}
-   const payload={projectId:current.projectId,creative,production:p,assets:files,videoDrafts:drafts,voiceDrafts:await tts.exportDrafts(current.projectId)};
+   const payload={projectId:current.projectId,creative,production:p,assets:files,videoDrafts:drafts,voiceDrafts:await tts.exportDrafts(current.projectId),...(workflowData?{workflow:{...workflowData,documents:[],scores:[],hardChecks:[],qcSource:null,reviewer:''}}:{})};
    if(files.length>100||payload.voiceDrafts.length>200)throw bad('PACKAGE_LIMIT');
-   return {kind:'studio.internal-project',version:1,exportedAt:new Date().toISOString(),payload,sha256:hash(payload)};
+   return {kind:'studio.internal-project',version:workflowData?2:1,exportedAt:new Date().toISOString(),payload,sha256:hash(payload)};
   },
   preview(bundle){const v=validate(bundle);return {projectName:v.workspace.input.projectName,assets:v.payload.assets.length,videoDrafts:v.payload.videoDrafts.length,voiceDrafts:v.payload.voiceDrafts.length,bytes:v.bytes,reviewPolicy:'Recipient re-confirms reviews',keysIncluded:false};},
   async import({bundle,replace=false,expectedCurrentInputHash=null,expectedProductionRevision=0}={}){
@@ -78,6 +80,7 @@ export function createProjectPackages({root,workspace,assets,production,tts}){
    for(const d of p.videoDrafts){const input={...d,assets:d.assets.map(a=>({...a,assetId:convert(a.assetId)}))};const plan=compileAiideRequest(input,id=>assets.resolveAsset(id));if(!assets.listJobs().some(j=>j.provider==='aiide'&&j.projectId===p.projectId&&j.requestHash===plan.requestHash))await assets.createJob(input,{provider:'aiide',projectId:p.projectId});}
    const priorVoice=new Set((await tts.exportDrafts(p.projectId)).map(hash));for(const d of p.voiceDrafts)if(!priorVoice.has(hash(d)))await tts.draft(d,{projectId:p.projectId});
    await production.importState(p.projectId,imported);
+   if(p.workflow&&workflow){const wf=structuredClone(p.workflow);for(const a of wf.assets)if(a.assetId)a.assetId=convert(a.assetId);for(const a of wf.referenceLibrary){a.assetId=convert(a.assetId);await assets.pinMaster(a.assetId,p.projectId);}for(const s of wf.shots)if(s.storyboardAssetId)s.storyboardAssetId=convert(s.storyboardAssetId);for(const a of wf.assets)if(a.assetId)await assets.pinMaster(a.assetId,p.projectId);await workflow.importState(p.projectId,wf);}
    const result=await workspace.importPortable(p.creative,{replace,expectedCurrentInputHash,projectId:p.projectId});
    return {workspace:result,assets:imported.reviews.length,keysImported:false,reviewsNeedConfirmation:true};
   }
