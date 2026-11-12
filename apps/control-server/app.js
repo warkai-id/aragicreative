@@ -451,6 +451,8 @@ const pageMeta={
  'help':['Panduan & Ketentuan','Pelajari cara menggunakan Aragi.']
 };
 function navigate(view){
+ if(view==='projects'||view==='storyboard'){const detail=$('studio-'+view);if(detail)detail.open=true;view='workflow';}
+ if(view==='workflow')pageMeta.workflow=['Studio Aragi','Cerita, karakter, storyboard dan alur produksi dalam satu studio.'];
  if(!pageMeta[view])view='overview';
  for(const el of document.querySelectorAll('.view-section'))el.classList.toggle('is-active',el.id===view);
  for(const link of document.querySelectorAll('.sidebar nav [data-view]')){

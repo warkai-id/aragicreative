@@ -2,30 +2,6 @@
 (async () => {
   const root = document.getElementById("workflow-app");
   if (!root) return;
-  // All three entry points mount the same editor and revision, never a copied draft.
-  const workflowHome = root.parentElement;
-  const sharedHomes = {};
-  for (const id of ["projects", "storyboard"]) {
-    const section = document.getElementById(id);
-    const host = document.createElement("div");
-    host.className = "production-shared-editor";
-    const label = document.createElement("p");
-    label.className = "hint";
-    label.textContent = "Production Workflow · Cerita, karakter, aset dan storyboard memakai draf proyek yang sama. Tahapan dan perubahan tetap tersimpan saat berpindah menu.";
-    host.append(label);
-    section.insertBefore(host, section.firstElementChild?.nextSibling || null);
-    sharedHomes[id] = host;
-  }
-  function mountSharedEditor() {
-    const view = location.hash.slice(1);
-    const host = sharedHomes[view] || workflowHome;
-    if (root.parentElement !== host) {
-      if (host === workflowHome) host.insertBefore(root, host.querySelector("details"));
-      else host.append(root);
-    }
-  }
-  mountSharedEditor();
-  window.addEventListener("hashchange", mountSharedEditor);
   const cinematicUI = await import("/workflow-cinematic-ui.mjs");
   const stages = [
     "Cerita",
