@@ -205,3 +205,7 @@ body.signed-out main{max-width:680px;margin:auto}
 [data-admin-only][hidden] { display:none!important; }
 #previz-clips details { margin-block:.6rem; }
 #previz-assembly { margin-top:1.5rem; }
+
+#wk-results {margin-block:1.5rem;padding-block:1rem;border-block:1px solid var(--line,#394957)}
+#wk-media video {display:block;width:100%;max-height:52vh;background:#080b0e;margin-block:.5rem}
+#wk-media article {margin-block:1.2rem}

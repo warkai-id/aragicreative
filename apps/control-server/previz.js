@@ -1,3 +1,260 @@
+const warkaiUI = (() => {
+  const status = $("wk-status"),
+    media = $("wk-media"),
+    select = $("wk-history"),
+    direct = $("wk-direct"),
+    send = $("wk-send");
+  const tr = (id, en) => (window.AragiLang?.language === "en" ? en : id);
+  const onPage = () =>
+    csrf && ["#previz-studio", "#film-studio"].includes(location.hash);
+  let active = "",
+    identity = null,
+    timer,
+    epoch = 0,
+    signature = "",
+    loading = false;
+  function stop() {
+    clearTimeout(timer);
+    epoch++;
+  }
+  function reset() {
+    stop();
+    active = "";
+    signature = "";
+    status.textContent = "";
+    media.replaceChildren();
+    direct.hidden = true;
+    direct.removeAttribute("href");
+  }
+  function message(e) {
+    const messages = {
+      WARKAI_OFFLINE: [
+        "Warkai lokal belum terhubung. Jalankan Studio Warkai lalu coba lagi.",
+        "Local Warkai is unavailable. Start Warkai Studio and try again.",
+      ],
+      WARKAI_REQUEST_REJECTED: [
+        "Warkai menolak rencana. Periksa durasi, jumlah shot, dan ketersediaan encoder.",
+        "Warkai rejected the plan. Check duration, shot count and encoder availability.",
+      ],
+      WARKAI_BATCH_MISSING: [
+        "Batch tidak ditemukan untuk akun ini.",
+        "Batch not found for this account.",
+      ],
+      WARKAI_CLEAN_REQUIRED: [
+        "Pilih batch Clean Previz.",
+        "Choose a Clean Previz batch.",
+      ],
+      WARKAI_INVALID_BATCH: [
+        "Masukkan ID batch atau tautan Studio Warkai.",
+        "Enter a batch ID or Warkai Studio link.",
+      ],
+      WARKAI_CAPACITY: [
+        "Maksimum 120 shot dan 30 menit per proyek Warkai.",
+        "Warkai supports 120 shots and 30 minutes per project.",
+      ],
+      PREVIZ_WORKFLOW_CHANGED: [
+        "Revisi berubah. Ambil ulang cerita dari Studio Aragi.",
+        "The revision changed. Reopen the story from Studio Aragi.",
+      ],
+      WARKAI_LOCAL_ONLY: [
+        "Buka Aragi pada komputer yang menjalankan Warkai.",
+        "Open Aragi on the computer running Warkai.",
+      ],
+    };
+    return messages[e.message] ? tr(...messages[e.message]) : e.message;
+  }
+  function paint(m) {
+    direct.href = m.studioUrl;
+    direct.hidden = false;
+    const n = m.clips.filter((c) => c.status === "ready").length;
+    status.textContent =
+      n +
+      "/" +
+      m.clips.length +
+      " " +
+      tr("klip siap", "clips ready") +
+      " · " +
+      (m.status === "pending"
+        ? tr(
+            "Menunggu pengarahan dan render di Warkai.",
+            "Awaiting direction and render in Warkai.",
+          )
+        : m.status === "ready"
+          ? tr("Render selesai.", "Render complete.")
+          : tr("Render berlangsung.", "Rendering."));
+    const key = JSON.stringify([m.id, m.clips, window.AragiLang?.language]);
+    if (key === signature) return;
+    signature = key;
+    const existing = new Map(
+      [...media.children].map((el) => [el.dataset.key, el]),
+    );
+    for (const c of m.clips) {
+      const id =
+        m.id + "/" + c.id + "/" + c.status + "/" + window.AragiLang?.language;
+      let row = existing.get(id);
+      if (row) {
+        existing.delete(id);
+        continue;
+      }
+      row = document.createElement("article");
+      row.dataset.key = id;
+      row.dataset.order = c.order;
+      const label =
+        c.id +
+        " · " +
+        c.startFrame / m.fps +
+        "–" +
+        c.endFrameExclusive / m.fps +
+        " s";
+      row.append(internalNode("strong", label));
+      if (c.media) {
+        const video = document.createElement("video");
+        video.controls = true;
+        video.playsInline = true;
+        video.preload = "metadata";
+        video.src = c.media;
+        video.setAttribute("aria-label", label);
+        const link = internalNode(
+          "a",
+          tr("Unduh MP4", "Download MP4") + " · " + c.seconds + " s",
+        );
+        link.href = c.media + "?download=1";
+        link.download = "";
+        row.append(video, link);
+      } else
+        row.append(
+          internalNode(
+            "p",
+            c.status === "rendering"
+              ? tr("Sedang dirender", "Rendering")
+              : tr("Menunggu render", "Awaiting render"),
+          ),
+        );
+      const next = [...media.children].find(
+        (el) => Number(el.dataset.order) > c.order,
+      );
+      media.insertBefore(row, next || null);
+    }
+    for (const el of existing.values()) el.remove();
+  }
+  async function poll() {
+    stop();
+    const version = epoch;
+    if (!onPage() || document.hidden || !active) return;
+    let ready = false;
+    try {
+      const m = await api("/api/previz/batches/" + active);
+      if (version !== epoch) return;
+      paint(m);
+      ready = m.status === "ready";
+    } catch (e) {
+      if (version === epoch) status.textContent = message(e);
+    }
+    if (version === epoch && !ready) timer = setTimeout(poll, 5000);
+  }
+  async function history(preferred) {
+    if (!onPage()) return;
+    const sessionKey = csrf;
+    const { batches } = await api("/api/previz/batches");
+    if (csrf !== sessionKey || !onPage()) return;
+    const restored = sessionStorage.getItem("aragi.previz.batch");
+    const chosen =
+      preferred ||
+      active ||
+      (batches.some((b) => b.id === restored) ? restored : batches[0]?.id) ||
+      "";
+    select.replaceChildren(
+      ...batches.map(
+        (b) => new Option(b.title + " · " + b.id.slice(0, 8), b.id),
+      ),
+    );
+    $("wk-history-label").hidden = !batches.length;
+    if (chosen !== active) reset();
+    active = chosen;
+    if (active) sessionStorage.setItem("aragi.previz.batch", active);
+    select.value = chosen;
+    await poll();
+  }
+  async function session() {
+    if (identity !== csrf) {
+      identity = csrf;
+      reset();
+      select.replaceChildren();
+      $("wk-history-label").hidden = true;
+      const linked = new URLSearchParams(location.search).get("previzBatch");
+      $("wk-id").value =
+        csrf && /^[a-f0-9-]{36}$/.test(linked || "") ? linked : "";
+      if ($("wk-id").value) $("wk-link-form").closest("details").open = true;
+    }
+    if (!onPage()) {
+      stop();
+      return;
+    }
+    try {
+      await history();
+    } catch (e) {
+      status.textContent = message(e);
+    }
+  }
+  async function perform(path, body) {
+    if (loading || !onPage()) return;
+    loading = true;
+    stop();
+    const sessionKey = csrf;
+    send.disabled = true;
+    $("wk-link-form").querySelector("button").disabled = true;
+    status.textContent = tr(
+      "Menghubungkan ke Warkai…",
+      "Connecting to Warkai…",
+    );
+    try {
+      const m = await api(path, { method: "POST", body });
+      if (csrf === sessionKey && onPage()) {
+        await history(m.id);
+        $("wk-id").value = "";
+      }
+    } catch (e) {
+      if (csrf === sessionKey) status.textContent = message(e);
+    } finally {
+      loading = false;
+      send.disabled = false;
+      $("wk-link-form").querySelector("button").disabled = false;
+    }
+  }
+  select.onchange = () => {
+    const id = select.value;
+    reset();
+    active = id;
+    sessionStorage.setItem("aragi.previz.batch", id);
+    poll();
+  };
+  $("wk-link-form").onsubmit = (e) => {
+    e.preventDefault();
+    let id = $("wk-id").value.trim();
+    if (!/^[a-f0-9-]{36}$/.test(id)) {
+      try {
+        const url = new URL(id);
+        id =
+          url.searchParams.get("batch") || url.pathname.split("/").pop() || "";
+      } catch {
+        id = "";
+      }
+    }
+    if (!/^[a-f0-9-]{36}$/.test(id)) {
+      status.textContent = message(Error("WARKAI_INVALID_BATCH"));
+      return;
+    }
+    perform("/api/previz/batches/attach", { id });
+  };
+  window.addEventListener("hashchange", session);
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) stop();
+    else poll();
+  });
+  $("language-switch").addEventListener("change", () => poll());
+  return { session, send: (input) => perform("/api/previz/batches", input) };
+})();
+
 (() => {
   const form = $("previz-form"),
     story = $("previz-story"),
@@ -59,7 +316,10 @@
     };
     return hints[code] ? tr(...hints[code]) : code;
   }
+  let savedInput = null;
   function clear() {
+    savedInput = null;
+    $("wk-send").hidden = true;
     revision++;
     plan = null;
     download.hidden = true;
@@ -187,37 +447,40 @@
     clear();
     const current = revision;
     try {
+      const input = {
+        story: story.value,
+        mode: mode.value,
+        requirements: needs.value,
+        workflow: source
+          ? { projectId: source.projectId, revision: source.revision }
+          : null,
+        manualClips:
+          mode.value === "manual"
+            ? manual.value
+                .split(/\r?\n/)
+                .filter((line) => line.trim())
+                .map((line) => {
+                  const [duration, ...rest] = line.split("|");
+                  return {
+                    seconds: /^\d+$/.test(duration.trim())
+                      ? Number(duration)
+                      : null,
+                    direction: rest.join("|").trim(),
+                  };
+                })
+            : undefined,
+        model: model.value,
+        ratio: ratio.value,
+        seconds: Number(seconds.value),
+      };
       const result = await api("/api/previz/plan", {
         method: "POST",
-        body: {
-          story: story.value,
-          mode: mode.value,
-          requirements: needs.value,
-          workflow: source
-            ? { projectId: source.projectId, revision: source.revision }
-            : null,
-          manualClips:
-            mode.value === "manual"
-              ? manual.value
-                  .split(/\r?\n/)
-                  .filter((line) => line.trim())
-                  .map((line) => {
-                    const [duration, ...rest] = line.split("|");
-                    return {
-                      seconds: /^\d+$/.test(duration.trim())
-                        ? Number(duration)
-                        : null,
-                      direction: rest.join("|").trim(),
-                    };
-                  })
-              : undefined,
-          model: model.value,
-          ratio: ratio.value,
-          seconds: Number(seconds.value),
-        },
+        body: input,
       });
       if (current !== revision) return;
       plan = result;
+      savedInput = input;
+      $("wk-send").hidden = false;
       const shots = new Map(plan.shots.map((s) => [s.id, s.text]));
       for (const c of plan.clips) {
         const details = document.createElement("details"),
@@ -248,10 +511,7 @@
       }
       status.textContent =
         plan.clips.length +
-        tr(
-          " klip direncanakan · render otomatis menunggu integrasi Bejo.",
-          " clips planned · automatic rendering awaits Bejo integration.",
-        );
+        tr(" klip siap untuk pengarahan.", " clips ready for direction.");
       download.hidden = false;
     } catch (e) {
       if (current === revision)
@@ -263,6 +523,9 @@
               )
             : explain(e.message);
     }
+  };
+  $("wk-send").onclick = () => {
+    if (savedInput) warkaiUI.send(savedInput);
   };
   download.onclick = () => {
     if (!plan) return;
@@ -292,6 +555,7 @@
       ratio.replaceChildren();
     }
     await load();
+    await warkaiUI.session();
   };
   load();
 })();

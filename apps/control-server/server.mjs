@@ -1,3 +1,4 @@
+import {warkaiBridge} from './warkai-previz.mjs';
 import {previzTargets,planPreviz} from './previz-plan.mjs';
 import {productionAccounts} from './production-accounts.mjs';
 import {profiles,compileVideo} from '../../packages/providers/src/video-routes.mjs';
@@ -35,7 +36,7 @@ import {createProjectPackages} from './project-package.mjs';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 const dir=dirname(fileURLToPath(import.meta.url));
-export function createLocalConsole({host='127.0.0.1',port=4184,teamLogin=false,adminToken=process.env.DRAMASAKU_LOCAL_ADMIN_TOKEN,vaultKey=process.env.DRAMASAKU_VAULT_KEY_B64,vaultFile=process.env.DRAMASAKU_VAULT_FILE||resolve(dir,'../../.local-private/credentials.enc.json'),demo=null,assetRoot,liveEnabled=false,capabilityVerified=false,liveFetchImpl=fetch,aiideAutoActivate=false,aiideVideoEnabled=false,aiideVideoCapabilityVerified=false,aiideReadOnlyEnabled=false,aiideVideoFetchImpl=fetch,aiideMediaHosts=[],ttsEnabled=false,ttsCapabilityVerified=false,aiideTtsCapabilityVerified=false,ttsFetchImpl=fetch,keyTestFetchImpl=fetch,workflowLlmFetchImpl=fetch,imageFetchImpl=fetch,imageEnabled=false,imageMediaHosts=[],publicOrigin=null,managedVideo=false,channelFetch=aiideVideoFetchImpl,channelMediaHosts={}}={}){
+export function createLocalConsole({host='127.0.0.1',port=4184,teamLogin=false,adminToken=process.env.DRAMASAKU_LOCAL_ADMIN_TOKEN,vaultKey=process.env.DRAMASAKU_VAULT_KEY_B64,vaultFile=process.env.DRAMASAKU_VAULT_FILE||resolve(dir,'../../.local-private/credentials.enc.json'),demo=null,assetRoot,liveEnabled=false,capabilityVerified=false,liveFetchImpl=fetch,aiideAutoActivate=false,aiideVideoEnabled=false,aiideVideoCapabilityVerified=false,aiideReadOnlyEnabled=false,aiideVideoFetchImpl=fetch,aiideMediaHosts=[],ttsEnabled=false,ttsCapabilityVerified=false,aiideTtsCapabilityVerified=false,ttsFetchImpl=fetch,keyTestFetchImpl=fetch,workflowLlmFetchImpl=fetch,imageFetchImpl=fetch,imageEnabled=false,imageMediaHosts=[],publicOrigin=null,managedVideo=false,channelFetch=aiideVideoFetchImpl,channelMediaHosts={},warkaiPort=Number(process.env.WARKAI_PORT||4318)}={}){
  if(!['127.0.0.1','::1'].includes(host))throw Error('Local operator console refuses public bind');
  if(typeof adminToken!=='string'||adminToken.length<20)throw Error('Set DRAMASAKU_LOCAL_ADMIN_TOKEN (20+ chars); not committed to repository');
  let external=null;
@@ -44,6 +45,7 @@ export function createLocalConsole({host='127.0.0.1',port=4184,teamLogin=false,a
   if(external.protocol!=='https:'||external.origin!==publicOrigin||!teamLogin||!managedVideo)throw Error('PUBLIC_ORIGIN_INVALID');
  }
  const password=teamLogin?teamPassword(join(dirname(vaultFile),'team-password.json')):null;
+ const warkai=warkaiBridge(join(dirname(vaultFile),"previz-batches"),warkaiPort);
  const accounts=productionAccounts(join(dirname(vaultFile),'production-accounts.json'));
  const vault=createEncryptedVault({file:vaultFile,key:vaultKey});
  const keyPools=createEncryptedKeyPools({file:resolve(dirname(vaultFile),'key-pools.enc.json'),key:vaultKey});
@@ -160,6 +162,8 @@ export function createLocalConsole({host='127.0.0.1',port=4184,teamLogin=false,a
    if(req.method==='POST'||req.method==='DELETE'||req.method==='PATCH'){
      if(!req.headers['x-dramasaku-csrf']||denyKey(req.headers['x-dramasaku-csrf'],s.csrf))return fail(403,'CSRF_DENIED');
    }
+   const previzBatch=/^\/api\/previz\/batches(?:\/([a-f0-9-]{36})(?:\/clips\/([1-9]\d{0,3}))?|\/attach)?$/.exec(p);
+   if(previzBatch&&publicRequest)return fail(403,'WARKAI_LOCAL_ONLY');
    if(member){
     const allowed=new Set(['/api/previz/targets','/api/previz/document','/api/previz/plan','/api/logout','/api/aiide-video/catalog','/api/aiide-video/status','/api/aiide-video/preview','/api/aiide-video/submit','/api/seedance/assets','/api/aiide-video/drafts','/api/aiide-video/test']);
     const asset=/^\/api\/seedance\/assets\/([a-f0-9]{24})\/(inspect|media|reference)$/.exec(p);
@@ -168,7 +172,7 @@ export function createLocalConsole({host='127.0.0.1',port=4184,teamLogin=false,a
     const job=/^\/api\/aiide-video\/jobs\/([a-f0-9]{24})\/(media|cancel|check)$/.exec(p);
     if(asset&&seedance.resolveAsset(asset[1])?.projectId!==s.ownerId)return fail(404,'ASSET_NOT_FOUND');
     if(job&&aiideVideo.job(job[1]).ownerId!==s.ownerId)return fail(404,'AIIDE_JOB_NOT_FOUND');
-    if(!asset&&!job&&!draft&&!allowed.has(p))return fail(403,'ADMIN_REQUIRED');
+    if(!asset&&!job&&!draft&&!previzBatch&&!allowed.has(p))return fail(403,'ADMIN_REQUIRED');
    }
    if(req.method==='POST'&&p==='/api/video-control/reconcile')return send(200,await aiideVideo.reconcile(await readJson()));
    if(req.method==='GET'&&p==='/api/video-control')return send(200,{...aiideVideo.control(),accounts:await accounts.list(),jobs:(await aiideVideo.list()).jobs});
@@ -201,12 +205,18 @@ export function createLocalConsole({host='127.0.0.1',port=4184,teamLogin=false,a
     let llmModels=[];if(activation)llmModels=(managedVideo?await studioCapabilities.status():await activation.status()).catalogModels?.filter(m=>/(deepseek|claude|gpt-|gemini|kimi|glm)/i.test(m)&&!/(image|audio|video|veo|sora)/i.test(m))||[];
     return send(200,{...state,live,llmModels});
    }
-   if(req.method==='GET'&&p==='/api/previz/targets')return send(200,{targets:previzTargets(),renderer:'awaiting_integration'});
+   if(req.method==='GET'&&p==='/api/previz/targets')return send(200,{targets:previzTargets(),renderer:publicRequest?'local_only':'assisted_local'});
    if(req.method==='POST'&&p==='/api/previz/document'){
     const name=String(req.headers['x-previz-format']||'');
     return send(200,{text:await extractWorkflowDocument(await readBinary(5*1024*1024),'story.'+name)});
    }
-   if(req.method==='POST'&&p==='/api/previz/plan'){
+   if(req.method==='GET'&&p==='/api/previz/batches')return send(200,{batches:await warkai.list(s.ownerId)});
+   if(req.method==='GET'&&previzBatch?.[1]&&!previzBatch[2])return send(200,await warkai.status(s.ownerId,previzBatch[1]));
+   if(req.method==='POST'&&p==='/api/previz/batches/attach'){
+    const {id}=await readJson(1024);
+    return await edit(async()=>send(200,await warkai.attach(s,id)));
+   }
+   if(req.method==='POST'&&['/api/previz/plan','/api/previz/batches'].includes(p)){
     const input=await readJson(512000), plan=planPreviz(input);
     if(input.workflow){
      if(member)return fail(403,'ADMIN_REQUIRED');
@@ -214,6 +224,7 @@ export function createLocalConsole({host='127.0.0.1',port=4184,teamLogin=false,a
      if(current.projectId!==input.workflow.projectId||current.revision!==input.workflow.revision||current.data.brief.trim()!==input.story.trim())return fail(409,'PREVIZ_WORKFLOW_CHANGED');
      plan.source={kind:'workflow',projectId:current.projectId,revision:current.revision,title:current.data.title};
     }else plan.source={kind:'standalone'};
+    if(previzBatch)return await edit(async()=>send(201,await warkai.submit(s.ownerId,plan)));
     return send(200,plan);
    }
    if(req.method==='GET'&&p==='/api/workflow/example')return send(200,JSON.parse(await readFile(resolve(dir,'../../examples/workflow-romcom.json'),'utf8')));
@@ -333,10 +344,12 @@ export function createLocalConsole({host='127.0.0.1',port=4184,teamLogin=false,a
       return send(201,{asset});
      });
    }
-   if(req.method==='GET'&&/^\/api\/aiide-video\/jobs\/[a-f0-9]{24}\/media$/.test(p)){
-     const info=await aiideVideo.mediaPath(p.split('/')[4],{preview:u.searchParams.get('download')!=='1'});
+   if(req.method==='GET'&&(previzBatch?.[2]||/^\/api\/aiide-video\/jobs\/[a-f0-9]{24}\/media$/.test(p))){
+     const info=previzBatch?.[2]?await warkai.media(s.ownerId,previzBatch[1],Number(previzBatch[2])):await aiideVideo.mediaPath(p.split('/')[4],{preview:u.searchParams.get('download')!=='1'});
+     if(info.cleanup){if(res.destroyed){info.stream.destroy();await info.cleanup();return;}res.once('close',()=>{void info.cleanup();});}
+     const filename=previzBatch?'previz-'+previzBatch[1]+'-'+previzBatch[2]:'aiide-'+p.split('/')[4];
      const disposition=u.searchParams.get('download')==='1'?'attachment':'inline';
-     const headers={...security,'accept-ranges':'bytes','content-type':'video/mp4','content-disposition':disposition+'; filename="aiide-'+p.split('/')[4]+'.mp4"'};
+     const headers={...security,'accept-ranges':'bytes','content-type':'video/mp4','content-disposition':disposition+'; filename="'+filename+'.mp4"'};
      let stream=info.stream;
      if(req.headers.range){
       const match=/^bytes=(\d*)-(\d*)$/.exec(req.headers.range);
