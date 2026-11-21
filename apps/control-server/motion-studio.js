@@ -471,7 +471,7 @@
   const before = refresh;
   refresh = async function () {
     await before();
-    if (csrf && studioRole !== 'operator') {
+    if (csrf) {
       paintFiles();
       await load();
     }

@@ -1596,7 +1596,7 @@
   const previousRefresh = refresh;
   refresh = async function () {
     await previousRefresh();
-    if (csrf && studioRole !== 'operator') await load();
+    if (csrf) await load();
   };
   window.addEventListener("hashchange", () => {
     if (["#workflow", "#projects", "#storyboard"].includes(location.hash)) load();
@@ -1620,7 +1620,7 @@
     )
       load();
   }, 10000);
-  if (csrf && studioRole !== 'operator') load();
+  if (csrf) load();
 })().catch((error) => {
   const el = document.getElementById("workflow-app");
   if (el) el.textContent = "Workflow belum dapat dimuat: " + error.message;

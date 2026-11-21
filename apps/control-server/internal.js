@@ -236,7 +236,7 @@ async function internalReadiness(){
  $('studio-status-message').textContent=`Versi ${s.version} · pemeriksaan lokal selesai.`;
 }
 const internalCoreRefresh=refresh;
-refresh=async function(){await internalCoreRefresh();if(csrf&&studioRole!=='operator'){await internalReadiness();await internalReload();}};
+refresh=async function(){await internalCoreRefresh();if(csrf){if(adminView())await internalReadiness();await internalReload();}};
 const internalTtsLoad=ttsLoad;
 ttsLoad=async function(){await internalTtsLoad();const status=await api('/api/tts/status'),provider=status.providers.find(p=>p.id===$('tts-provider').value);$('tts-generate').disabled=!(provider?.configured&&provider?.liveAvailable&&status.usedToday<status.maxDaily);};
 document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>internalSelectMode(b.dataset.mode));
@@ -246,7 +246,7 @@ $('film-add').onclick=async()=>{try{const {asset}=await api(`/api/seedance/asset
 $('film-audio').onchange=()=>{internalAudio=$('film-audio').value||null;internalDirty=true;internalPaintTimeline();};
 $('film-save').onclick=async()=>{const saved=await internalChange('timeline',{clips:internalTimeline,audioAssetId:$('film-audio').value||null},'film-status');if(saved){internalDirty=false;await internalReload();}};
 $('film-generate').onclick=async()=>{if(internalDirty){$('film-status').textContent='Simpan susunan terbaru sebelum render.';return;}if(!internalSystem?.tools.every(t=>t.available)){openView('audit');await internalReadiness();return;}await internalChange('render',{},'film-status');};
-$('studio-status-refresh').onclick=async()=>{try{await internalReadiness();await internalReload();}catch(e){$('studio-status-message').textContent=studioError(e);}};
+$('studio-status-refresh').onclick=async()=>{try{if(adminView())await internalReadiness();await internalReload();}catch(e){$('studio-status-message').textContent=studioError(e);}};
 $('studio-logout').onclick=async()=>{if(!confirm('Keluar dari sesi lokal? Simpan isian terlebih dahulu.'))return;await api('/api/logout',{method:'POST',body:{}});location.reload();};
 $('team-export').onclick=async()=>{try{const r=await fetch('/api/project-package/export',{credentials:'same-origin',cache:'no-store'});if(!r.ok)throw Error((await r.json()).error);const url=URL.createObjectURL(await r.blob()),a=document.createElement('a');a.href=url;a.download='aragi-project.studio.json';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);$('team-status').textContent='Paket tim diunduh. API key, task provider, dan alamat referensi provider tidak disertakan.';const skipped=Number(r.headers.get('x-skipped-video-drafts'));if(skipped)$('team-status').textContent+=' '+skipped+' draf video dengan lampiran hilang hanya tersedia di riwayat lokal.';}catch(e){$('team-status').textContent=studioError(e);}};
 $('team-import').onclick=()=>$('team-file').click();

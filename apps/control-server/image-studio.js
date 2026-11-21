@@ -433,7 +433,9 @@
         if (owner !== projectId) return;
         internalPaintMedia();
       }
-      $("image-engine-status").textContent = live.availableModels.length
+      $("image-engine-status").textContent = !adminView()
+        ? (live.availableModels.length ? videoText("Siap untuk membuat gambar.","Ready to generate images.") : videoText("Pembuatan gambar sedang nonaktif. Kamu bisa menyiapkan prompt dan draf.","Image generation is off. You can prepare prompts and drafts."))
+        : live.availableModels.length
         ? "Key " +
           live.keyLabel +
           " terhubung · " +
@@ -481,9 +483,7 @@
             input.model +
             " dengan " +
             input.references.length +
-            " referensi? AIIDE mengenakan biaya sesuai akun " +
-            current.keyLabel +
-            ".",
+            " referensi? " + videoText("Biaya mengikuti tarif model.","Model rates apply."),
         )
       )
         return;
@@ -522,7 +522,7 @@
   const imageRefreshBefore = refresh;
   refresh = async function () {
     await imageRefreshBefore();
-    if (csrf && studioRole !== 'operator') await loadLive();
+    if (csrf) await loadLive();
   };
   window.AragiImageStudio = {
     attach,
