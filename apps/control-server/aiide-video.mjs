@@ -25,7 +25,7 @@ export function approvedAiideResultUrl(value,hosts=[]){
  if(u.protocol!=='https:'||u.username||u.password||u.port||u.hash||isIP(u.hostname)||u.hostname==='localhost'||u.hostname.endsWith('.local')||u.hostname.endsWith('.internal')||!known.includes(u.hostname.toLowerCase())||!/^\/[\w%/.,~+@!$&'()*;=:-]+$/i.test(u.pathname))throw bad('AIIDE_RESULT_HOST_NOT_APPROVED',409);
  return u;
 }
-export function createAiideVideoEngine({root,keyPool,fetchImpl=fetch,enabled=false,capabilityVerified=false,activation=null,readOnlyEnabled=false,allowedMediaHosts=[],archiveVideo=null,resolveAsset=()=>null,maxDaily=1,clock=today,managed=false,channelFetch=fetchImpl,channelMediaHosts={},catalogFetch=fetchImpl}={}){
+export function createAiideVideoEngine({root,keyPool,creditLedger=null,fetchImpl=fetch,enabled=false,capabilityVerified=false,activation=null,readOnlyEnabled=false,allowedMediaHosts=[],archiveVideo=null,resolveAsset=()=>null,maxDaily=1,clock=today,managed=false,channelFetch=fetchImpl,channelMediaHosts={},catalogFetch=fetchImpl}={}){
  if(typeof root!=='string'||!root||!keyPool||typeof fetchImpl!=='function')throw bad('AIIDE_ENGINE_CONFIG_INVALID');
  if(!Number.isInteger(maxDaily)||maxDaily<1||maxDaily>5)throw bad('AIIDE_DAILY_LIMIT_INVALID');
  const folder=resolve(root),index=join(folder,'aiide-video-jobs.json');let jobs=[],initialized=false,chain=Promise.resolve();
@@ -107,6 +107,7 @@ export function createAiideVideoEngine({root,keyPool,fetchImpl=fetch,enabled=fal
   const provider=providerOf(j);
   let plan,reserved;
   try{
+   if(creditLedger&&!creditLedger.canSend(j.id))throw bad('CREDIT_APPROVAL_REQUIRED',409);
    plan=compileVideo(j.input,resolveAsset,{forDispatch:true});
    if(plan.requestHash!==j.requestHash)throw bad('AIIDE_REQUEST_CHANGED',409);
    reserved=await keyPool.reserveForInternalDispatch('video',provider,{authorize:async key=>{
@@ -118,7 +119,7 @@ export function createAiideVideoEngine({root,keyPool,fetchImpl=fetch,enabled=fal
      if(!verified.includes(j.model))throw bad('AIIDE_MODEL_NOT_AVAILABLE',409);
     }
    }});
-  }catch(e){releaseWaiting(j);if(!managed)jobs.splice(jobs.indexOf(j),1);j.status='failed';j.errorCode=e.code??'VIDEO_PREFLIGHT_FAILED';await save();if(!managed)throw e;return;}
+  }catch(e){releaseWaiting(j);if(!managed)jobs.splice(jobs.indexOf(j),1);j.status='failed';j.errorCode=e.code??'VIDEO_PREFLIGHT_FAILED';await save();creditLedger?.release(j.id);if(!managed)throw e;return;}
   j.sentAt=new Date().toISOString();j.keyId=reserved.keyId;j.status='submission_unknown';delete j.input;
   await save();
   sending.add(j.id);
@@ -196,12 +197,12 @@ export function createAiideVideoEngine({root,keyPool,fetchImpl=fetch,enabled=fal
      await (await adapter(j)).getStatus(providerTaskId);
      j.providerTaskId=providerTaskId;j.status='submitted';j.errorCode=null;j.feedback=null;
     }
-    j.updatedAt=new Date().toISOString();await save();return pub(j);
+    j.updatedAt=new Date().toISOString();await save();if(j.released)creditLedger?.release(j.id);return pub(j);
    });
   },
   async cancel(id,owner){return serial(async()=>{const j=find(id);if(ownerOf(j)!==owner)throw bad('AIIDE_JOB_NOT_FOUND',404);
    if(j.status!=='waiting')throw bad('VIDEO_ALREADY_SENT',409);
-   releaseWaiting(j);j.status='cancelled';j.updatedAt=new Date().toISOString();await save();return pub(j);
+   releaseWaiting(j);j.status='cancelled';j.updatedAt=new Date().toISOString();await save();creditLedger?.release(j.id);return pub(j);
   });},
   async pump(){
    if(!managed||closing||(!enabled&&!activation))return;
@@ -217,6 +218,7 @@ export function createAiideVideoEngine({root,keyPool,fetchImpl=fetch,enabled=fal
    }
    await Promise.all(active);
   },
+  creditJob(id){const job=jobs.find(j=>j.id===id);return job?{released:job.released===true,state:sending.has(id)?'sending':job.status,taskId:job.providerTaskId}:null;},
   pendingIds(){return jobs.filter(j=>j.providerTaskId&&['submitted','queued','running','download_pending'].includes(j.status)&&Date.now()>=(j.retryAt??0)).map(j=>j.id);},
   motionJobs(projectId){ready();return jobs.filter(j=>j.projectId===projectId&&['motion_camera','motion_reference'].includes(j.source)).slice(-30).reverse().map(pub);},
   async list(owner=null){ready();const pool=await keyPool.preview('video','aiide');const keys=await accounts();const readiness=activation?await activation.status():null;return {provider:'aiide',enabled:readiness?readiness.ready:enabled,readOnlyEnabled,capabilityVerified,credentialVerified:readiness?.ready||false,activationState:readiness?.state||'manual',availableModels:readiness?.models||[],autoActivation:!!activation,configured:keys.length>0,maxDaily:dailyCap(pool.selected),usedToday:usedToday(),autoRetry:false,costEstimate:'provider_quote_required',modelCompatibility:'AIIDE public contracts 2026-11-08; local tests only, live account unverified',availableAccounts:keys.map(k=>({id:k.id,label:k.label})),managed,occupied:jobs.filter(j=>ownerOf(j)===(owner??'local-admin')&&openJob(j)).length,jobs:[...new Set([...jobs.filter(j=>(!owner||ownerOf(j)===owner)&&openJob(j)),...jobs.filter(j=>!owner||ownerOf(j)===owner).slice(-30)])].sort((a,b)=>b.createdAt.localeCompare(a.createdAt)).map(pub)};},
@@ -270,11 +272,14 @@ export function createAiideVideoEngine({root,keyPool,fetchImpl=fetch,enabled=fal
      if(!route.quote||route.credit<route.quote)throw bad('VIDEO_BUDGET_REQUIRED',409);
      const committed=jobs.filter(j=>j.clipKey===clipKey&&!j.released).reduce((sum,j)=>sum+j.quote,0);
      if(committed+route.quote>30000)throw bad('VIDEO_CLIP_BUDGET',409);
-     route.credit-=route.quote;revision++;
+
     }
     const now=new Date().toISOString();
     const j={id:randomBytes(12).toString('hex'),ownerId,projectId,source,clipKey,intentHash,provider,model:plan.model,mode:plan.mode,actionId,requestHash:plan.requestHash,input:plan.input,quote:managed?route.quote:0,createdAt:now,updatedAt:now,status:'waiting'};
-    jobs.push(j);await save();
+    creditLedger?.hold(j.id,ownerId,{studio:source.startsWith('motion_')?'motion':'video',provider,model:j.model,videoCap:route.quote},expectedQuote);
+    if(managed){route.credit-=route.quote;revision++;}
+    jobs.push(j);
+    try{await save();}catch(error){jobs.pop();releaseWaiting(j);creditLedger?.release(j.id);throw error;}
     if(!managed){const send=await claim(j);if(send)await send();}
     return pub(j);
    });

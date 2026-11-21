@@ -6,6 +6,18 @@ Gunakan Node.js 22.13 atau lebih baru pada lini LTS, npm, FFmpeg dengan encoder 
 
 Untuk membuka konsol tanpa pengiriman generate, gunakan `STUDIO_OFFLINE=1 npm run console:start` di macOS/Linux. Di PowerShell jalankan `$env:STUDIO_OFFLINE='1'`, lalu `npm run console:start`. Buka [Aragi lokal](http://127.0.0.1:4284). Pemeriksaan katalog dan pengambilan task lama yang sudah memiliki ID dapat mengakses provider. Tes otomatis memakai transport mock dan direktori sementara.
 
+## Kredit pribadi untuk tim internal
+
+Konsol lokal memulai sesi dengan generate berbayar OFF secara bawaan. Akun baru memiliki saldo Rp0. Pengguna dapat menyimpan draf, membuat preview lokal, dan mengunduh kembali hasil tersimpan secara gratis.
+
+1. **Pengguna** membuka saldo di header dan mengajukan nominal top-up. **Admin** memeriksa transfer lalu mengonfirmasi di **Pengelolaan kredit** dengan referensi transaksi unik. Pilih **Alokasi tim** untuk dana perusahaan. Koreksi memerlukan transaksi asal dan alasan.
+2. **Admin** menyimpan semua kredensial melalui **Kunci API**, termasuk kredensial TTS. Untuk Gambar, Suara dan analisis AI di Studio Aragi, isi batas biaya model di **Pengelolaan kredit**. Video dan Gerak memakai plafon rupiah jalur video yang dipilih.
+3. Saat pengguna menyetujui job, nilai maksimum ditahan dari saldo pribadinya. Pembatalan video sebelum pengiriman melepas dana. Selama biaya provider belum diketahui, saldo menampilkan dana tersebut sebagai *ditahan*.
+4. Cocokkan job dan bukti tagihan di **Pemakaian dan rekonsiliasi**. Jika provider melaporkan unit asal, catat pembelian saldo beserta pokok rupiah dan biaya transfer terpisah. Konversi menggunakan pokok pembelian. Untuk verifikasi otomatis, masukkan tarif resmi yang mencakup seluruh biaya dan satuan yang cocok dengan data job. Karakter suara dihitung per Unicode code point. Bila kontrak menagih satuan lain atau beberapa tarif berbeda, gunakan tagihan aktual.
+5. Setelah diverifikasi, biaya aktual tercatat per studio dan sisa dana yang ditahan tersedia kembali. Selisih di atas persetujuan memerlukan review admin dan menjadi beban studio. Dana pribadi, biaya provider, dan potongan pengguna dicatat terpisah. Harga jual dan markup belum diaktifkan.
+
+Catatan kredit disimpan di `.local-private/internal-credit.sqlite`. Sertakan direktori privat lengkap saat membuat cadangan konsisten. Hasil QC simulasi memakai database sementara terpisah.
+
 ## Mengatur produksi
 
 1. Masuk sebagai admin. Di **Ganti Password**, ubah password tim. Password admin memberikan akses ke proyek internal, kunci, anggaran, dan rekonsiliasi.

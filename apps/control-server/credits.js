@@ -1,0 +1,116 @@
+(() => {
+  const fmt=n=>'Rp'+Number(n).toLocaleString('id-ID');
+  const studios={previz:'Studio Previz',image:'Studio Gambar',voice:'Studio Suara',workflow:'Studio Aragi',video:'Studio Video',motion:'Studio Gerak'};
+  const types={topup:'Top-up pribadi',allocation:'Alokasi tim',correction:'Koreksi',pending:'Menunggu verifikasi biaya',overrun:'Review selisih',settled:'Terverifikasi',released:'Dana dilepas',confirmed:'Dikonfirmasi',requested:'Menunggu admin',invoice:'Tagihan provider',measured:'Dihitung dari penggunaan',not_sent:'Tidak terkirim'};
+  const errors={CREDIT_UNITS:'Periksa jumlah unit dan presisi desimal.',CREDIT_AMOUNT:'Periksa nominal rupiah.',CREDIT_REFERENCE:'Isi referensi dan alasan yang diperlukan.',CREDIT_DUPLICATE:'Referensi transaksi sudah digunakan.',CREDIT_INSUFFICIENT:'Saldo tersedia belum mencukupi.',CREDIT_RATE_MISSING:'Admin belum mengisi estimasi model ini.',CREDIT_NOT_SENT:'Job masih mengantre.',CREDIT_UNKNOWN:'Transaksi terkait tidak ditemukan.',CREDIT_LOT:'Pilih pembelian dengan provider yang sesuai.',CREDIT_LOT_EXHAUSTED:'Unit pembelian ini tidak mencukupi.',CREDIT_ALREADY_RECORDED:'Bukti biaya sudah tercatat. Gunakan koreksi untuk perubahan.',CREDIT_QUOTE_CHANGED:'Estimasi biaya berubah. Periksa lagi.',CREDIT_REQUEST_CHANGED:'Permintaan sudah diproses atau nominal berbeda.',CREDIT_INVALID:'Periksa pilihan studio, metode dan satuan.'};
+  const msg=e=>errors[e.message]||e.message;
+  const el=id=>document.getElementById(id);
+  const text=(id,value)=>{el(id).textContent=value};
+  const date=s=>new Date(s).toLocaleString('id-ID');
+  const fields=f=>Object.fromEntries(new FormData(f));
+  const number=(f,...keys)=>{for(const k of keys)if(f[k]!==undefined&&f[k]!=='')f[k]=Number(f[k]);};
+  const sel=(form,name)=>el(form).elements.namedItem(name);
+  function options(target,entries){
+    const old=target.value;
+    target.replaceChildren(...entries.map(([value,label])=>new Option(label,value)));
+    if(entries.some(([v])=>v===old))target.value=old;
+  }
+  function table(id,headers,rows){
+    const root=el(id);root.replaceChildren();
+    if(!rows.length){root.textContent='Belum ada transaksi.';return;}
+    const t=document.createElement('table');
+    const h=t.createTHead().insertRow();
+    for(const title of headers){const th=document.createElement('th');th.scope='col';th.textContent=title;h.append(th);}
+    const body=t.createTBody();
+    for(const row of rows){const tr=body.insertRow();for(const val of row){const td=tr.insertCell();if(val instanceof Node)td.append(val);else td.textContent=val??'—';}}
+    root.className='credit-table';root.append(t);
+  }
+  let active=false,admin=false,requestId=null,refreshSerial=0;
+  function action(label,fn){const b=document.createElement('button');b.type='button';b.className='ghost';b.textContent=label;b.onclick=fn;return b;}
+  async function wallet(){
+    if(!active)return;
+    const serial=++refreshSerial,data=await api('/api/credits/me');
+    if(serial!==refreshSerial)return;
+    text('credit-balance-link',(document.documentElement.lang==='en'?'Balance ':'Saldo ')+fmt(data.available));text('credit-available',fmt(data.available));text('credit-held',fmt(data.held));text('credit-spent',fmt(data.spent));
+    const current={'image-studio':'image','voice-studio':'voice','video-studio':'video','motion-studio':'motion','workflow':'workflow','previz-studio':'previz'}[location.hash.slice(1)];
+    const summary=el('studio-credit-summary');summary.hidden=!current;
+    if(current){
+      const spent=data.usage.filter(x=>x.studio===current).reduce((n,x)=>n+(x.charged||0),0);
+      summary.textContent=studios[current]+' · '+(document.documentElement.lang==='en'?'My usage ':'Pemakaian saya ')+fmt(spent);
+    }
+    table('wallet-requests',['Tanggal','Top-up','Status'],data.requests.map(r=>[date(r.at),fmt(r.amount),types[r.status]]));
+    table('wallet-funds',['Tanggal','Transaksi','Jumlah','Catatan'],data.funds.map(r=>[date(r.at),types[r.kind],fmt(r.amount),r.reason]));
+    table('wallet-totals',['Studio','Pemakaian aktual'],Object.entries(studios).map(([s,name])=>[name,fmt(data.usage.filter(x=>x.studio===s).reduce((n,x)=>n+(x.charged||0),0))]));
+    table('wallet-usage',['Tanggal','Studio / job','Status','Ditahan','Biaya pengguna'],data.usage.map(r=>[date(r.at),studios[r.studio]+' · '+r.job,types[r.state]+(r.method?' · '+types[r.method]:''),fmt(['pending','overrun'].includes(r.state)?r.cap:0),r.charged==null?'—':fmt(r.charged)]));
+  }
+  function contractFields(){for(const node of el('rate-form').querySelectorAll('[data-contract]'))node.hidden=!sel('rate-form','meter').value;}
+  sel('rate-form','meter').onchange=contractFields;
+  function settleFields(){
+    const f=el('settle-form'), measured=f.elements.namedItem('method').value==='measured';
+    for(const node of f.querySelectorAll('[data-measured]'))node.hidden=!measured;
+    f.querySelector('[data-native]').hidden=measured||!f.elements.lot.value;
+    f.querySelector('[data-idr]').hidden=measured||!!f.elements.lot.value;
+  }
+  async function management(){
+    if(!active||!admin)return;
+    const d=await api('/api/credits/admin');
+    const user=id=>d.users.find(x=>x.id===id)?.label||id;
+    options(sel('fund-form','owner'),d.users.map(u=>[u.id,u.label]));
+    options(sel('settle-form','job'),d.usage.filter(u=>['pending','overrun'].includes(u.state)).map(u=>[u.job,user(u.owner)+' · '+studios[u.studio]+' · '+(u.taskId||u.job)]));
+    options(sel('settle-form','lot'),[['','Tagihan berdenominasi IDR'],...d.lots.map(l=>[l.id,l.provider+' · '+l.reference+' · '+l.unit])]);
+    options(sel('rate-form','meterLot'),d.lots.map(l=>[l.id,l.provider+' · '+l.reference+' · '+l.unit]));
+    table('admin-requests',['Pengguna','Nominal','Status',''],d.requests.map(r=>[user(r.owner),fmt(r.amount),types[r.status],r.status==='requested'?action('Konfirmasi top-up',()=>{
+      const f=el('fund-form').elements;f.kind.value='topup';f.owner.value=r.owner;f.amount.value=r.amount;f.related.value=r.id;f.reference.value='';f.reference.focus();
+    }):'—']));
+    table('admin-usage',['Pengguna / studio','Job Aragi / task provider','Batas','Biaya provider','Biaya pengguna','Bukti biaya','Status'],d.usage.map(r=>[user(r.owner)+' · '+studios[r.studio],r.job+(r.taskId?' / '+r.taskId:'')+(r.observed?' · '+r.observed:''),fmt(r.cap),r.actual==null?'—':fmt(r.actual),r.charged==null?'—':fmt(r.charged),r.evidence||'—',r.state==='overrun'?action('Review selisih',()=>{const f=el('settle-form').elements;f.job.value=r.job;f.namedItem('method').value=r.method;f.evidence.value=r.evidence;f.lot.value=r.lot||'';f.rupiah.value=r.actual;f.units.value=r.units/1e6;if(r.measurement){const m=JSON.parse(r.measurement);for(const k of Object.keys(m))f.namedItem(k).value=m[k];}settleFields();f.approveOverrun.focus();}):types[r.state]]));
+    table('admin-lots',['Referensi','Provider','Unit dibeli','Pokok','Biaya transfer admin'],d.lots.map(l=>[l.reference,l.provider,l.units/1e6+' '+l.unit,fmt(l.principal),fmt(l.fee)]));
+    table('admin-rates',['Studio','Provider / model','Estimasi','Tarif otomatis'],d.rates.map(r=>[studios[r.studio],r.provider+' / '+r.model,fmt(r.cap)+' / '+(r.basis==='request'?'job':r.block+' karakter'),r.contract?JSON.parse(r.contract).source:'Manual']));
+    table('admin-funds',['ID','Tanggal','Pengguna','Jenis','Jumlah','Referensi','Koreksi terkait / alasan'],d.funds.map(r=>[r.id,date(r.at),user(r.owner),types[r.kind],fmt(r.amount),r.reference,[r.related,r.reason].filter(Boolean).join(' · ')]));
+    settleFields();contractFields();
+  }
+  for(const provider of ['aiide','openai','yunhui','gway','hubmodel'])sel('lot-form','provider').add(new Option(provider,provider));
+  sel('settle-form','lot').onchange=settleFields;sel('settle-form','method').onchange=settleFields;
+  el('credits-refresh').onclick=()=>management().catch(e=>text('credit-admin-msg',msg(e)));
+  el('credit-request').oninput=()=>{requestId=null};
+  for(const [id,path] of [['fund-form','fund'],['settle-form','settle'],['lot-form','lot'],['rate-form','rate'],['credit-request','request']]){
+    el(id).onsubmit=async e=>{
+      e.preventDefault();const f=e.currentTarget,b=f.querySelector('button'),v=fields(f);
+      const target=path==='request'?'wallet-msg':'credit-admin-msg';
+      number(v,'amount','principal','fee','block','cap','rupiah','quantity','blockSize');
+      if(path==='settle'){
+        v.approveOverrun=f.elements.approveOverrun.checked;
+        if(!v.lot&&v.method==='invoice'&&!Number.isSafeInteger(v.rupiah)){text(target,'Isi biaya aktual dalam rupiah, termasuk jika Rp0.');return;}
+      }
+      if(path==='request')v.id=requestId??=crypto.randomUUID();
+      b.disabled=true;
+      try{await api('/api/credits/'+path,{method:'POST',body:v});f.reset();requestId=null;text(target,'Transaksi tersimpan.');await wallet();if(admin)await management();}
+      catch(err){text(target,msg(err));}finally{b.disabled=false;}
+    };
+  }
+  async function view(){
+    if(!active)return;
+    await wallet();
+    if(location.hash==='#credit-admin'&&admin)await management();
+  }
+  function refresh(){view().catch(e=>text(location.hash==='#credit-admin'?'credit-admin-msg':'wallet-msg',msg(e)));}
+  window.addEventListener('hashchange',refresh);
+  el('language-switch')?.addEventListener('change',refresh);
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh()});
+  setInterval(()=>{if(!document.hidden&&active)refresh();},30000);
+  window.aragiCredits={
+    get enabled(){return active;},
+    async session(s){active=s.authenticated&&s.creditEnabled;admin=s.role==='admin'&&s.interfaceMode==='admin';el('credit-balance-link').hidden=!active;if(active)await view();},
+    async authorize(path,body){
+      if(!active||body.consent!=='I_ACCEPT_PROVIDER_CHARGES')return;
+      const studio={'/api/tts/generate':'voice','/api/images/generate':'image','/api/workflow/analyse':'workflow'}[path];
+      if(!studio)return;
+      let quote;
+      try{quote=await api('/api/credits/estimate',{method:'POST',body:studio==='voice'?{studio,input:body.input}:{studio,model:body.input?.model||body.model}});}catch(e){throw Error(msg(e));}
+      if(quote.available<quote.cap)throw Error(errors.CREDIT_INSUFFICIENT);
+      const consent=document.documentElement.lang==='en'?'Reserve up to '+fmt(quote.cap)+' from your balance of '+fmt(quote.available)+'? The final charge follows provider usage.':'Tahan maksimal '+fmt(quote.cap)+' dari saldo '+fmt(quote.available)+'? Biaya akhir mengikuti pemakaian provider.';
+      if(!confirm(studios[studio]+' · '+consent))throw Error('Dibatalkan.');
+      body.approvedCap=quote.cap;
+    },
+    error:code=>errors[code],refresh
+  };
+})();

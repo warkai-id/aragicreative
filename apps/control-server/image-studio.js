@@ -478,7 +478,7 @@
         body: input,
       });
       if (
-        !confirm(
+        !window.aragiCredits?.enabled && !confirm(
           "Hasilkan SATU gambar melalui " +
             input.model +
             " dengan " +

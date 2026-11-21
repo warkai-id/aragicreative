@@ -1,14 +1,16 @@
 let csrf=null,studioRole=null,studioInterface=null;
 const adminView=()=>studioRole==='admin'&&studioInterface==='admin';
-const adminViews=new Set(['credentials','team-password','audit']);
+const adminViews=new Set(['credit-admin','credentials','team-password','audit']);
 const sdIsAiide=()=>document.getElementById('sd-provider')?.value==='aiide';
 const sdLiveBase=()=>sdIsAiide()?'/api/aiide-video':'/api/live';const $=id=>document.getElementById(id);
 const stages={idle:'Belum dimulai',awaiting_approval:'Menunggu persetujuan',awaiting_take_review:'Rencana disetujui',ready_to_export:'Hasil ditinjau',ready_to_render:'Siap diproses',ready_to_publish_dry_run:'Video contoh tersedia',completed_dry_run:'Simulasi selesai'};
 const notify=(s)=>{$('status').textContent=s;if(!$('auth').hidden)$('auth-message').textContent=s;};
 async function api(path,{method='GET',body=null}={}){
+  if(body&&window.aragiCredits)await window.aragiCredits.authorize(path,body);
   const headers={};if(body!==null)headers['content-type']='application/json';if(csrf&&method!=='GET')headers['x-dramasaku-csrf']=csrf;
   const r=await fetch(path,{method,headers,body:body===null?null:JSON.stringify(body),credentials:'same-origin',cache:'no-store'});
-  const data=await r.json();if(!r.ok)throw Error(data.error||`HTTP_${r.status}`);return data;
+  const data=await r.json();if(!r.ok)throw Error(window.aragiCredits?.error(data.error)||data.error||`HTTP_${r.status}`);
+  if(body?.consent==='I_ACCEPT_PROVIDER_CHARGES'||path.endsWith('/cancel'))window.aragiCredits?.refresh();return data;
 }
 async function refresh(){const session=await api('/api/session');csrf=session.csrf;studioRole=session.role;studioInterface=session.interfaceMode;
   for(const el of document.querySelectorAll('[data-admin-only]')){el.hidden=!adminView();el.inert=!adminView();}
@@ -24,6 +26,7 @@ async function refresh(){const session=await api('/api/session');csrf=session.cs
   document.querySelectorAll('[data-run]').forEach(b=>b.disabled=!session.authenticated);
   $('savekey').querySelector('button').disabled=!session.authenticated;
   for(const id of ['pool-save','pool-policy-save','pool-check','pool-reload'])$(id).disabled=!session.authenticated;
+  await window.aragiCredits?.session(session);
   if(session.authenticated){await Promise.all([sdLoad(),ttsLoad(),...(adminView()?[refreshDemo(),refreshSlots(),keyPoolsLoad()]:[])]);}
 }
 async function refreshDemo(){const d=await api('/api/demo/state');$('stage').textContent=stages[d.step]||d.step;$('shots').textContent=String(d.plan?.shots?.length??'—');
@@ -502,6 +505,8 @@ async function sdRenderLiveJobs({selectAvailableModel=false}={}){
 
 // CP-011: unified single-UI navigation. No second preview app or server needed.
 const pageMeta={
+ 'wallet':['Kredit saya','Saldo dan pemakaian pribadi di semua studio.'],
+ 'credit-admin':['Pengelolaan kredit','Konfirmasi dana tim dan cocokkan biaya dengan laporan provider.'],
  'overview':['Beranda','Buat cerita, gambar, video, dan kelola karya dalam satu tempat.'],
  'projects':['Proyek & Cerita','Tulis ide dan siapkan cerita berikutnya.'],
  'storyboard':['Storyboard & Karakter','Susun karakter, adegan, dan arahan visual.'],
@@ -773,10 +778,11 @@ async function ttsLoad(){
  }
  const provider=$('tts-provider').value;
  const configuration=data.providers.find(p=>p.id===provider);
+ const keyConfiguration=data.providers.find(p=>p.id===$('tts-key-provider').value);
  $('tts-generate').hidden=false;
- $('tts-generate').disabled=false;
- $('tts-output-note').textContent=configuration?.liveAvailable&&configuration?.configured?'Hasil suara akan muncul setelah berhasil dibuat.':'Hasilkan Suara membutuhkan penyedia TTS aktif dan kunci yang sesuai.';
- $('tts-key-message').textContent=configuration?.configured?'Kunci TTS tersimpan. Tidak ditampilkan kembali.':'Belum ada kunci untuk penyedia suara ini.';
+ $('tts-generate').disabled=!(configuration?.liveAvailable&&configuration?.configured);
+ $('tts-output-note').textContent=configuration?.liveAvailable&&configuration?.configured?'Hasil suara akan muncul setelah berhasil dibuat.':'Pembuatan audio sedang nonaktif. Kamu tetap bisa menyimpan draf narasi.';
+ $('tts-key-message').textContent=keyConfiguration?.configured?'Kunci TTS tersimpan. Tidak ditampilkan kembali.':'Belum ada kunci untuk penyedia suara ini.';
  const container=$('tts-history');container.replaceChildren();
  if(!data.jobs.length){const p=document.createElement('p');p.className='hint';p.textContent='Belum ada narasi tersimpan.';container.append(p);return;}
  for(const job of data.jobs){
@@ -811,18 +817,19 @@ function ttsShowAudio(id){
 $('tts-provider').addEventListener('change',()=>ttsLoad().catch(e=>ttsMessage(e.message)));
 $('tts-preview').addEventListener('click',async()=>{try{const info=await api('/api/tts/preview',{method:'POST',body:ttsInput()});ttsMessage(`Naskah valid · ${info.characters} karakter · ${info.voice} · Belum ada biaya.`);}catch(e){ttsMessage(`Periksa naskah: ${e.message}`);}});
 $('tts-draft').addEventListener('click',async()=>{try{await api('/api/tts/draft',{method:'POST',body:ttsInput()});ttsMessage('Draf suara berhasil disimpan. Tidak ada permintaan berbayar.');await ttsLoad();}catch(e){ttsMessage(`Tidak dapat menyimpan: ${e.message}`);}});
+$('tts-key-provider').onchange=()=>ttsLoad().catch(e=>sdText('tts-key-message',e.message));
 $('tts-key-form').addEventListener('submit',async(event)=>{
- event.preventDefault();const slot=$('tts-provider').value==='aiide'?'voice_aiide':'voice';const secret=$('tts-key').value;
+ event.preventDefault();const slot=$('tts-key-provider').value==='aiide'?'voice_aiide':'voice';const secret=$('tts-key').value;
  $('tts-key').value='';
  try{await api('/api/keys',{method:'POST',body:{slot,secret}});await ttsLoad();$('tts-key-message').textContent='Kunci berhasil disimpan secara terenkripsi. Belum ada biaya.';}catch(e){$('tts-key-message').textContent=`Gagal menyimpan: ${e.message}`;}
 });
 $('tts-generate').addEventListener('click',async()=>{
  const status=await api('/api/tts/status').catch(()=>null);const p=status?.providers?.find(x=>x.id===$('tts-provider').value);
- if(!p?.configured){ttsMessage('Simpan kunci TTS untuk penyedia yang dipilih terlebih dahulu. Key Video AIIDE tidak berlaku otomatis untuk TTS.');return;}
+ if(!p?.configured){ttsMessage('Studio Suara belum tersedia. Hubungi admin untuk mengaktifkannya.');return;}
  if(!p.liveAvailable){ttsMessage('TTS live belum aktif atau kemampuan penyedia belum diverifikasi. Draf dapat disimpan tanpa biaya.');return;}
  if(status.usedToday>=status.maxDaily){ttsMessage('Batas tes TTS lokal hari ini tercapai. Jangan mengulang permintaan yang statusnya belum pasti.');return;}
  try{await api('/api/tts/preview',{method:'POST',body:ttsInput()});}catch(e){ttsMessage(`Periksa naskah: ${e.message}`);return;}
- if(!confirm('Ini akan membuat SATU request TTS berbayar. Biaya mengikuti provider. Lanjutkan?'))return;
+ if(!window.aragiCredits?.enabled&&!confirm('Ini akan membuat SATU request TTS berbayar. Biaya mengikuti provider. Lanjutkan?'))return;
  $('tts-generate').disabled=true;
  try{const r=await api('/api/tts/generate',{method:'POST',body:{input:ttsInput(),consent:'I_ACCEPT_PROVIDER_CHARGES'}});
   if(r.job.status==='ready'){ttsShowAudio(r.job.id);ttsMessage('Narasi selesai dan siap diputar.');}

@@ -138,8 +138,14 @@ test("central HTTP queue with two operators, duplicate tabs, durable FIFO, scope
       input: input(prompt),
       consent,
       actionId,
+      expectedQuote:15000,
       ownerId: "forged",
     });
+  assert.equal((await submit(a,"Unfunded","action-before-funding")).data.error,"CREDIT_INSUFFICIENT");
+  const {users}=(await admin("/api/credits/admin")).data;
+  for(const user of users.filter(u=>u.id!=="local-admin")){
+    assert.equal((await admin("/api/credits/fund",{owner:user.id,kind:"allocation",amount:100000,reference:"QA-"+user.id})).status,200);
+  }
   const keyA = "action-a000000000000";
   const [tab1, tab2] = await Promise.all([
     submit(a, "Shot A", keyA),
@@ -148,6 +154,8 @@ test("central HTTP queue with two operators, duplicate tabs, durable FIFO, scope
   assert.equal(tab1.status, 201);
   assert.equal(tab1.data.job.id, tab2.data.job.id);
   const jid = tab1.data.job.id;
+  assert.equal((await a("/api/credits/me")).data.held,15000);
+  assert.equal((await b("/api/credits/me")).data.held,0);
   const b1 = (await submit(b, "Shot B", "action-b000000000001")).data.job;
   const a2 = (await submit(a, "Shot A2", "action-a000000000002")).data.job;
   assert.equal(a2.position, 3);

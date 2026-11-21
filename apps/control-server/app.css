@@ -223,3 +223,12 @@ body.signed-out main{max-width:680px;margin:auto}
 #auth-message:empty,#google-availability:empty{display:none}
 
 body.signed-out :is(#page-title,#page-subtitle,#authbadge){display:none}
+.credit-form,.credit-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,195px),1fr));gap:12px;align-items:end;margin-block:16px}
+.credit-form label,.credit-summary strong{display:block}
+.credit-summary strong{font-size:1.5rem;color:var(--aragi-sky,#a7dfff)}
+.credit-form label[hidden],#credit-balance-link[hidden]{display:none!important}
+.credit-form input[type=checkbox]{width:auto}
+.credit-table{overflow-x:auto;margin:.7rem 0 1.2rem}
+.credit-table table{width:100%;border-collapse:collapse}
+.credit-table :is(th,td){padding:.55rem;text-align:left;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+#credit-admin summary{cursor:pointer;padding:.8rem 0}
