@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#0b1016" />
+    <title>Ruang Karya | Aragi Studio</title>
+    <link rel="icon" href="/logo.png" />
+    <link rel="stylesheet" href="/style.css" />
+    <script defer src="/app.js"></script>
+  </head>
+  <body>
+    <header class="top">
+      <div class="wordmark">
+        <img src="/logo.png" alt="Aragi Creative" /><span
+          >ARAGI <b>STUDIO</b></span
+        >
+      </div>
+      <div class="account">
+        <small class="mode">Simulasi lokal</small
+        ><button class="subtle" id="logout" hidden>Keluar</button>
+      </div>
+    </header>
+    <main>
+      <section id="login" hidden class="landing">
+        <div class="feature">
+          <img
+            src="/orbit.jpg"
+            alt="Cahaya matahari muncul di balik cakrawala sebuah planet"
+            fetchpriority="high"
+          />
+          <div class="frame-info">
+            <span>FILM CONTOH</span><span>00:05</span>
+          </div>
+          <div class="caption">
+            <span class="mono">ARAGI / MOTION STUDY</span>
+            <h2>Orbit<span>.</span></h2>
+          </div>
+        </div>
+        <div class="signin">
+          <p class="eyeline">Ruang karya</p>
+          <h1>Masuk ke <br />Aragi Studio<span>.</span></h1>
+          <p>
+            Buat video, ikuti progresnya, lalu simpan hasilnya di perangkatmu.
+          </p>
+          <button class="primary" id="google">
+            <b class="google-symbol" aria-hidden="true">G</b> Lanjutkan dengan
+            Google</button
+          ><small>Login disimulasikan dengan akun contoh. Biaya uji Rp0.</small>
+        </div>
+      </section>
+      <section id="workspace" hidden>
+        <div class="workhead">
+          <div>
+            <p class="eyeline" id="welcome"></p>
+            <h1>Ruang karya<span>.</span></h1>
+          </div>
+          <nav aria-label="Halaman pengguna">
+            <button id="new-tab" aria-pressed="true">Buat karya</button
+            ><button id="library-tab" aria-pressed="false">
+              Karya saya <span id="count">0</span>
+            </button>
+          </nav>
+        </div>
+        <div id="composer" class="split">
+          <form id="brief" class="panel">
+            <h2>Buat video</h2>
+            <label for="title">Judul karya</label
+            ><input
+              id="title"
+              required
+              maxlength="80"
+              placeholder="Berikan judul untuk videomu"
+            />
+            <label for="prompt">Arahan visual</label
+            ><textarea
+              id="prompt"
+              required
+              maxlength="2000"
+              rows="4"
+              placeholder="Tulis subjek, suasana, dan gerakan kamera yang kamu inginkan."
+            ></textarea>
+            <fieldset>
+              <legend>Format video</legend>
+              <div class="radios">
+                <label
+                  ><input type="radio" name="ratio" value="16:9" checked /><span
+                    ><b>16:9</b> Lanskap</span
+                  ></label
+                ><label
+                  ><input type="radio" name="ratio" value="9:16" /><span
+                    ><b>9:16</b> Vertikal</span
+                  ></label
+                >
+              </div>
+            </fieldset>
+            <div class="formfoot">
+              <small>5 detik · 720p · MP4</small
+              ><button class="primary">
+                Tinjau biaya <span aria-hidden="true">→</span>
+              </button>
+            </div>
+          </form>
+          <aside class="sample">
+            <div class="miniart">
+              <img src="/orbit.jpg" alt="" /><span>Orbit.</span>
+            </div>
+            <h3>Cuplikan untuk uji lokal</h3>
+            <p>
+              Setiap karya memakai film contoh Orbit sesuai format pilihanmu.
+              Arahan visual tersimpan bersama karya.
+            </p>
+          </aside>
+        </div>
+        <section id="library" hidden>
+          <h2>Karya saya</h2>
+          <div id="works"></div>
+          <div id="empty" class="panel" hidden>
+            <h3>Belum ada karya</h3>
+            <p>
+              Setelah kamu mengonfirmasi biaya, progres dan hasilnya muncul di
+              sini.
+            </p>
+            <button id="empty-new">Buat karya pertama</button>
+          </div>
+        </section>
+      </section>
+      <p id="notice" class="notice" role="status" aria-live="polite"></p>
+    </main>
+    <dialog id="accounts">
+      <form method="dialog">
+        <button class="close" aria-label="Tutup">×</button>
+      </form>
+      <p class="eyeline">Login Google simulasi</p>
+      <h2>Pilih akun demo</h2>
+      <p>Karya disimpan terpisah untuk setiap akun di komputer ini.</p>
+      <button class="persona" data-person="director">
+        Sutradara Demo <span>→</span></button
+      ><button class="persona" data-person="editor">
+        Editor Demo <span>→</span>
+      </button>
+      <p class="error" role="alert"></p>
+    </dialog>
+    <dialog id="quote">
+      <form method="dialog">
+        <button class="close" aria-label="Tutup">×</button>
+      </form>
+      <h2>Konfirmasi biaya</h2>
+      <p id="quote-title"></p>
+      <dl>
+        <div>
+          <dt>Format</dt>
+          <dd id="quote-format"></dd>
+        </div>
+        <div>
+          <dt>Estimasi per percobaan</dt>
+          <dd id="quote-price"></dd>
+        </div>
+        <div class="total">
+          <dt>Tagihan simulasi</dt>
+          <dd>Rp0</dd>
+        </div>
+      </dl>
+      <p>Angka estimasi dipakai untuk latihan persetujuan biaya.</p>
+      <div class="actions">
+        <button id="back">Ubah karya</button
+        ><button class="primary" id="confirm">Konfirmasi simulasi</button>
+      </div>
+      <p class="error" role="alert"></p>
+    </dialog>
+    <dialog id="player">
+      <form method="dialog">
+        <button class="close" aria-label="Tutup">×</button>
+      </form>
+      <h2 id="player-title"></h2>
+      <p id="player-meta"></p>
+      <video id="video" controls playsinline preload="metadata"></video>
+      <div class="actions">
+        <a id="download" class="primary" download>Unduh MP4 ↓</a>
+      </div>
+    </dialog>
+  </body>
+</html>
