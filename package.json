@@ -14,7 +14,6 @@
     "worker": "node apps/worker/index.mjs",
     "db:migrate": "node packages/db/src/migrate.mjs",
     "test:integration": "node --test packages/db/test/integration*.pg.test.mjs",
-    "preview:user": "node preview/user/server.mjs",
     "preview": "node preview/server.mjs",
     "worker:production": "node apps/worker/production.mjs",
     "demo:video": "node apps/worker/demo.mjs",
