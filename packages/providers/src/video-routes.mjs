@@ -1,0 +1,272 @@
+import {
+  feedbackCode,
+  providerProgress,
+  retryDelay,
+} from "./video-feedback.mjs";
+import { createHash } from "node:crypto";
+import {
+  compileAiideRequest,
+  validateProviderReference,
+} from "./aiide-video-plan.mjs";
+import { responseJson } from "./aiide-video-adapter.mjs";
+
+const base = {
+  family: "external",
+  modes: ["text_to_video", "reference"],
+  maxImages: 30,
+  maxVideos: 10,
+  maxAudios: 10,
+  maxDuration: 30,
+  supportsAudio: false,
+  supportsWatermark: false,
+};
+export const profiles = [
+  {
+    ...base,
+    id: "wt-seedance-2.5-720",
+    label: "Yunhui WT · Seedance 2.5",
+    provider: "yunhui",
+    minDuration: 4,
+    resolutions: ["720p"],
+    ratioOptions: ["9:16", "16:9", "1:1", "4:3", "3:4", "21:9"],
+  },
+  {
+    ...base,
+    id: "seedance-2.5-g5-v2",
+    label: "Gway G5-v2 · Seedance 2.5",
+    provider: "gway",
+    minDuration: 10,
+    resolutions: ["480p", "720p"],
+    ratioOptions: ["9:16", "16:9", "1:1"],
+  },
+];
+export const origins = {
+  yunhui: "https://ai.yunhuiart.cn",
+  gway: "https://gway.dev",
+  hubmodel: "https://huatianli.cc",
+};
+export const routeNames = {
+  yunhui: "Yunhui WT",
+  gway: "Gway G5-v2",
+  hubmodel: "Hubmodel · Channel 5",
+  aiide: "AIIDE",
+};
+export function videoError(code, status = 422) {
+  return Object.assign(new Error(code), { code, status });
+}
+export function compileVideo(input, resolveAsset, options = {}) {
+  const model = profiles.find((m) => m.id === input?.model);
+  if (String(input?.prompt ?? "").includes("[missing-reference:"))
+    throw videoError("VIDEO_TAG_UNBOUND");
+  const counts = { image: 0, audio: 0, video: 0 };
+  const refs = input?.assets ?? [];
+  if (!Array.isArray(refs)) throw videoError("INVALID_ASSETS");
+  for (const ref of refs) {
+    const a = resolveAsset(ref?.assetId);
+    if (a) counts[a.kind]++;
+  }
+  for (const m of String(input?.prompt || "").matchAll(
+    /@(image|audio|video)\s*(\d+)\b/gi,
+  )) {
+    if (Number(m[2]) < 1 || Number(m[2]) > counts[m[1].toLowerCase()])
+      throw videoError("VIDEO_TAG_UNBOUND");
+  }
+  if (!model) return compileAiideRequest(input, resolveAsset, options);
+  if (
+    typeof input.prompt !== "string" ||
+    !input.prompt.trim() ||
+    [...input.prompt].length > 15000
+  )
+    throw videoError("INVALID_PROMPT");
+  if (!["id", "en"].includes(input.promptLanguage ?? "id"))
+    throw videoError("INVALID_PROMPT_LANGUAGE");
+  if (
+    !model.ratioOptions.includes(input.ratio) ||
+    !model.resolutions.includes(input.resolution) ||
+    !Number.isInteger(input.duration) ||
+    input.duration < model.minDuration ||
+    input.duration > 30
+  )
+    throw videoError("VIDEO_SETTINGS_UNSUPPORTED");
+  if (
+    !model.modes.includes(input.mode) ||
+    (input.mode === "reference") !== Boolean(refs.length) ||
+    input.generateAudio ||
+    input.watermark ||
+    input.draft ||
+    input.seed != null
+  )
+    throw videoError("VIDEO_SETTINGS_UNSUPPORTED");
+  if (counts.image > 30 || counts.video > 10 || counts.audio > 10)
+    throw videoError("REF_LIMIT");
+  const seen = new Set(),
+    bindings = [],
+    missingReferences = [],
+    media = { images: [], videos: [], audios: [] };
+  for (const ref of refs) {
+    const a = resolveAsset(ref.assetId);
+    if (!a || ref.role !== "reference_" + a.kind || seen.has(a.id))
+      throw videoError("ASSET_ROLE_MISMATCH");
+    seen.add(a.id);
+    const key = a.kind + "s",
+      name =
+        "@" +
+        a.kind[0].toUpperCase() +
+        a.kind.slice(1) +
+        " " +
+        (media[key].length + 1);
+    const url = a.providerReference
+      ? validateProviderReference(a.providerReference, { allowAsset: false })
+      : null;
+    if (!url) missingReferences.push(a.id);
+    bindings.push({ id: a.id, sha: a.sha256, name });
+    media[key].push(
+      model.provider === "gway" ? { url, name: name.slice(1) } : url,
+    );
+  }
+  if (options.forDispatch && missingReferences.length)
+    throw videoError("AIIDE_LOCAL_ASSETS_NEED_PUBLIC_REFERENCE");
+  const prompt = input.prompt.replace(
+    /@(image|audio|video)\s*(\d+)\b/gi,
+    (_, kind, n) =>
+      "@" +
+      kind[0].toUpperCase() +
+      kind.slice(1).toLowerCase() +
+      " " +
+      Number(n),
+  );
+  const payload = {
+    model: model.id,
+    prompt,
+    resolution: input.resolution,
+    ...(model.provider === "yunhui"
+      ? { seconds: input.duration, aspect_ratio: input.ratio }
+      : { duration: input.duration, ratio: input.ratio }),
+  };
+  for (const [k, v] of Object.entries(media)) if (v.length) payload[k] = v;
+  const requestHash = createHash("sha256")
+    .update(
+      JSON.stringify([
+        model.provider,
+        payload,
+        bindings,
+        input.promptLanguage ?? "id",
+      ]),
+    )
+    .digest("hex");
+  const normalized = {
+    model: model.id,
+    mode: input.mode,
+    prompt: input.prompt,
+    promptLanguage: input.promptLanguage ?? "id",
+    resolution: input.resolution,
+    ratio: input.ratio,
+    duration: input.duration,
+    generateAudio: false,
+    watermark: false,
+    draft: false,
+    assets: refs.map((r) => ({ assetId: r.assetId, role: r.role })),
+  };
+  return {
+    input: normalized,
+    status: "prepared_local",
+    warnings: [],
+    attachmentCount: refs.length,
+    model: model.id,
+    mode: input.mode,
+    provider: model.provider,
+    requestHash,
+    payload,
+    missingReferences,
+  };
+}
+
+export function channelAdapter(provider, secret, fetchImpl) {
+  const origin = origins[provider];
+  if (!["yunhui", "gway"].includes(provider))
+    throw videoError("VIDEO_CONTRACT_PENDING");
+  const path = provider === "yunhui" ? "/v1/videos" : "/v1/video/generations";
+  const endpoint = origin + path;
+  const headers = {
+    authorization: "Bearer " + secret,
+    "content-type": "application/json",
+    accept: "application/json",
+  };
+  const taskPath = (id) => {
+    if (!/^[A-Za-z0-9][\w.-]{0,180}$/.test(id) || [".", ".."].includes(id))
+      throw videoError("VIDEO_TASK_ID_INVALID");
+    return endpoint + "/" + encodeURIComponent(id);
+  };
+  const call = (url, opts = {}) =>
+    fetchImpl(url, {
+      headers,
+      redirect: "manual",
+      signal: AbortSignal.timeout(30000),
+      ...opts,
+    });
+  return {
+    async submit(plan) {
+      const res = await call(endpoint, {
+          method: "POST",
+          body: JSON.stringify(plan.payload),
+        }),
+        data = await responseJson(res);
+      const id = data.task_id || data.id || data.data?.task_id || data.data?.id;
+      if (!res.ok || !id) {
+        const e = videoError("AIIDE_SUBMISSION_UNKNOWN");
+        e.feedback = feedbackCode(data, res.status);
+        throw e;
+      }
+      taskPath(id);
+      return { providerTaskId: id };
+    },
+    async getStatus(id) {
+      const res = await call(taskPath(id), { method: "GET" }),
+        d = await responseJson(res);
+      if (!res.ok)
+        throw Object.assign(videoError(feedbackCode(d, res.status), 502), {
+          retryMs: retryDelay(res.headers),
+        });
+      const body = d.data ?? d,
+        state = String(body.status ?? "").toLowerCase();
+      const progress = providerProgress(body.progress);
+      if (["completed", "succeeded", "success"].includes(state))
+        return {
+          state: "succeeded",
+          videoUrl:
+            provider === "yunhui"
+              ? taskPath(id) + "/content"
+              : (body.result_url ??
+                body.video_url ??
+                body.data?.video_url ??
+                body.output?.video_url),
+        };
+      if (["failed", "failure", "cancelled", "expired"].includes(state))
+        return { state: "failed", errorCode: feedbackCode(body) };
+      if (
+        [
+          "queued",
+          "submitted",
+          "pending",
+          "not_start",
+          "running",
+          "processing",
+          "in_progress",
+        ].includes(state)
+      )
+        return {
+          state: ["running", "processing", "in_progress"].includes(state)
+            ? "running"
+            : "queued",
+          progress,
+        };
+      throw videoError("AIIDE_STATUS_UNRECOGNIZED", 502);
+    },
+    content: (id) =>
+      call(taskPath(id) + "/content", {
+        method: "GET",
+        headers: { authorization: "Bearer " + secret, accept: "video/mp4" },
+        signal: AbortSignal.timeout(120000),
+      }),
+  };
+}

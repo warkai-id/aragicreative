@@ -236,7 +236,7 @@ async function internalReadiness(){
  $('studio-status-message').textContent=`Versi ${s.version} · pemeriksaan lokal selesai.`;
 }
 const internalCoreRefresh=refresh;
-refresh=async function(){await internalCoreRefresh();if(csrf){await internalReadiness();await internalReload();}};
+refresh=async function(){await internalCoreRefresh();if(csrf&&studioRole!=='operator'){await internalReadiness();await internalReload();}};
 const internalTtsLoad=ttsLoad;
 ttsLoad=async function(){await internalTtsLoad();const status=await api('/api/tts/status'),provider=status.providers.find(p=>p.id===$('tts-provider').value);$('tts-generate').disabled=!(provider?.configured&&provider?.liveAvailable&&status.usedToday<status.maxDaily);};
 document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>internalSelectMode(b.dataset.mode));

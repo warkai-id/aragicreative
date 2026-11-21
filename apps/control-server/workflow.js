@@ -1218,7 +1218,7 @@
   function final() {
     const panel = q("#wf-editor"),
       s = selected(),
-      clips = cinematicUI.clipData(data, media),
+      clips = cinematicUI.clipData(data, media, catalog.models.find(m=>m.id===settings.model)?.family==='external'),
       clip = clips.find((c) => c.shots.some((v) => v.id === s?.id));
     panel.innerHTML =
       "<h3>Final prompt dan pengiriman</h3>" +
@@ -1279,7 +1279,7 @@
           h(clip.fullPrompt) +
           '</pre><button type="button" id="wf-copyfull" class="ghost">Salin prompt detail</button><button type="button" id="wf-copyall" class="ghost">Salin semua clip</button></details><label for="wf-finalprompt">Prompt provider · ' +
           clip.providerPrompt.length +
-          ' / 4000 karakter</label><textarea rows="12" readonly id="wf-finalprompt">' +
+          ' / '+(catalog.models.find(m=>m.id===settings.model)?.family==='external'?15000:4000)+' karakter</label><textarea rows="12" readonly id="wf-finalprompt">' +
           h(clip.providerPrompt) +
           '</textarea><label for="wf-operator-note">Arahan tambahan / revisi untuk shot ' +
           h(s.id) +
@@ -1305,7 +1305,7 @@
             "</strong><p>" +
             h(d.shotIds?.join(", ") || d.shotId) +
             " · " +
-            h(j?.status || d.status) +
+            h(j?.status || d.status) + (j?.progress!=null?' · '+h(j.progress)+'%':'') + (j?.position?' · #'+h(j.position):'') +
             (d.errorCode ? " · " + h(d.errorCode) : "") +
             "</p>" +
             (j?.status === "ready"
@@ -1343,7 +1343,7 @@
     if (!clip) return;
     const currentClip = () =>
       cinematicUI
-        .clipData(data, media)
+        .clipData(data, media, catalog.models.find(m=>m.id===settings.model)?.family==='external')
         .find((c) => c.shots.some((v) => v.id === selected().id));
     const inputFor = (c) => ({
       model: settings.model,
@@ -1411,7 +1411,7 @@
     q("#wf-copyall").onclick = () =>
       copy(
         cinematicUI
-          .clipData(data, media)
+          .clipData(data, media, catalog.models.find(m=>m.id===settings.model)?.family==='external')
           .map((c) => c.fullPrompt)
           .join("\n\n========== NEXT CLIP ==========\n\n"),
       );
@@ -1484,6 +1484,7 @@
             ["ready", "failed", "cancelled", "expired"].includes(
               prior.job?.status || prior.status,
             );
+        const quote=await api('/api/aiide-video/preview',{method:'POST',body:inputFor(c)});
         if (
           !confirm(
             (newTake ? "Buat take baru untuk " : "Kirim SATU clip ") +
@@ -1493,8 +1494,7 @@
               " detik, " +
               c.shots.length +
               " shot) ke " +
-              settings.model +
-              "? AIIDE mengenakan biaya sesuai akun.",
+              quote.model + (quote.quote?" · Rp"+quote.quote:"") + "?",
           )
         )
           return;
@@ -1506,7 +1506,7 @@
               shotId: c.shots[0].id,
               token: uid(),
               newTake,
-              settings,
+              settings:{...settings,expectedRequestHash:quote.requestHash,expectedQuote:quote.quote},
               consent: "I_ACCEPT_PROVIDER_CHARGES",
             },
           }),
@@ -1591,7 +1591,7 @@
   const previousRefresh = refresh;
   refresh = async function () {
     await previousRefresh();
-    if (csrf) await load();
+    if (csrf && studioRole !== 'operator') await load();
   };
   window.addEventListener("hashchange", () => {
     if (["#workflow", "#projects", "#storyboard"].includes(location.hash)) load();
@@ -1615,7 +1615,7 @@
     )
       load();
   }, 10000);
-  if (csrf) load();
+  if (csrf && studioRole !== 'operator') load();
 })().catch((error) => {
   const el = document.getElementById("workflow-app");
   if (el) el.textContent = "Workflow belum dapat dimuat: " + error.message;

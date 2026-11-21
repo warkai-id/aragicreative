@@ -167,7 +167,7 @@ const roles = {
   prop: "prop",
   audio: "voice",
 };
-export function referenceManifest(clip, data, resolve = () => null) {
+export function referenceManifest(clip, data, resolve = () => null, extendedReferences = false) {
   const entries = [],
     issues = [],
     needs = new Set(clip.shots.flatMap((s) => s.assetIds));
@@ -244,9 +244,11 @@ export function referenceManifest(clip, data, resolve = () => null) {
     )
       issues.push("Master belum tersedia: " + (a?.name || id));
   }
-  if (counts.image > 10) issues.push("Referensi gambar clip melebihi 10.");
+  const maxImages=extendedReferences?30:10;
+  if (counts.image > maxImages) issues.push("Referensi gambar clip melebihi "+maxImages+".");
   for (const kind of ["audio", "video"]) {
     const selected = bindings.filter((b) => b.kind === kind);
+    if(extendedReferences){if(selected.length>10)issues.push("Referensi "+kind+" melebihi 10.");continue;}
     if (selected.some((b) => b.bytes > 5 * 1024 * 1024))
       issues.push("Berkas " + kind + " melebihi 5 MB.");
     if (selected.reduce((n, b) => n + b.durationSeconds, 0) > 30.01)
@@ -399,8 +401,8 @@ function sanitize(text, manifest) {
     },
   };
 }
-export function compileClip(clip, data, resolve = () => null) {
-  const manifest = referenceManifest(clip, data, resolve),
+export function compileClip(clip, data, resolve = () => null, extendedReferences = false) {
+  const manifest = referenceManifest(clip, data, resolve, extendedReferences),
     issues = [...manifest.issues];
   if (clip.overLimit)
     issues.push(
@@ -579,11 +581,12 @@ export function compileClip(clip, data, resolve = () => null) {
     provider = sanitize(compose(true), manifest);
   if (full.unbound || provider.unbound)
     issues.push("Tag aset tidak terikat pada lampiran clip.");
-  if (provider.text.length > 4000)
+  const promptLimit=extendedReferences?15000:4000;
+  if (provider.text.length > promptLimit)
     issues.push(
       "Prompt provider " +
         provider.text.length +
-        " karakter melebihi 4000. Ringkas arahan atau pecah clip; teks tidak dipotong otomatis.",
+        " karakter melebihi "+promptLimit+". Ringkas arahan atau pecah clip; teks tidak dipotong otomatis.",
     );
   return {
     ...clip,
@@ -594,6 +597,6 @@ export function compileClip(clip, data, resolve = () => null) {
     template: TEMPLATE_VERSION,
   };
 }
-export function compileClips(data, resolve) {
-  return planClips(data).map((clip) => compileClip(clip, data, resolve));
+export function compileClips(data, resolve, extendedReferences = false) {
+  return planClips(data).map((clip) => compileClip(clip, data, resolve, extendedReferences));
 }

@@ -522,7 +522,7 @@
   const imageRefreshBefore = refresh;
   refresh = async function () {
     await imageRefreshBefore();
-    if (csrf) await loadLive();
+    if (csrf && studioRole !== 'operator') await loadLive();
   };
   window.AragiImageStudio = {
     attach,

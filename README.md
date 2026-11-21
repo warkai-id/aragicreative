@@ -1,4 +1,7 @@
-## Latest: Image generation and Motion workspace (CP034)
+## Kontrol provider, antrean video, dan staging
+
+Panduan untuk admin dan operator mencakup empat jalur provider, anggaran rupiah, dua slot per akun, pemulihan task, dan persiapan Cloudflare. [Buka panduan operasi video Aragi](docs/ARAGI_VIDEO_OPERATIONS.md).
+## Image generation and Motion workspace (CP034)
 
 Studio Gambar now generates an image from prompt and optional local references using the documented AIIDE GPT Image 2 contract, with results, download and reuse as an asset. Studio Gerak now directly prepares/generates camera animation or image+video reference tasks and shows their results. Dedicated character performance transfer remains visibly unsupported and server-gated until a provider contract is integrated. The header **ARAGI STUDIO** is inline.
 

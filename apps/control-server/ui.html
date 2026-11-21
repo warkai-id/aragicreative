@@ -97,7 +97,7 @@
       <div id="sd-viewer-tag" class="simple-progress-label" aria-live="polite">Belum ada video</div>
     </div>
     <div class="simple-video-result-actions"><a id="sd-video-download" download="aragi-video.mp4" hidden>Unduh MP4</a></div>
-    <div id="sd-live-jobs" class="simple-job-history" aria-label="Riwayat hasil"></div>
+    <div id="sd-live-jobs" aria-live="polite" class="simple-job-history" aria-label="Riwayat hasil"></div>
     <details class="simple-task-recovery" id="sd-aiide-recovery">
       <summary>Sudah punya video dari AIIDE? Ambil hasilnya</summary>
       <p class="hint">Masukkan Task ID agar hasil tampil di sini tanpa generate ulang.</p>
@@ -159,20 +159,30 @@ Rani berjalan menjauh.</textarea>
 <h3>Tambah Kunci API</h3>
 <p class="hint">Tempel API key. Studio mengenali format OpenAI dan Google tertentu. Untuk format lain, pilih penerbit key sebelum menghubungkan.</p>
 <label for="pool-secret">Kunci API</label><input autocomplete="off" id="pool-secret" minlength="12" placeholder="Tempel kunci API di sini" required="" type="password"/>
-<div hidden id="quick-choice"><label for="quick-provider">Penerbit API key</label><select id="quick-provider"><option value="">Pilih penyedia</option><option value="aiide">AIIDE</option><option value="openai">OpenAI</option><option value="google">Google</option><option value="volcengine">Volcengine</option><option value="other">Lainnya</option></select></div><details id="pool-advanced"><summary>Pengaturan lanjutan / provider lain</summary>
+<div hidden id="quick-choice"><label for="quick-provider">Penerbit API key</label><select id="quick-provider"><option value="">Pilih penyedia</option><option value="aiide">AIIDE</option><option value="openai">OpenAI</option><option value="google">Google</option><option value="volcengine">Volcengine</option><option value="other">Lainnya</option><option value="yunhui">Yunhui WT</option><option value="gway">Gway G5-v2</option><option value="hubmodel">Hubmodel</option></select></div><details id="pool-advanced"><summary>Pengaturan lanjutan / provider lain</summary>
 <p class="hint">Pilih penyedia secara manual untuk key selain AIIDE. Aktivasi otomatis gambar dan video saat ini mendukung AIIDE, sesuai model pada katalog key.</p>
-<div class="work-row"><div><label for="pool-group">Untuk layanan</label><select id="pool-group"><option value="creative">Teks &amp; Gambar</option><option value="video" selected="">Video</option></select></div><div><label for="pool-provider">Penyedia</label><select id="pool-provider"><option value="aiide">AIIDE</option><option value="volcengine">Volcengine / Seedance</option><option value="google">Google</option><option value="openai">OpenAI</option><option value="other">Lainnya</option></select></div></div>
+<div class="work-row"><div><label for="pool-group">Untuk layanan</label><select id="pool-group"><option value="creative">Teks &amp; Gambar</option><option value="video" selected="">Video</option></select></div><div><label for="pool-provider">Penyedia</label><select id="pool-provider"><option value="aiide">AIIDE</option><option value="volcengine">Volcengine / Seedance</option><option value="google">Google</option><option value="openai">OpenAI</option><option value="other">Lainnya</option><option value="yunhui">Yunhui WT</option><option value="gway">Gway G5-v2</option><option value="hubmodel">Hubmodel</option></select></div></div>
 <label for="pool-label">Nama kunci</label><input id="pool-label" maxlength="80" placeholder="Otomatis jika dikosongkan"/>
 <div class="work-row"><div><label for="pool-limit">Batas permintaan per hari</label><input id="pool-limit" max="100000" min="1" type="number" value="100"/></div><div><label for="pool-priority">Prioritas (1 paling tinggi)</label><select id="pool-priority"><option>1</option><option>2</option><option selected="">5</option><option>7</option><option>10</option></select></div></div>
 </details>
 <button disabled="" id="pool-save" type="submit">Tambahkan Kunci</button><p class="status" id="pool-message" role="status">Masuk untuk menambahkan kunci.</p></form>
 <div class="key-manager-panel"><h3>Kelola Pemilihan Kunci</h3>
 <label for="pool-preview-group">Kelompok</label><select id="pool-preview-group"><option value="creative">Teks &amp; Gambar</option><option value="video">Video</option></select>
-<label for="pool-preview-provider">Penyedia</label><select id="pool-preview-provider"><option value="aiide">AIIDE</option><option value="volcengine">Volcengine / Seedance</option><option value="google">Google</option><option value="openai">OpenAI</option><option value="other">Lainnya</option></select>
+<label for="pool-preview-provider">Penyedia</label><select id="pool-preview-provider"><option value="aiide">AIIDE</option><option value="volcengine">Volcengine / Seedance</option><option value="google">Google</option><option value="openai">OpenAI</option><option value="other">Lainnya</option><option value="yunhui">Yunhui WT</option><option value="gway">Gway G5-v2</option><option value="hubmodel">Hubmodel</option></select>
 <label for="pool-strategy">Cara memilih kunci</label><select id="pool-strategy"><option value="priority">Prioritas</option><option value="round_robin">Bergantian</option></select>
 <div class="work-actions"><button disabled="" id="pool-policy-save" type="button">Simpan Aturan</button><button class="ghost" disabled="" id="pool-check" type="button">Cek Pilihan Kunci</button></div>
 <p class="status" id="pool-preview-result">Belum ada pemeriksaan.</p>
 </div></div>
+<section id="video-central" class="key-manager-panel" hidden>
+<h3>Provider &amp; Kredit</h3><form id="route-form">
+<div class="work-row"><label>Routing<select id="route-mode"><option value="manual">Manual</option><option value="auto">Otomatis</option></select></label><label>Provider manual<select id="route-manual"></select></label></div>
+<label>Pengaturan provider<select id="route-id"></select></label>
+<label><input type="checkbox" id="route-enabled"> Aktif untuk job baru</label>
+<div class="work-row"><label>Slot provider<input type="number" id="route-limit" min="1" max="10" required></label><label>Prioritas<input id="route-priority" type="number" min="1" max="10" required></label></div>
+<div class="work-row"><label>Batas biaya per klip (Rp)<input type="number" id="route-quote" min="1" max="30000"></label><label>Sisa anggaran lokal (Rp)<input type="number" id="route-credit" min="0"></label></div>
+<p class="hint">Isi batas biaya berdasarkan tarif akun dan saldo yang sudah diperiksa. Reservasi mengurangi anggaran lokal ketika job masuk.</p>
+<details><summary>Layanan kreatif</summary><label><input id="route-share" type="checkbox"> Izinkan key video AIIDE untuk gambar dan LLM jika key Creative kosong</label></details><button type="submit">Simpan pengaturan</button> <button type="button" id="route-refresh" class="ghost">Muat ulang</button></form><p id="route-message" role="status"></p>
+<details><summary>Antrean tim</summary><div id="route-jobs"></div></details><div id="route-recovery"></div><details><summary>Akun operator lokal</summary><label>Nama operator<input id="route-account-label" maxlength="80"></label><button id="route-account" type="button">Buat kode masuk</button><output id="route-account-token"></output><div id="route-accounts"></div></details></section>
 <div class="key-list-head"><h3>Daftar Kunci Tersimpan</h3><button class="ghost" disabled="" id="pool-reload" type="button">Muat ulang</button></div>
 <div class="key-list" id="pool-list"><p class="hint">Belum ada kunci.</p></div>
 <p class="hint">Batas harian di sini adalah pengaturan internal. Sisa saldo dan batas akun penyedia belum diperiksa otomatis. Tidak ada request AI berbayar yang dijalankan.</p>
@@ -188,4 +198,4 @@ Rani berjalan menjauh.</textarea>
 <details class="help-details"><summary>Ketentuan penggunaan (draf)</summary><p>Gunakan Aragi secara sah dan bertanggung jawab. Pengguna bertanggung jawab atas izin atas aset, hak cipta, persetujuan subjek, dan kelayakan konten. Fitur percobaan belum menjamin ketersediaan atau hasil akhir. Penggunaan layanan pihak ketiga tunduk pada kebijakan masing-masing penyedia. Ketentuan final perlu disetujui pemilik produk sebelum dirilis publik.</p></details>
 <details class="help-details"><summary>Informasi yang perlu diketahui pengguna</summary><p>Model AI dapat menghasilkan hasil yang berbeda dari deskripsi. Periksa karakter, dialog, dan kualitas video sebelum publikasi. Hubungi admin studio untuk pertanyaan akun, saldo, persetujuan, atau laporan masalah.</p></details>
 </section>
-<footer><span>ARAGI STUDIO · Satu aplikasi untuk semua karya</span><span>Lokal Internal</span></footer></main></div><script defer="" src="/i18n.js"></script><script defer="" src="/app.js"></script><script defer src="/internal.js"></script><script defer src="/workflow.js"></script><script defer src="/image-studio.js"></script><script defer src="/motion-studio.js"></script></body></html>
+<footer><span>ARAGI STUDIO · Satu aplikasi untuk semua karya</span><span>Lokal Internal</span></footer></main></div><script defer="" src="/i18n.js"></script><script defer="" src="/app.js"></script><script defer src="/internal.js"></script><script defer src="/workflow.js"></script><script defer src="/image-studio.js"></script><script defer src="/video-control.js"></script><script defer src="/motion-studio.js"></script></body></html>

@@ -211,6 +211,7 @@
             (job.errorCode ? " · " + studioError(job.errorCode) : ""),
         ),
       );
+      if(state.live.managed)card.replaceChildren(card.firstElementChild,videoProgress(job));
       if (job.status === "ready")
         card.append(internalButton("Lihat hasil", () => show(job)));
       else if (job.providerTaskId)
@@ -249,7 +250,7 @@
       if (
         location.hash === "#motion-studio" &&
         state.live.jobs.some((j) =>
-          ["submitted", "queued", "running", "download_pending"].includes(
+          ["waiting","sending","submitted", "queued", "running", "download_pending"].includes(
             j.status,
           ),
         )
@@ -413,6 +414,7 @@
         body: {
           ...request,
           expectedRequestHash: preview.requestHash,
+          expectedQuote: preview.quote,
           consent: "I_ACCEPT_PROVIDER_CHARGES",
         },
       });
@@ -469,7 +471,7 @@
   const before = refresh;
   refresh = async function () {
     await before();
-    if (csrf) {
+    if (csrf && studioRole !== 'operator') {
       paintFiles();
       await load();
     }

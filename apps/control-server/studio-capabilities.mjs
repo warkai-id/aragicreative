@@ -5,6 +5,7 @@ export function createStudioCapabilities({
   keyPools,
   fetchImpl = fetch,
   clock = Date.now,
+  allowVideoKey = () => true,
 } = {}) {
   const tester = createProviderConnectionTester({
       keyPools,
@@ -14,7 +15,7 @@ export function createStudioCapabilities({
     cache = new Map(),
     pending = new Map();
   async function select() {
-    for (const group of ["creative", "video"]) {
+    for (const group of allowVideoKey()?["creative","video"]:["creative"]) {
       const { selected } = await keyPools.preview(group, "aiide");
       if (selected) return { ...selected, group };
     }

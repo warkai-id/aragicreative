@@ -923,6 +923,6 @@ function mountDirector(root, ctx) {
   if (d.locked)
     root.querySelector("#wf-shot-camera")?.setAttribute("disabled", "");
 }
-export function clipData(data, media) {
-  return compileClips(data, (id) => media.find((f) => f.id === id));
+export function clipData(data, media, extendedReferences=false) {
+  return compileClips(data, (id) => media.find((f) => f.id === id), extendedReferences);
 }
