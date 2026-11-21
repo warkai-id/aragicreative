@@ -16,7 +16,12 @@ async function refresh(){const session=await api('/api/session');csrf=session.cs
   navigate(location.hash.slice(1));
   document.body.classList.toggle('signed-out',!session.authenticated);
   $('authbadge').textContent=session.authenticated?(adminView()?'Admin':'Pengguna'):'● Belum masuk';
-  $('auth').hidden=session.authenticated;document.querySelectorAll('[data-run]').forEach(b=>b.disabled=!session.authenticated);
+  $('auth').hidden=session.authenticated;
+  if(!session.authenticated){
+    for(const id of ['google-signup','google-signin'])$(id).disabled=!session.googleEnabled;
+    $('google-availability').textContent=session.googleEnabled?'':'Login Google belum diaktifkan oleh admin.';
+  }
+  document.querySelectorAll('[data-run]').forEach(b=>b.disabled=!session.authenticated);
   $('savekey').querySelector('button').disabled=!session.authenticated;
   for(const id of ['pool-save','pool-policy-save','pool-check','pool-reload'])$(id).disabled=!session.authenticated;
   if(session.authenticated){await Promise.all([sdLoad(),ttsLoad(),...(adminView()?[refreshDemo(),refreshSlots(),keyPoolsLoad()]:[])]);}
@@ -29,7 +34,49 @@ async function refreshDemo(){const d=await api('/api/demo/state');$('stage').tex
 async function refreshSlots(){const d=await api('/api/keys');const target=$('slotlist');target.textContent='';
   for(const [k,v] of Object.entries(d.slots)){const row=document.createElement('div');row.className='slot';const title=document.createElement('strong');title.textContent=k.replace(/_/g,' ').toUpperCase();const status=document.createElement('span');status.textContent=v.configured?'● Configured · encrypted':'○ Not configured';row.append(title,status);target.append(row);}
 }
-$('login').addEventListener('submit',async(e)=>{e.preventDefault();const secret=$('adminpass').value;try{const d=await api('/api/login',{method:'POST',body:{token:secret,interfaceMode:new FormData(e.currentTarget).get('interface-mode')}});csrf=d.csrf;$('adminpass').value='';await refresh();notify('Berhasil masuk. Kamu bisa mulai menyiapkan karya.');}catch(err){$('adminpass').value='';notify(err.message==='ADMIN_REQUIRED'?'Akses admin diperlukan. Pilih Pengguna untuk masuk dengan kode operator.':'Gagal masuk · '+err.message);}});
+function showLogin(admin){
+  $('user-entry').hidden=admin;$('login').hidden=!admin;
+  $('auth-title').textContent=admin?'Masuk Admin':'Masuk ke Studio';
+  $('adminpass').value='';$('auth-message').textContent='';
+  if(admin)$('adminpass').focus();else $('admin-entry').focus();
+}
+$('admin-entry').onclick=()=>showLogin(true);
+$('user-entry-back').onclick=()=>showLogin(false);
+async function startGoogle(intent){
+  const buttons=[$('google-signin'),$('google-signup')];
+  buttons.forEach(b=>b.disabled=true);
+  try{
+    const legacyCode=intent==='signup'&&$('link-old-workspace').open?$('legacy-code').value.trim():undefined;
+    const result=await api('/api/auth/google/start',{method:'POST',body:{intent,legacyCode}});
+    location.assign(result.location);
+  }catch(error){
+    buttons.forEach(b=>b.disabled=false);
+    notify(error.message==='INVALID_LOGIN'?'Periksa kode operator lama.':'Google belum dapat dihubungi. Coba lagi.');
+  }
+}
+$('google-signin').onclick=()=>startGoogle('signin');
+$('google-signup').onclick=()=>startGoogle('signup');
+window.addEventListener('pageshow',event=>{if(event.persisted)location.reload();});
+const authMessages={
+  cancelled:'Login Google dibatalkan. Kamu bisa mencoba lagi.',
+  expired:'Sesi login berakhir. Mulai lagi dari halaman ini.',
+  signup_required:'Akun Google ini belum terdaftar. Pilih Daftar dengan Google.',
+  revoked:'Akses akun ini telah dicabut. Hubungi admin Aragi.',
+  link_failed:'Ruang kerja lama belum dapat dihubungkan. Periksa kode atau hubungi admin.',
+  unverified:'Aragi belum dapat memverifikasi akun Google. Coba lagi.'
+};
+const entryUrl=new URL(location.href);
+if(entryUrl.searchParams.has('auth')){
+  $('auth-message').textContent=authMessages[entryUrl.searchParams.get('auth')]||authMessages.unverified;
+  entryUrl.searchParams.delete('auth');history.replaceState(null,'',entryUrl);
+}
+$('login').addEventListener('submit',async(e)=>{
+  e.preventDefault();
+  try{
+    const d=await api('/api/login',{method:'POST',body:{token:$('adminpass').value,interfaceMode:'admin'}});
+    csrf=d.csrf;$('adminpass').value='';openView('overview');await refresh();
+  }catch(err){$('adminpass').value='';notify(err.message==='RATE_LIMITED'?'Terlalu banyak percobaan. Coba lagi nanti.':'Password admin belum diterima.');}
+});
 $('savekey').addEventListener('submit',async(e)=>{e.preventDefault();const secret=$('apikey').value;$('apikey').value='';try{const slot=$('slot').value;await api('/api/keys',{method:'POST',body:{slot,secret}});$('keystatus').textContent=`${slot} saved encrypted; API is NOT tested or activated.`;await refreshSlots();}catch(err){$('keystatus').textContent=`Save failed: ${err.message}`;}});
 document.querySelectorAll('[data-run]').forEach(b=>b.addEventListener('click',async()=>{const step=b.dataset.run;try{b.disabled=true;await api(`/api/demo/${step}`,{method:'POST',body:{}});await refreshDemo();notify('Langkah selesai. Lanjutkan ke tahap berikutnya.');}catch(err){notify(`Step ${step}: ${err.message}`);}finally{b.disabled=false;}}));
 window.addEventListener('DOMContentLoaded',()=>refresh().catch(e=>notify(`Studio belum dimuat: ${e.message}`)));

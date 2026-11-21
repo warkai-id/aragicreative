@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { googleFixture } from './support/google.mjs';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -12,7 +13,8 @@ test('creative accounts use the original studios with private work and admin-onl
   const url = 'http://127.0.0.1:' + port;
   const token = randomBytes(32).toString('hex');
   const noProvider = () => assert.fail('unexpected provider request');
-  const app = createLocalConsole({ port, managedVideo: true, adminToken: token,
+  const google = await googleFixture();
+  const app = createLocalConsole({ googleAuth:google.auth, port, managedVideo: true, adminToken: token,
     vaultKey: randomBytes(32).toString('base64'), vaultFile: join(root,'vault'),
     keyTestFetchImpl: noProvider, imageFetchImpl: noProvider, workflowLlmFetchImpl: noProvider,
     aiideVideoFetchImpl: noProvider, ttsFetchImpl: noProvider });
@@ -20,10 +22,15 @@ test('creative accounts use the original studios with private work and admin-onl
   t.after(async () => { await new Promise(done => app.server.close(done)); await rm(root,{recursive:true,force:true}); });
   async function login(secret, interfaceMode) {
     const headers = { origin: url, 'content-type': 'application/json' };
-    const res = await fetch(url+'/api/login',{method:'POST',headers,body:JSON.stringify({token:secret,interfaceMode})});
-    assert.equal(res.status,200);
-    headers.cookie = res.headers.get('set-cookie').split(';')[0];
-    headers['x-dramasaku-csrf'] = (await res.json()).csrf;
+    if(interfaceMode==='admin'){
+      const res=await fetch(url+'/api/login',{method:'POST',headers,body:JSON.stringify({token:secret,interfaceMode})});
+      assert.equal(res.status,200);
+      headers.cookie=res.headers.get('set-cookie').split(';')[0];
+      headers['x-dramasaku-csrf']=(await res.json()).csrf;
+    }else{
+      const {cookie,session}=await google.login(url,secret);
+      headers.cookie=cookie;headers['x-dramasaku-csrf']=session.csrf;
+    }
     return async (path, body, expected = 200) => {
       const response = await fetch(url+'/api/'+path,{headers,method:body ? 'POST':'GET',body:JSON.stringify(body)});
       const result = await response.json();
@@ -32,12 +39,10 @@ test('creative accounts use the original studios with private work and admin-onl
     };
   }
   const admin = await login(token,'admin');
-  const a = await admin('video-control/accounts',{label:'Creator A'},201);
-  const b = await admin('video-control/accounts',{label:'Creator B'},201);
-  const alice = await login(a.token,'user'), bob = await login(b.token,'user');
-  const rejected = await fetch(url+'/api/login',{method:'POST',headers:{origin:url,'content-type':'application/json'},body:JSON.stringify({token:a.token,interfaceMode:'admin'})});
-  assert.equal(rejected.status,403);
-  for (const caller of [alice, await login(token,'user')]) {
+  const alice = await login('alice','user'), bob = await login('bob','user');
+  const {accounts}=await admin('video-control');
+  const a=accounts.find(row=>row.label==='alice@example.test');
+  for (const caller of [alice,bob]) {
     for (const path of ['video-control','keys','key-pools','studio/status']) await caller(path,undefined,403);
   }
   for (const path of ['workspace','workflow','production','images/status','aiide-video/status','motion/status','tts/status','previz/targets','seedance/assets']) await alice(path);

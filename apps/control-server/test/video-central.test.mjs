@@ -1,4 +1,5 @@
 import test from "node:test";
+import { googleFixture } from "./support/google.mjs";
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -49,10 +50,12 @@ test("central HTTP queue with two operators, duplicate tabs, durable FIFO, scope
   };
   const port = 44000 + Math.floor(Math.random() * 9000),
     origin = "http://127.0.0.1:" + port;
+  const google = await googleFixture();
   const start = async () => {
     const app = createLocalConsole({
       port,
       managedVideo: true,
+      googleAuth: google.auth,
       adminToken,
       vaultKey: key,
       vaultFile: join(root, "vault"),
@@ -76,17 +79,16 @@ test("central HTTP queue with two operators, duplicate tabs, durable FIFO, scope
   });
   async function client(token) {
     const baseHeaders = { origin, "content-type": "application/json" };
-    const auth = await fetch(origin + "/api/login", {
-      method: "POST",
-      headers: baseHeaders,
-      body: JSON.stringify({ token }),
-    });
-    assert.equal(auth.status, 200);
-    const headers = {
-      ...baseHeaders,
-      cookie: auth.headers.get("set-cookie").split(";")[0],
-      "x-dramasaku-csrf": (await auth.json()).csrf,
-    };
+    const headers = { ...baseHeaders };
+    if(token===adminToken){
+      const auth=await fetch(origin+"/api/login",{method:"POST",headers:baseHeaders,body:JSON.stringify({token})});
+      assert.equal(auth.status,200);
+      headers.cookie=auth.headers.get("set-cookie").split(";")[0];
+      headers["x-dramasaku-csrf"]=(await auth.json()).csrf;
+    }else{
+      const {cookie,session}=await google.login(origin,token);
+      headers.cookie=cookie;headers["x-dramasaku-csrf"]=session.csrf;
+    }
     return async (path, body) => {
       const res = await fetch(origin + path, {
         headers,
@@ -102,10 +104,7 @@ test("central HTTP queue with two operators, duplicate tabs, durable FIFO, scope
     };
   }
   let admin = await client(adminToken);
-  const account = async (label) =>
-    (await admin("/api/video-control/accounts", { label })).data.token;
-  const at = await account("A"),
-    bt = await account("B");
+  const at="creator-a", bt="creator-b";
   let a = await client(at),
     b = await client(bt);
   assert.equal((await a("/api/video-control")).status, 403);

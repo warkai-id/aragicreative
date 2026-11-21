@@ -1,3 +1,14 @@
+## Masuk ke Aragi Studio
+
+**Pengguna** memilih **Daftar dengan Google** untuk akun baru atau **Masuk dengan Google** untuk membuka kembali karyanya. Semua akun Google dengan email terverifikasi dapat mendaftar. Saat pertama mendaftar, pemilik kode operator lama dapat memasukkan kode tersebut untuk menghubungkan karya yang sudah tersimpan. **Masuk Admin** membuka dashboard sistem dengan password admin.
+
+Jalankan `npm ci` dari direktori repo setelah memperbarui Aragi. Untuk mengaktifkan Google di server lokal:
+
+1. Buat OAuth client bertipe **Web application** di [Google Auth Platform](https://console.cloud.google.com/auth/clients). Gunakan audiens **External** untuk menerima pengguna di luar organisasi. Selama aplikasi Google masih berstatus **Testing**, tambahkan alamat penguji pada daftar *Test users*.
+2. Tambahkan `http://127.0.0.1:4284/auth/google/callback` sebagai **Authorized redirect URI**. Jika tim membuka studio melalui `localhost`, daftarkan juga `http://localhost:4284/auth/google/callback`. Untuk domain publik, daftarkan URI HTTPS domain tersebut dengan path yang sama.
+3. Unduh JSON client dan simpan sebagai `.local-private/google-oauth.json` di direktori repo pada server. Alternatifnya, set `ARAGI_GOOGLE_CLIENT_ID` dan `ARAGI_GOOGLE_CLIENT_SECRET` di environment proses. File JSON dan secret hanya dipakai backend.
+4. Mulai ulang Aragi. Pada macOS/Linux gunakan `STUDIO_OFFLINE=1 npm run dev` untuk menguji login tanpa generate berbayar. Di PowerShell, set `$env:STUDIO_OFFLINE="1"` lalu jalankan `npm run dev`. Login Google memerlukan koneksi internet. Admin tetap bisa masuk secara lokal.
+
 ## Kontrol provider, antrean video, dan staging
 
 Panduan untuk admin dan operator mencakup empat jalur provider, anggaran rupiah, dua slot per akun, pemulihan task, dan persiapan Cloudflare. [Buka panduan operasi video Aragi](docs/ARAGI_VIDEO_OPERATIONS.md).

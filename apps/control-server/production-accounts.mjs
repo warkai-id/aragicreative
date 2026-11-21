@@ -19,7 +19,7 @@ export function productionAccounts(path) {
   }
   return {
     async list() {
-      return (await records()).map(({ id, label }) => ({ id, label }));
+      return (await records()).filter(row => !row.revoked).map(({ id, label }) => ({ id, label }));
     },
     async revoke(id) {
       const rows = await records();
@@ -29,27 +29,32 @@ export function productionAccounts(path) {
           code: "ACCOUNT_NOT_FOUND",
           status: 404,
         });
-      await save(next);
+      const row = rows.find(item => item.id === id);
+      if (row.googleSubject) { row.revoked = true; await save(rows); }
+      else await save(next);
     },
-    async create(label) {
-      if (typeof label !== "string" || !label.trim() || label.length > 80)
-        throw Object.assign(Error("INVALID_NAME"), {
-          code: "INVALID_NAME",
-          status: 422,
-        });
-      const rows = await records(),
-        token = "aragi_" + randomBytes(24).toString("hex"),
-        id = randomBytes(12).toString("hex");
-      rows.push({ id, label: label.trim(), digest: digest(token) });
-      await save(rows);
-      return { id, label: label.trim(), token };
-    },
-    async login(token) {
-      if (typeof token !== "string" || !/^aragi_[0-9a-f]{48}$/.test(token))
-        return null;
-      const value = digest(token),
-        row = (await records()).find((r) => r.digest === value);
-      return row?.id ?? null;
-    },
+    async google({subject, email, intent, legacyCode}) {
+      const rows = await records();
+      let account = rows.find(row => row.googleSubject === subject);
+      const reject = code => { throw Object.assign(Error(code), {code}); };
+      if (account?.revoked) reject('revoked');
+      if (legacyCode) {
+        const legacy = rows.find(row => row.digest === digest(legacyCode) && !row.googleSubject);
+        if (!legacy || account || intent !== 'signup') reject('link_failed');
+        account = legacy;
+        delete account.digest;
+      }
+      if (!account) {
+        if (intent !== 'signup') reject('signup_required');
+        account = {id:randomBytes(12).toString('hex')};
+        rows.push(account);
+      }
+      if (account.googleSubject !== subject || account.label !== email) {
+        account.googleSubject = subject;
+        account.label = email;
+        await save(rows);
+      }
+      return account.id;
+    }
   };
 }

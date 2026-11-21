@@ -199,7 +199,7 @@ body.signed-out main{max-width:680px;margin:auto}
 .job-progress { display:grid; gap:.45rem; flex:1; min-width:0; }
 .job-progress progress { width:100%; height:.55rem; accent-color:#87cefa; }
 #video-central { margin-block:1rem; }
-#route-account-token { display:block; overflow-wrap:anywhere; }
+#route-accounts { overflow-wrap:anywhere; }
 
 [data-admin-only][hidden] { display:none!important; }
 #previz-clips details { margin-block:.6rem; }
@@ -209,10 +209,17 @@ body.signed-out main{max-width:680px;margin:auto}
 #wk-media video {display:block;width:100%;max-height:52vh;background:#080b0e;margin-block:.5rem}
 #wk-media article {margin-block:1.2rem}
 
-.entry-mode { display:flex; gap:.6rem; padding:0; border:0; margin:0 0 1rem; }
-.entry-mode legend { margin-bottom:.5rem; }
-.entry-mode label { display:flex; align-items:center; gap:.5rem; flex:1; border:1px solid var(--line); padding:.65rem .8rem; border-radius:.5rem; cursor:pointer; }
-.entry-mode label:has(:checked) { border-color:#87cefa; }
-.entry-mode input { width:auto; margin:0; accent-color:#87cefa; }
 
 .user-interface #sd-live-jobs button[data-admin] { display:none; }
+
+#auth {display:block;max-width:32rem;margin:2rem auto;}
+#auth[hidden], #auth [hidden]{display:none!important;}
+#auth h2{margin-top:0}
+#auth form{max-width:none}
+#auth button{min-height:44px}
+.google-actions,#auth form:not([hidden]){display:grid;gap:.7rem}
+#auth details{margin:1rem 0}
+#auth .entry-admin{margin-top:1rem}
+#auth-message:empty,#google-availability:empty{display:none}
+
+body.signed-out :is(#page-title,#page-subtitle,#authbadge){display:none}

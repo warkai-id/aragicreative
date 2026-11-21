@@ -340,23 +340,6 @@ $("route-form").onsubmit = async (event) => {
     $("route-message").textContent = videoMessage(e.message);
   }
 };
-$("route-account").onclick = async () => {
-  const label = $("route-account-label").value;
-  try {
-    const result = await api("/api/video-control/accounts", {
-      method: "POST",
-      body: { label },
-    });
-    await loadVideoControl();
-    $("route-account-token").textContent =
-      videoText(
-        "Kode masuk privat (salin sekarang) · ",
-        "Private sign-in code (copy now) · ",
-      ) + result.token;
-  } catch (e) {
-    $("route-message").textContent = videoMessage(e.message);
-  }
-};
 $("language-switch").addEventListener("change", () => {
   if (csrf && location.hash === "#video-studio")
     sdRenderLiveJobs().catch(() => {});
