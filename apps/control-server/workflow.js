@@ -277,9 +277,10 @@
       '<span class="helptext">Langkah ' +
       (data.step + 1) +
       " dari 6</span>" +
+      ([0,4].includes(data.step) ? '<button type="button" id="wf-previz" class="ghost">Siapkan Video Previz</button>' : "") +
       (data.step < 5
         ? '<button type="button" id="wf-next" class="red">Lanjut ke ' +
-          stages[data.step + 1] +
+          (data.step === 0 ? "penyusunan prompt" : stages[data.step + 1]) +
           "</button>"
         : "") +
       "</div>"
@@ -805,6 +806,10 @@
         await flush();
         render();
       });
+    q("#wf-previz")?.addEventListener("click", () => run(async () => {
+      if (data.brief.trim().length < 12) throw Error("Masukkan brief minimal 12 karakter atau terima teks dokumen.");
+      await window.AragiPreviz.fromWorkflow({projectId:record.projectId, revision:record.revision, title:data.title, story:data.brief, seconds:data.target.duration, ratio:data.target.ratio});
+    }));
     q("#wf-next")?.addEventListener("click", () => go(data.step + 1));
     q("#wf-back")?.addEventListener("click", () => go(data.step - 1));
     root

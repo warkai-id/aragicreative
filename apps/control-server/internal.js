@@ -128,8 +128,8 @@ function internalPaintReviews(){
   const action=decision=>internalChange('review',{assetId:a.id,decision,reviewer:$('reviewer-name').value,note:$('review-note').value},'review-status');
   card.append(internalButton('Setujui Aset',()=>action('approved')),internalButton('Minta Revisi',()=>action('revision')));
   if(current&&r.decision==='approved'&&a.kind!=='audio'){
-   card.append(internalButton('Pakai di Studio Film',()=>{
-    $('film-asset').value=a.id;$('film-asset').dispatchEvent(new Event('change'));openView('film-studio');
+   card.append(internalButton('Pakai di Studio Previz',()=>{
+    $('film-asset').value=a.id;$('film-asset').dispatchEvent(new Event('change'));$('previz-assembly').open=true;openView('previz-studio');
    }));
   }
   grid.append(card);
@@ -170,7 +170,7 @@ function internalPaintTimeline(){
 }
 function internalShowRender(r){const url=`/api/production/renders/${r.id}/media`;$('film-player').src=url;$('film-player').load();$('film-download').href=url;$('film-download').hidden=false;$('film-status').textContent=`Film lokal siap · ${r.duration} detik${r.current?'':' · versi sebelumnya'}.`;}
 function internalPaintWorkflow(){
- const p=internalState,rows=[['Cerita & storyboard',p.projectHash?`${p.shotCount} shot tersimpan`:'Belum disimpan','projects'],['Referensi & draf',`${sdAssets.length} media lokal`,'assets'],['Review aset',`${p.approvedAssets} aset disetujui untuk versi ini`,'approvals'],['Susunan & render',`${p.timeline.clips.length} klip tersimpan; ${p.renders.filter(r=>r.status==='ready'&&r.current).length} render terkini`,'film-studio'],['Handoff tim','Ekspor paket proyek dan unduh MP4','projects']];
+ const p=internalState,rows=[['Cerita & storyboard',p.projectHash?`${p.shotCount} shot tersimpan`:'Belum disimpan','projects'],['Referensi & draf',`${sdAssets.length} media lokal`,'assets'],['Review aset',`${p.approvedAssets} aset disetujui untuk versi ini`,'approvals'],['Susunan & render',`${p.timeline.clips.length} klip tersimpan; ${p.renders.filter(r=>r.status==='ready'&&r.current).length} render terkini`,'previz-studio'],['Handoff tim','Ekspor paket proyek dan unduh MP4','projects']];
  const grid=$('production-workflow');grid.replaceChildren();for(const [title,status,view] of rows){const c=internalNode('article',undefined,'internal-step');c.append(internalNode('h3',title),internalNode('p',status),internalButton('Buka',()=>openView(view)));grid.append(c);}
  $('stage').textContent=p.projectHash?'Proyek lokal aktif':'Belum ada proyek';$('stagedetail').textContent=p.projectName||'Simpan cerita untuk memulai.';$('shots').textContent=String(p.shotCount);
 }

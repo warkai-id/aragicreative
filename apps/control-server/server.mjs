@@ -1,3 +1,4 @@
+import {previzTargets,planPreviz} from './previz-plan.mjs';
 import {productionAccounts} from './production-accounts.mjs';
 import {profiles,compileVideo} from '../../packages/providers/src/video-routes.mjs';
 import {normalizeMotionSpec,compileMotion} from '../../packages/workflow/src/motion.mjs';
@@ -110,10 +111,10 @@ export function createLocalConsole({host='127.0.0.1',port=4184,teamLogin=false,a
    if(req.method!=='GET'&&req.method!=='HEAD'){
      if(!req.headers.origin||(publicRequest?req.headers.origin!==external.origin:!originSet.has(req.headers.origin))||!['same-origin','none',undefined].includes(req.headers['sec-fetch-site']))return fail(403,'ORIGIN_DENIED');
    }
-   const readBinary=async()=>{
+   const readBinary=async(limit=20*1024*1024)=>{
      if(req.headers['content-type']!=='application/octet-stream')throw Object.assign(Error('BAD_CONTENT_TYPE'),{status:415});
-     const contentLength=Number(req.headers['content-length']||0);if(contentLength>20*1024*1024)throw Object.assign(Error('ASSET_TOO_LARGE'),{status:413});
-     const chunks=[];let bytes=0;for await(const chunk of req){bytes+=chunk.byteLength;if(bytes>20*1024*1024)throw Object.assign(Error('ASSET_TOO_LARGE'),{status:413});chunks.push(chunk);}
+     const contentLength=Number(req.headers['content-length']||0);if(contentLength>limit)throw Object.assign(Error('ASSET_TOO_LARGE'),{status:413});
+     const chunks=[];let bytes=0;for await(const chunk of req){bytes+=chunk.byteLength;if(bytes>limit)throw Object.assign(Error('ASSET_TOO_LARGE'),{status:413});chunks.push(chunk);}
      return Buffer.concat(chunks);
    };
    const readJson=async(maxBytes=12_000)=>{
@@ -127,6 +128,7 @@ export function createLocalConsole({host='127.0.0.1',port=4184,teamLogin=false,a
    if(req.method==='GET'&&p==='/i18n.js'){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8',...security});res.end(await readFile(join(dir,'i18n.js')));return;}
    if(req.method==='GET'&&p==='/video-control.js'){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8',...security});res.end(await readFile(join(dir,'video-control.js')));return;}
    if(req.method==='GET'&&p==='/internal.js'){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8',...security});res.end(await readFile(join(dir,'internal.js')));return;}
+   if(req.method==='GET'&&p==='/previz.js'){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8',...security});res.end(await readFile(join(dir,'previz.js')));return;}
    if(req.method==='GET'&&p==='/app.js'){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8',...security});res.end(await readFile(join(dir,'app.js')));return;}
    if(req.method==='GET'&&p==='/api/health')return send(200,{ok:true,mode:'local_operator',production:false,paidCallsEnabled:(liveEnabled&&capabilityVerified)||(activation?(await activation.status({cachedOnly:true})).ready:(aiideVideoEnabled&&aiideVideoCapabilityVerified))||(ttsEnabled&&(ttsCapabilityVerified||aiideTtsCapabilityVerified))});
    if(req.method==='GET'&&p==='/motion-studio.js'){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8',...security});res.end(await readFile(join(dir,'motion-studio.js')));return;}
@@ -159,7 +161,7 @@ export function createLocalConsole({host='127.0.0.1',port=4184,teamLogin=false,a
      if(!req.headers['x-dramasaku-csrf']||denyKey(req.headers['x-dramasaku-csrf'],s.csrf))return fail(403,'CSRF_DENIED');
    }
    if(member){
-    const allowed=new Set(['/api/logout','/api/aiide-video/catalog','/api/aiide-video/status','/api/aiide-video/preview','/api/aiide-video/submit','/api/seedance/assets','/api/aiide-video/drafts','/api/aiide-video/test']);
+    const allowed=new Set(['/api/previz/targets','/api/previz/document','/api/previz/plan','/api/logout','/api/aiide-video/catalog','/api/aiide-video/status','/api/aiide-video/preview','/api/aiide-video/submit','/api/seedance/assets','/api/aiide-video/drafts','/api/aiide-video/test']);
     const asset=/^\/api\/seedance\/assets\/([a-f0-9]{24})\/(inspect|media|reference)$/.exec(p);
     const draft=/^\/api\/aiide-video\/drafts\/([a-f0-9]{24})$/.exec(p);
     if(draft&&(await seedance.getJob(draft[1])).projectId!==s.ownerId)return fail(404,'JOB_NOT_FOUND');
@@ -198,6 +200,21 @@ export function createLocalConsole({host='127.0.0.1',port=4184,teamLogin=false,a
     state.dispatches=state.dispatches.map(d=>{if(!d.jobId)return d;try{return {...d,job:aiideVideo.job(d.jobId)};}catch{return d;}});
     let llmModels=[];if(activation)llmModels=(managedVideo?await studioCapabilities.status():await activation.status()).catalogModels?.filter(m=>/(deepseek|claude|gpt-|gemini|kimi|glm)/i.test(m)&&!/(image|audio|video|veo|sora)/i.test(m))||[];
     return send(200,{...state,live,llmModels});
+   }
+   if(req.method==='GET'&&p==='/api/previz/targets')return send(200,{targets:previzTargets(),renderer:'awaiting_integration'});
+   if(req.method==='POST'&&p==='/api/previz/document'){
+    const name=String(req.headers['x-previz-format']||'');
+    return send(200,{text:await extractWorkflowDocument(await readBinary(5*1024*1024),'story.'+name)});
+   }
+   if(req.method==='POST'&&p==='/api/previz/plan'){
+    const input=await readJson(512000), plan=planPreviz(input);
+    if(input.workflow){
+     if(member)return fail(403,'ADMIN_REQUIRED');
+     const current=await workflow.state();
+     if(current.projectId!==input.workflow.projectId||current.revision!==input.workflow.revision||current.data.brief.trim()!==input.story.trim())return fail(409,'PREVIZ_WORKFLOW_CHANGED');
+     plan.source={kind:'workflow',projectId:current.projectId,revision:current.revision,title:current.data.title};
+    }else plan.source={kind:'standalone'};
+    return send(200,plan);
    }
    if(req.method==='GET'&&p==='/api/workflow/example')return send(200,JSON.parse(await readFile(resolve(dir,'../../examples/workflow-romcom.json'),'utf8')));
    if(req.method==='POST'&&p==='/api/workflow/save'){const body=await readJson(8000000);return send(200,await edit(()=>workflow.save(body)));}

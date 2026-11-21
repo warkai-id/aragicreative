@@ -200,4 +200,8 @@ body.signed-out main{max-width:680px;margin:auto}
 .job-progress progress { width:100%; height:.55rem; accent-color:#87cefa; }
 #video-central { margin-block:1rem; }
 #route-account-token { display:block; overflow-wrap:anywhere; }
-.video-operator .sidebar nav [data-view]:not([data-view="video-studio"]), .video-operator #sd-aiide-recovery, .video-operator #sd-live-jobs button[data-admin] { display:none; }
+.video-operator .sidebar nav [data-view]:not([data-view="video-studio"]):not([data-view="previz-studio"]), .video-operator #sd-aiide-recovery, .video-operator #sd-live-jobs button[data-admin] { display:none; }
+
+[data-admin-only][hidden] { display:none!important; }
+#previz-clips details { margin-block:.6rem; }
+#previz-assembly { margin-top:1.5rem; }

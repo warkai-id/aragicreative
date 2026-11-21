@@ -8,12 +8,12 @@ async function api(path,{method='GET',body=null}={}){
   const r=await fetch(path,{method,headers,body:body===null?null:JSON.stringify(body),credentials:'same-origin',cache:'no-store'});
   const data=await r.json();if(!r.ok)throw Error(data.error||`HTTP_${r.status}`);return data;
 }
-async function refresh(){const session=await api('/api/session');csrf=session.csrf;studioRole=session.role;document.body.classList.toggle('video-operator',studioRole==='operator');document.body.classList.toggle('signed-out',!session.authenticated);
+async function refresh(){const session=await api('/api/session');csrf=session.csrf;studioRole=session.role;for(const el of document.querySelectorAll('[data-admin-only]')){el.hidden=studioRole!=='admin';el.inert=studioRole!=='admin';}document.body.classList.toggle('video-operator',studioRole==='operator');document.body.classList.toggle('signed-out',!session.authenticated);
   $('authbadge').textContent=session.authenticated?'● Siap digunakan':'● Belum masuk';
   $('auth').hidden=session.authenticated;document.querySelectorAll('[data-run]').forEach(b=>b.disabled=!session.authenticated);
   $('savekey').querySelector('button').disabled=!session.authenticated;
   for(const id of ['pool-save','pool-policy-save','pool-check','pool-reload'])$(id).disabled=!session.authenticated;
-  if(session.authenticated&&studioRole==='operator'){openView('video-studio');await sdLoad();return;}
+  if(session.authenticated&&studioRole==='operator'){openView(['#previz-studio','#film-studio'].includes(location.hash)?'previz-studio':'video-studio');await sdLoad();return;}
   if(session.authenticated){await Promise.all([refreshDemo(),refreshSlots(),sdLoad(),keyPoolsLoad(),ttsLoad()]);}
 }
 async function refreshDemo(){const d=await api('/api/demo/state');$('stage').textContent=stages[d.step]||d.step;$('shots').textContent=String(d.plan?.shots?.length??'—');
@@ -456,7 +456,7 @@ const pageMeta={
  'video-studio':['Buat Video AI','Pilih model dan siapkan video.'],
  'motion-studio':['Studio Gerak','Beri gerakan pada gambar dan cuplikan.'],
  'voice-studio':['Studio Suara','Rencanakan dialog dan narasi.'],
- 'film-studio':['Studio Film','Tinjau dan lihat hasil video.'],
+ 'previz-studio':['Studio Previz','Siapkan klip previsualisasi dari cerita atau skenario.'],
  'workflow':['Alur Produksi','Ikuti tahap pembuatan karya.'],
  'approvals':['Persetujuan Karya','Tinjau hasil sebelum melanjutkan.'],
  'history':['Riwayat Karya','Lihat aktivitas dan draf terbaru.'],
@@ -467,11 +467,12 @@ const pageMeta={
  'help':['Panduan & Ketentuan','Pelajari cara menggunakan Aragi.']
 };
 function navigate(view){
- if(studioRole==='operator')view='video-studio';
+ if(view==='film-studio')view='previz-studio';
+ if(studioRole==='operator'&&view!=='previz-studio')view='video-studio';
  if(view==='projects'||view==='storyboard'){const detail=$('studio-'+view);if(detail)detail.open=true;view='workflow';}
  if(view==='workflow')pageMeta.workflow=['Studio Aragi','Cerita, karakter, storyboard dan alur produksi dalam satu studio.'];
  if(!pageMeta[view])view='overview';
- for(const el of document.querySelectorAll('.view-section'))el.classList.toggle('is-active',el.id===view);
+ for(const el of document.querySelectorAll('.view-section'))el.classList.toggle('is-active',el.id===(view==='previz-studio'?'film-studio':view));
  for(const link of document.querySelectorAll('.sidebar nav [data-view]')){
    const chosen=link.dataset.view===view;link.classList.toggle('selected',chosen);
    if(chosen)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current');
