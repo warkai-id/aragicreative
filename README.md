@@ -42,7 +42,7 @@ Di **Kunci API**, tempel key. Format OpenAI Project/Service Account dan Google A
 **Panduan PDF untuk tim:** [Instalasi Aragi v0.8.0 - Windows/macOS](docs/guides/Panduan_Install_Aragi_Studio_v0.8.0.pdf). Mulai dengan tes lokal; jangan generate berbayar sebelum persetujuan. PDF dan ZIP aplikasi juga tersedia bersama di [rilis v0.8.0](https://github.com/warkai-id/aragicreative/releases/tag/v0.8.0).
 
 Untuk tim yang bekerja di komputer masing-masing dan bertukar berkas proyek.
-Jalankan `npm run dev`, buka `http://127.0.0.1:4284`, lalu masukkan password tim. Node.js 22/24 dan FFmpeg + FFprobe di PATH diperlukan. Mode lokal tidak memerlukan npm install atau PostgreSQL.
+Siapkan Node.js 22.13+ atau 24 serta FFmpeg dan FFprobe di PATH. Jalankan `npm ci`, lalu `npm run dev`. Buka `http://127.0.0.1:4284` dan masukkan password tim. Mode konsol lokal memakai SQLite bawaan Node.js.
 
 Integrasi CP022 menambahkan enam model Dreamina/Seedance Mini/2.5, daftar model akun, dan pemindahan key yang belum digunakan ke kelompok Video. [Detail integrasi dan batas parameter](docs/CP022_AIIDE_MODEL_PLAZA.md).
 
@@ -74,7 +74,7 @@ Catatan checkpoint di bawah adalah riwayat versi lama dan tidak menggantikan pan
 
 # ARAGI STUDIO — CP-011 Unified UI (CP-001 → CP-010)
 
-**Current default UI:** `npm run dev` or `npm run console:start` → `http://127.0.0.1:4284` (same Node.js operator app, one screen and one port). No dependencies required for this local mode. Use the team password.
+**Current default UI.** After `npm ci`, run `npm run dev` or `npm run console:start` and open `http://127.0.0.1:4284`. Use the team password.
 
 Menu: Overview, Projects & Story, Storyboard & DNA, Image, Video Generate (Seedance CP-010 controls), Motion, Voice, Film & Render, Automation Workflow, Approvals, History, API & Credentials, Security & Live Gates.
 
