@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import vm from 'node:vm';
+import {profiles} from '../../../packages/providers/src/video-routes.mjs';
 import {aiideVideoCatalog} from '../../../packages/providers/src/aiide-video-plan.mjs';
 const js=await readFile(new URL('../app.js',import.meta.url),'utf8');
 const source=js.slice(js.indexOf('function sdText('),js.indexOf('const sdRoles='));
@@ -15,3 +16,20 @@ test('Veo duration follows model ID and changing model cannot retain an unsuppor
 test('switching modes adapts reference roles and preserves explicit first/last ordering',()=>{const {nodes,revise,ctx}=setup('doubao-seedance-2-0-260128');ctx.sdAssets=[{id:'first',kind:'image'},{id:'last',kind:'image'},{id:'clip',kind:'video'}];ctx.sdChosen=[{assetId:'last',role:'last_frame'},{assetId:'first',role:'first_frame'}];nodes['sd-mode'].value='first_last';revise();assert.equal(ctx.sdChosen[0].role,'last_frame');assert.equal(ctx.sdChosen[1].role,'first_frame');nodes['sd-mode'].value='reference';revise();assert.ok(ctx.sdChosen.every(r=>r.role==='reference_image'));nodes['sd-mode'].value='text_to_video';revise();assert.equal(ctx.sdChosen.length,2);assert.equal(nodes['sd-reference-section'].hidden,false);});
 
 test('live button follows selected model readiness and turns off when readiness is lost',()=>{const {nodes,revise,ctx}=setup('doubao-seedance-2-0-260128');ctx.sdLiveConfiguration={enabled:true,credentialVerified:true,configured:true,usedToday:0,maxDaily:1,autoActivation:true,availableModels:['doubao-seedance-2-0-260128']};revise();assert.equal(nodes['sd-live'].disabled,false);nodes['sd-model'].value='happyhorse-1.0-video-edit';revise();assert.equal(nodes['sd-live'].disabled,true);ctx.sdLiveConfiguration.enabled=false;nodes['sd-model'].value='doubao-seedance-2-0-260128';revise();assert.equal(nodes['sd-live'].disabled,true);});
+
+test('routed format refreshes available resolutions and adjusts duration to the selected resolution',()=>{
+ const {nodes,ctx,revise}=setup(profiles[0].id);
+ ctx.sdCatalog.models=[...profiles];
+ ctx.sdInvalidate=()=>{};
+ const alias={...profiles[0],id:'auto',label:'Otomatis',resolutions:['720p','480p'],variants:profiles};
+ ctx.sdSyncFormats({availableModels:[...profiles.map(m=>m.id),'auto'],automaticFormat:alias});
+ nodes['sd-model'].value='auto';revise();
+ assert.deepEqual(nodes['sd-resolution'].options.map(o=>o.value),['720p','480p']);
+ nodes['sd-resolution'].value='480p';revise();
+ assert.equal(nodes['sd-duration'].min,10);
+ ctx.sdSyncFormats({availableModels:[profiles[0].id,'auto'],automaticFormat:{...alias,resolutions:['720p'],variants:[profiles[0]]}});
+ assert.equal(nodes['sd-model'].value,'auto');
+ assert.equal(nodes['sd-resolution'].value,'720p');
+ assert.equal(nodes['sd-resolution'].disabled,true);
+ assert.equal(nodes['sd-duration'].min,4);
+});

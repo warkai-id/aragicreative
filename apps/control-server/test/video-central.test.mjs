@@ -35,6 +35,10 @@ test("central HTTP queue with two operators, duplicate tabs, durable FIFO, scope
     ambiguous = false,
     polls = 0;
   const provider = async (url, opts) => {
+    if (new URL(url).hostname === "gway.dev") {
+      assert(url.endsWith("/models"));
+      return Response.json({ data: [{ id: "seedance-2.5-g5-v2" }] });
+    }
     assert.equal(new URL(url).hostname, "ai.yunhuiart.cn");
     if (url.endsWith("/models"))
       return Response.json({ data: [{ id: model }] });
@@ -133,6 +137,23 @@ test("central HTTP queue with two operators, duplicate tabs, durable FIFO, scope
     });
   assert.equal((await configure({})).status, 200);
   assert.equal((await configure({ provider: "hubmodel" })).status, 422);
+  const autoFormat = async () => (await a("/api/video/status")).data.automaticFormat;
+  assert.deepEqual((await autoFormat()).resolutions, ["720p"]);
+  await app.keyPools.add({label:"Gway mock",provider:"gway",group:"video",secret:"only-a-second-mock"});
+  assert.equal((await configure({provider:"gway",manual:"gway"})).status,200);
+  const gway = await autoFormat();
+  assert.deepEqual(gway.resolutions, ["480p","720p"]);
+  assert.doesNotMatch(JSON.stringify(gway), /gway|aiide|yunhui|seedance/i);
+  for(const resolution of gway.resolutions){
+    const preview=await a("/api/video/preview",{...input("Check dimensions"),model:gway.id,resolution});
+    assert.equal(preview.status,200);
+  }
+  assert.equal((await a("/api/video/preview",{...input("Invalid dimensions"),model:gway.id,resolution:"1080p"})).status,422);
+  assert.equal((await configure({mode:"auto"})).status,200);
+  assert.deepEqual(new Set((await autoFormat()).resolutions),new Set(["480p","720p"]));
+  assert.equal((await configure({provider:"gway",enabled:false})).status,200);
+  assert.deepEqual((await autoFormat()).resolutions,["720p"]);
+  assert.equal(posts.length,0);
   const prices=(await a("/api/credits/prices")).data;
   const videoOffer=prices.offers.find(o=>o.studio==="video" && o.resolution==="720p");
   assert.equal(videoOffer.estimate,15152);

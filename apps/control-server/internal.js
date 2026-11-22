@@ -107,7 +107,7 @@ function internalSelectMode(mode,kind){
  sdRevise();
  sdRemapPromptTags(before);
  sdText('sd-live-status',videoLiveHelp(sdLiveConfiguration));
- openView('video-studio');sdText('sd-plan-status','Siapkan referensi, lalu Uji Mode Lokal. Generate AI memerlukan key valid dan persetujuan biaya.');return true;
+ openView('video-studio');sdText('sd-plan-status','Siapkan referensi dan periksa biaya sebelum mengirim.');return true;
 }
 function internalPaintBriefs(){
  for(const [kind,id,target] of [['image','image-briefs','image-prompt'],['motion','motion-briefs','motion-prompt']]){
@@ -192,6 +192,22 @@ function internalPaintHistory(){
   const row=internalNode('div',undefined,'activity-item');
   row.append(internalNode('span',label),internalButton('Buka Draf',()=>sdOpenDraft(draft.id)));drafts.append(row);
  }
+ for(const b of internalState?.briefs||[]){
+  if(!['image','motion'].includes(b.kind))continue;
+  const label=videoText(b.kind==='image'?'Gambar':'Gerak',b.kind==='image'?'Image':'Motion')+' · '+(b.shotId||b.prompt.slice(0,50));
+  if(!matches(label))continue;
+  const row=internalNode('div',undefined,'activity-item');
+  row.append(internalNode('span',label),internalButton(videoText('Buka draf','Open draft'),()=>{
+   const image=b.kind==='image';
+   if($(image?'image-prompt':'motion-prompt').value.trim()&&!confirm(videoText('Ganti isian yang sedang dibuka?','Replace the current input?')))return;
+   openView(image?'image-studio':'motion-studio');
+   (image?window.AragiImageStudio:window.AragiMotionStudio).restore(b);
+  }));drafts.append(row);
+ }
+ for(const job of ttsSavedDrafts){
+  const label=videoText('Suara','Voice')+' · '+new Date(job.createdAt).toLocaleString();if(!matches(label))continue;
+  const row=internalNode('div',undefined,'activity-item');row.append(internalNode('span',label),internalButton(videoText('Buka draf','Open draft'),()=>{openView('voice-studio');ttsOpenDraft(job.id).catch(e=>ttsMessage(e.message));}));drafts.append(row);
+ }
  const filter=$('history-job-filter').value;
  for(const job of sdLiveConfiguration?.jobs||[]){
   const group=job.status==='ready'?'ready':sdPollable.has(job.status)&&!job.errorCode?'active':'check';
@@ -204,7 +220,7 @@ function internalPaintHistory(){
   jobs.append(row);
  }
  if(!events.children.length)events.textContent=term?'Tidak ada aktivitas yang cocok.':'Belum ada aktivitas produksi tersimpan.';
- if(!drafts.children.length)drafts.textContent=term?'Tidak ada draf yang cocok.':'Belum ada draf video.';
+ if(!drafts.children.length)drafts.textContent=term?'Tidak ada draf yang cocok.':'Belum ada draf tersimpan.';
  if(!jobs.children.length)jobs.textContent=term||filter?'Tidak ada tugas yang cocok.':'Belum ada tugas video di perangkat ini.';
 }
 $('history-search').addEventListener('input',internalPaintHistory);

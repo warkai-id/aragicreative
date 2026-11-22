@@ -8,7 +8,7 @@ import {createReadStream} from 'node:fs';
 import {join,resolve} from 'node:path';
 import {randomBytes,createHash} from 'node:crypto';
 import {isIP} from 'node:net';
-import {compileVideo,channelAdapter,profiles,origins,videoError} from '../../packages/providers/src/video-routes.mjs';
+import {compileVideo,channelAdapter,routedModelId,origins,videoError} from '../../packages/providers/src/video-routes.mjs';
 import {createProviderConnectionTester} from './provider-connection.mjs';
 import {terminal,ownerOf,providerOf,openJob,usesSlot,initialControl,settingsUpdate,routeSummary,queueInfo,modelProvider} from './video-control.mjs';
 import {createAiideVideoAdapter} from '../../packages/providers/src/aiide-video-adapter.mjs';
@@ -25,7 +25,7 @@ export function approvedAiideResultUrl(value,hosts=[]){
  if(u.protocol!=='https:'||u.username||u.password||u.port||u.hash||isIP(u.hostname)||u.hostname==='localhost'||u.hostname.endsWith('.local')||u.hostname.endsWith('.internal')||!known.includes(u.hostname.toLowerCase())||!/^\/[\w%/.,~+@!$&'()*;=:-]+$/i.test(u.pathname))throw bad('AIIDE_RESULT_HOST_NOT_APPROVED',409);
  return u;
 }
-export function createAiideVideoEngine({root,keyPool,creditLedger=null,fetchImpl=fetch,enabled=false,capabilityVerified=false,activation=null,readOnlyEnabled=false,allowedMediaHosts=[],archiveVideo=null,resolveAsset=()=>null,maxDaily=1,clock=today,managed=false,channelFetch=fetchImpl,channelMediaHosts={},catalogFetch=fetchImpl}={}){
+export function createAiideVideoEngine({root,keyPool,creditLedger=null,fetchImpl=fetch,enabled=false,capabilityVerified=false,activation=null,readOnlyEnabled=false,allowedMediaHosts=[],archiveVideo=null,resolveAsset=()=>null,dispatchAsset=null,maxDaily=1,clock=today,managed=false,channelFetch=fetchImpl,channelMediaHosts={},catalogFetch=fetchImpl}={}){
  if(typeof root!=='string'||!root||!keyPool||typeof fetchImpl!=='function')throw bad('AIIDE_ENGINE_CONFIG_INVALID');
  if(!Number.isInteger(maxDaily)||maxDaily<1||maxDaily>5)throw bad('AIIDE_DAILY_LIMIT_INVALID');
  const folder=resolve(root),index=join(folder,'aiide-video-jobs.json');let jobs=[],initialized=false,chain=Promise.resolve();
@@ -110,6 +110,7 @@ export function createAiideVideoEngine({root,keyPool,creditLedger=null,fetchImpl
    if(creditLedger&&!creditLedger.canSend(j.id))throw bad('CREDIT_APPROVAL_REQUIRED',409);
    plan=compileVideo(j.input,resolveAsset,{forDispatch:true});
    if(plan.requestHash!==j.requestHash)throw bad('AIIDE_REQUEST_CHANGED',409);
+   if(dispatchAsset)plan=compileVideo(j.input,dispatchAsset,{forDispatch:true});
    reserved=await keyPool.reserveForInternalDispatch('video',provider,{authorize:async key=>{
     if(provider==='aiide'){
      if(activation)await activation.authorize(key.id,j.model);
@@ -157,9 +158,8 @@ export function createAiideVideoEngine({root,keyPool,creditLedger=null,fetchImpl
   removeKey(id){return serial(async()=>{if(jobs.some(j=>j.keyId===id&&!terminal.has(j.status)))throw bad('VIDEO_KEY_IN_USE',409);return keyPool.remove(id);});},
   job(id){ready();return pub(find(id));},
   byAction(actionId,projectId){const j=jobs.find(x=>x.actionId===actionId&&x.projectId===projectId&&x.source==='workflow');return j?pub(j):null;},
-  async channelReady(provider,model){
-   if(!enabled&&!activation)return false;
-   const {selected}=await keyPool.preview('video',provider);return !!selected&&(await channelModels(selected)).includes(model);
+  async channelModelIds(provider){
+   const {selected}=await keyPool.preview('video',provider);return selected?channelModels(selected):[];
   },
   sharesCreativeKey(){return control.shareCreative===true;},
   async prepare(input,resolver=resolveAsset,options={}){
@@ -168,7 +168,7 @@ export function createAiideVideoEngine({root,keyPool,creditLedger=null,fetchImpl
     .sort((a,b)=>Number(a.running>=a.limit)-Number(b.running>=b.limit)||a.priority-b.priority);
    let last;
    for(const r of eligible){
-    const model=profiles.find(m=>m.provider===r.id)?.id??'dreamina-seedance-2-5-hc';
+    const model=routedModelId(r.id);
     const key=await keyPool.preview('video',r.id);if(!key.selected)continue;
     if(r.id==='aiide'&&activation&&!(await activation.status()).models.includes(model))continue;
     if(r.id!=='aiide'&&!(await channelModels(key.selected)).includes(model))continue;

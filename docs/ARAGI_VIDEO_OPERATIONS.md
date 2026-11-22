@@ -35,6 +35,12 @@ Catatan kredit disimpan di `.local-private/internal-credit.sqlite`. Sertakan dir
 - Progress bar menampilkan angka dari provider. Jika angka belum tersedia, bar bergerak tanpa angka. Saat render selesai, backend mengambil berkas melalui endpoint hasil atau host CDN yang diizinkan, memeriksa MP4 dengan FFprobe, lalu menyediakan pemutar, unduhan dan arsip aset. Untuk codec sumber yang kurang kompatibel dengan browser, FFmpeg menyiapkan salinan H.264/AAC untuk preview. Tombol Unduh memberikan MP4 asli. Jika arsip proyek gagal, unduhan MP4 yang sudah lolos pemeriksaan tetap dapat dipakai.
 - Job, pemilik, Task ID, pengiriman yang belum pasti, pengaturan dan anggaran tersimpan di SQLite dalam `.local-private/aiide-video`. Saat pertama berjalan, riwayat JSON sebelumnya disalin. Kredensial berada di penyimpanan terenkripsi yang terpisah.
 
+### Lampiran di Studio Video
+
+Unggah gambar, audio, dan video melalui kolom masing-masing. Ketik `@` untuk memilih lampiran. Penomoran `@image1`, `@audio1`, dan `@video1` terpisah. Geser thumbnail gambar untuk mengubah urutan. Jika gambar yang disebut dalam prompt dihapus, pilih pengganti sebelum mengirim.
+
+Untuk aset unggahan, pasang `ARAGI_PUBLIC_ORIGIN` pada origin HTTPS Aragi. Proxy harus mengizinkan GET dan HEAD ke `/reference-media/` dengan Host publik. Backend memberi layanan tujuan tautan bertanda tangan untuk satu berkas saat job dikirim. Tautan berlaku hingga satu jam, dibatasi oleh sisa masa simpan aset sementara (72 jam sejak unggah). Berkas dibaca dari penyimpanan Aragi. Menghapus aset juga mencabut akses lewat tautannya. Pada localhost tanpa origin publik, lampiran baru dapat disusun dan diperiksa sebelum staging.
+
 ## Persiapan staging di VPS dan Cloudflare
 
 1. Gunakan satu proses konsol dan satu volume lokal persisten untuk seluruh direktori `.local-private`. Worker lokal mengambil kunci eksklusif direktori melalui SQLite. Backup konsisten dapat dibuat saat proses berhenti. Lindungi backup karena berisi kredensial dan materi produksi. Uji pemulihan dengan salinan volume terisolasi.

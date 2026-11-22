@@ -88,7 +88,7 @@
     sdText(
       "engine-hint",
       mode === "character"
-        ? "Siapkan draf; generate khusus belum tersedia."
+        ? "Mode ini belum tersedia."
         : "Generate satu video gerak memerlukan konfirmasi biaya.",
     );
   }
@@ -107,7 +107,7 @@
     $("motion-save").disabled = busy || !internalState?.projectHash;
     $("motion-capability").textContent =
       mode === "character"
-        ? "Kontrol karakter belum tersedia. Gambar, video, dan arahan bisa disimpan sebagai draf."
+        ? "Kontrol karakter belum tersedia."
         : mode === "reference"
           ? "Gunakan gambar untuk karakter dan video untuk arah gerakan. Hasil dapat berbeda dari gerakan asli."
           : "Gerak Kamera memakai gambar awal dan arahan kamera dari dasar sinematografi Workflow. Hasil gerak dan kontinuitas tetap perlu ditinjau.";

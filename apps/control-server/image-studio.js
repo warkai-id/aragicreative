@@ -190,7 +190,7 @@
       if (slots.includes(slot)) slot.assetId = result.asset.id;
       $("image-reference-status").textContent = result.converted
         ? "Gambar dinormalisasi ke PNG dan disimpan lokal."
-        : "Gambar tersimpan lokal; siap untuk draf.";
+        : "Gambar siap digunakan.";
     } catch (e) {
       $("image-reference-status").textContent = message(e);
     } finally {
@@ -435,7 +435,7 @@
         internalPaintMedia();
       }
       $("image-engine-status").textContent = !adminView()
-        ? (live.availableModels.length ? videoText("Siap untuk membuat gambar.","Ready to generate images.") : videoText("Pembuatan gambar sedang nonaktif. Kamu bisa menyiapkan prompt dan draf.","Image generation is off. You can prepare prompts and drafts."))
+        ? (live.availableModels.length ? videoText("Siap untuk membuat gambar.","Ready to generate images.") : videoText("Pembuatan gambar sedang nonaktif.","Image generation is off."))
         : live.availableModels.length
         ? "Key " +
           live.keyLabel +
@@ -446,7 +446,7 @@
           ? live.configured
             ? "Key terbaca, tetapi GPT Image 2 belum tersedia atau katalog belum berhasil diperiksa."
             : "Tambahkan key AIIDE di Kunci API untuk mengaktifkan generator gambar."
-          : "Mode offline: preview dan draf tersedia; generate gambar OFF.";
+          : "Pembuatan gambar sedang nonaktif.";
       paintJobs();
       paint();
       banner();

@@ -1,6 +1,15 @@
 /** Creative-facing translations; no credentials or production data stored in browser. */
 (()=>{
  const pairs=[
+ ['Audio referensi','Reference audio'],['Gambar referensi','Reference images'],['Pilih dari pustaka aset','Choose from the asset library'],
+ ['Ketik @ di prompt untuk memilih lampiran.','Type @ in the prompt to choose an attachment.'],['Draf tersimpan','Saved drafts'],
+ ['Lampiran ditambahkan.','Attachment added.'],['Pilih format dan hasilkan video.','Select a format and generate a video.'],
+ ['Melihat dan mengunduh ulang hasil tersimpan Rp0.','Viewing and downloading saved results costs Rp0.'],
+ ['Masukkan naskah untuk membuat narasi.','Enter a script to create narration.'],['Pembuatan audio sedang nonaktif.','Audio generation is off.'],
+ ['Mode ini belum tersedia.','This mode is unavailable.'],['Pembuatan gambar sedang nonaktif.','Image generation is off.'],
+ ['Tambahkan referensi dan periksa biaya sebelum menghasilkan karya.','Add references and review the cost before generating.'],
+ ['Tinjau kemajuan proyek dan lanjutkan ke tahap berikutnya.','Review project progress and continue to the next step.'],
+ ['Siapkan video.','Prepare your video.'],['Periksa ketersediaan studio.','Check studio availability.'],
  ['Lanjut dengan Google','Continue with Google'],['Gunakan akun Google untuk masuk atau mendaftar.','Use your Google account to sign in or register.'],['Harga per job','Job prices'],['Lanjutkan dengan akun Google untuk membuka studio.','Continue with your Google account to open the studio.'],
   ["Kredit saya", "My credit"],
   ["Saldo dan pemakaian pribadi di semua studio.", "Your balance and usage across all studios."],

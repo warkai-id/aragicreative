@@ -363,8 +363,8 @@ const warkaiUI = (() => {
         story.value.trim() &&
         !confirm(
           tr(
-            "Ganti draf Studio Previz dengan cerita dari Studio Aragi?",
-            "Replace the Previz draft with the Studio Aragi story?",
+            "Ganti cerita yang sedang dibuka dengan cerita dari Studio Aragi?",
+            "Replace the current story with the Studio Aragi story?",
           ),
         )
       )

@@ -1,8 +1,9 @@
+import {referenceDelivery} from './reference-delivery.mjs';
 import {operatorView,researchPrice} from './operator-view.mjs';
 import {warkaiBridge} from './warkai-previz.mjs';
 import {previzTargets,planPreviz} from './previz-plan.mjs';
 import {productionAccounts} from './production-accounts.mjs';
-import {profiles,compileVideo} from '../../packages/providers/src/video-routes.mjs';
+import {profiles,compileVideo,routedModelId} from '../../packages/providers/src/video-routes.mjs';
 import {normalizeMotionSpec,compileMotion} from '../../packages/workflow/src/motion.mjs';
 import {createImageEngine} from './image-engine.mjs';
 import {createStudioCapabilities} from './studio-capabilities.mjs';
@@ -65,8 +66,10 @@ export function createLocalConsole({googleAuth=createGoogleAuth(),host='127.0.0.
  const activation=aiideAutoActivate?createAiideActivation({keyPools,fetchImpl:keyTestFetchImpl}):null;
  const keyConnection=createProviderConnectionTester({keyPools,fetchImpl:keyTestFetchImpl});
  const seedance=createSeedanceLocalStore({root:assetRoot||resolve(dirname(vaultFile),'seedance-assets')});
+ const delivery=referenceDelivery(external?.origin,vaultKey,seedance);
+ const videoAsset=id=>delivery.resolve(seedance.resolveAsset(id));
  const live=createLocalLiveEngine({root:resolve(dirname(vaultFile),'live-video'),loadApiKey:()=>vault.getForServerOnly('volcengine_las'),fetchImpl:liveFetchImpl,enabled:liveEnabled,capabilityVerified,maxDaily:1});
- const aiideVideo=createAiideVideoEngine({creditLedger:billing,root:resolve(dirname(vaultFile),'aiide-video'),managed:managedVideo,catalogFetch:keyTestFetchImpl,channelFetch,channelMediaHosts,keyPool:keyPools,activation,fetchImpl:aiideVideoFetchImpl,enabled:aiideVideoEnabled,capabilityVerified:aiideVideoCapabilityVerified,readOnlyEnabled:aiideReadOnlyEnabled,allowedMediaHosts:aiideMediaHosts,archiveVideo:async(path,id,projectId)=>seedance.addAsset(await readFile(path),'aragi-'+id+'.mp4',{projectId,generatedJobId:id}),resolveAsset:id=>seedance.resolveAsset(id),maxDaily:1});
+ const aiideVideo=createAiideVideoEngine({creditLedger:billing,root:resolve(dirname(vaultFile),'aiide-video'),managed:managedVideo,catalogFetch:keyTestFetchImpl,channelFetch,channelMediaHosts,keyPool:keyPools,activation,fetchImpl:aiideVideoFetchImpl,enabled:aiideVideoEnabled,capabilityVerified:aiideVideoCapabilityVerified,readOnlyEnabled:aiideReadOnlyEnabled,allowedMediaHosts:aiideMediaHosts,archiveVideo:async(path,id,projectId)=>seedance.addAsset(await readFile(path),'aragi-'+id+'.mp4',{projectId,generatedJobId:id}),resolveAsset:videoAsset,dispatchAsset:external?id=>delivery.resolve(seedance.resolveAsset(id),true):null,maxDaily:1});
  const studioCapabilities=createStudioCapabilities({keyPools,fetchImpl:keyTestFetchImpl,allowVideoKey:()=>!managedVideo||aiideVideo.sharesCreativeKey()});
  const tts=createLocalTtsEngine({root:resolve(dirname(vaultFile),'tts-audio'),loadApiKey:slot=>vault.getForServerOnly(slot),fetchImpl:ttsFetchImpl,enabled:ttsEnabled,capabilityVerified:ttsCapabilityVerified,aiideCapabilityVerified:aiideTtsCapabilityVerified,maxDaily:1});
  function creativeWorkspace(root, assets, ownerId=null){
@@ -82,7 +85,7 @@ export function createLocalConsole({googleAuth=createGoogleAuth(),host='127.0.0.
     for(const ref of refs) await assets.inspectAsset(ref.assetId);
     if(refs.length&&settings.mode==='text_to_video')throw Object.assign(Error('WORKFLOW_REFERENCES_REQUIRED'),{code:'WORKFLOW_REFERENCES_REQUIRED',status:422});
     const input={model:settings.model,mode:settings.mode,prompt:shot.prompt||workflow.promptFor(shot,data),duration:shot.duration,ratio:settings.ratio||data.target.ratio,resolution:settings.resolution,generateAudio:settings.generateAudio===true,watermark:false,assets:settings.mode==='text_to_video'?[]:refs.map((a,i)=>({assetId:a.assetId,role:settings.mode==='image_to_video'?'first_frame':settings.mode==='first_last'?(i===0?'first_frame':'last_frame'):'reference_'+assets.resolveAsset(a.assetId).kind}))};
-    const plan=await aiideVideo.prepare(input,id=>assets.resolveAsset(id),{forDispatch:true});if(settings.expectedRequestHash&&settings.expectedRequestHash!==plan.requestHash)throw Object.assign(Error('AIIDE_REQUEST_CHANGED'),{code:'AIIDE_REQUEST_CHANGED',status:409});return {input:plan.input,expectedQuote:settings.expectedQuote,expectedRequestHash:plan.requestHash,consent:'I_ACCEPT_PROVIDER_CHARGES'};
+    const plan=await aiideVideo.prepare(input,id=>delivery.resolve(assets.resolveAsset(id)),{forDispatch:true});if(settings.expectedRequestHash&&settings.expectedRequestHash!==plan.requestHash)throw Object.assign(Error('AIIDE_REQUEST_CHANGED'),{code:'AIIDE_REQUEST_CHANGED',status:409});return {input:plan.input,expectedQuote:settings.expectedQuote,expectedRequestHash:plan.requestHash,consent:'I_ACCEPT_PROVIDER_CHARGES'};
    },
    send:(request,projectId)=>aiideVideo.submit(request,ownerId??projectId,'workflow',ownerId??'local-admin'),
    byAction:(token,project)=>aiideVideo.byAction(token,ownerId??project),
@@ -107,12 +110,18 @@ export function createLocalConsole({googleAuth=createGoogleAuth(),host='127.0.0.
  const inspectInput=async input=>{for(const ref of input?.assets||[])await seedance.inspectAsset(ref.assetId);return input;};
  async function videoStatus(owner,member=false){
     const data=await aiideVideo.list(owner),policy=aiideVideo.control();
-    const routes=policy.routes.filter(r=>r.enabled&&(policy.mode==='auto'||r.id===policy.manual)&&r.credit>=r.quote);
-    const candidates=[];
-    for(const model of profiles){if(routes.some(r=>r.id===model.provider)&&await aiideVideo.channelReady(model.provider,model.id))candidates.push(model);}
-    const availableModels=managedVideo?[...(routes.some(r=>r.id==='aiide')?(data.autoActivation?data.availableModels:aiideVideoCapabilityVerified&&data.configured?aiideVideoCatalog().models.map(m=>m.id):[]):[]),...candidates.map(m=>m.id)]:data.availableModels;
-    if(managedVideo&&(candidates.length||availableModels.includes('dreamina-seedance-2-5-hc')))availableModels.push('aragi-seedance-2.5');
-    return {...data,...(managedVideo?{availableModels,enabled:Boolean((aiideAutoActivate||aiideVideoEnabled)&&availableModels.length),credentialVerified:availableModels.length>0,configured:availableModels.length>0,maxDaily:null}:{}),...(member?{availableAccounts:[],readOnlyEnabled:false}:{}),serverPolling:true};
+    const visibility=member?{availableAccounts:[],readOnlyEnabled:false}:{};
+    if(!managedVideo)return {...data,...visibility,serverPolling:true};
+    const routes=policy.routes.filter(r=>r.enabled&&r.contractReady&&(policy.mode==='auto'||r.id===policy.manual)&&r.credit>=r.quote)
+      .sort((a,b)=>a.priority-b.priority);
+    const ids=await Promise.all(routes.map(r=>r.id==='aiide'&&data.autoActivation?data.availableModels:aiideVideo.channelModelIds(r.id)));
+    const availableModels=ids.flat();
+    const models=[...aiideVideoCatalog().models,...profiles];
+    const variants=routes.map((r,i)=>models.find(m=>m.id===routedModelId(r.id)&&ids[i].includes(m.id))).filter(Boolean);
+    const automaticFormat=variants.length?{...variants[0],id:'aragi-seedance-2.5',label:'Seedance 2.5 · Admin routing',
+      resolutions:[...new Set(variants.flatMap(m=>m.resolutions))],variants}:null;
+    if(automaticFormat)availableModels.push(automaticFormat.id);
+    return {...data,...visibility,availableModels,automaticFormat,enabled:Boolean((aiideAutoActivate||aiideVideoEnabled)&&availableModels.length),credentialVerified:availableModels.length>0,configured:availableModels.length>0,maxDaily:null,serverPolling:true};
  }
  const localTools=()=>Promise.all(['ffmpeg','ffprobe'].map(async command=>{
   try{
@@ -177,6 +186,13 @@ export function createLocalConsole({googleAuth=createGoogleAuth(),host='127.0.0.
    if(req.method!=='GET'&&req.method!=='HEAD'){
      if(!req.headers.origin||(publicRequest?req.headers.origin!==external.origin:!originSet.has(req.headers.origin))||!['same-origin','none',undefined].includes(req.headers['sec-fetch-site']))return fail(403,'ORIGIN_DENIED');
    }
+   if(publicRequest&&p.startsWith('/reference-media/')&&['HEAD','GET'].includes(req.method)){
+    const asset=delivery.authorize(p);
+    if(!asset)return fail(404,'MEDIA_UNAVAILABLE');
+    const {bytes}=await seedance.readAsset(asset.id);
+    res.writeHead(200,{...security,'content-type':asset.mime,'content-length':bytes.length});
+    res.end(req.method==='HEAD'?undefined:bytes);return;
+   }
    const readBinary=async(limit=20*1024*1024)=>{
      if(req.headers['content-type']!=='application/octet-stream')throw Object.assign(Error('BAD_CONTENT_TYPE'),{status:415});
      const contentLength=Number(req.headers['content-length']||0);if(contentLength>limit)throw Object.assign(Error('ASSET_TOO_LARGE'),{status:413});
@@ -189,7 +205,7 @@ export function createLocalConsole({googleAuth=createGoogleAuth(),host='127.0.0.
      let data;try{data=JSON.parse(Buffer.concat(arr).toString('utf8'));}catch{throw Object.assign(Error('BAD_JSON'),{status:400});}
      return operator?presentation.input(data):data;
    };
-   if(req.method==='GET'&&p==='/'){res.writeHead(200,{'content-type':'text/html; charset=utf-8',...security});const template=await readFile(join(dir,'ui.html'),'utf8');
+   if(req.method==='GET'&&p==='/'){res.writeHead(200,{'content-type':'text/html; charset=utf-8',...security});const template=(await readFile(join(dir,'ui.html'),'utf8')).replace('<html lang="id">',managedVideo?'<html lang="id" data-production-ui>':'<html lang="id">');
      res.end(currentSession?.role==='admin'?template:template.replace(/<!-- admin:start -->[\s\S]*?<!-- admin:end -->/g,''));
      return;}
    if(req.method==='GET'&&p==='/admin-keys.js'){
@@ -200,6 +216,7 @@ export function createLocalConsole({googleAuth=createGoogleAuth(),host='127.0.0.
    if(req.method==='GET'&&p==='/app.css'){res.writeHead(200,{'content-type':'text/css; charset=utf-8',...security});res.end(await readFile(join(dir,'app.css')));return;}
    if(req.method==='GET'&&p==='/i18n.js'){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8',...security});res.end(await readFile(join(dir,'i18n.js')));return;}
    if(req.method==='GET'&&p==='/video-control.js'){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8',...security});res.end(await readFile(join(dir,'video-control.js')));return;}
+   if(req.method==='GET'&&p==='/video-mentions.js'){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8',...security});res.end(await readFile(join(dir,'video-mentions.js')));return;}
    if(req.method==='GET'&&p==='/internal.js'){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8',...security});res.end(await readFile(join(dir,'internal.js')));return;}
    if(req.method==='GET'&&p==='/previz.js'){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8',...security});res.end(await readFile(join(dir,'previz.js')));return;}
    if(req.method==='GET'&&p==='/credits.js'){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8',...security});res.end(await readFile(join(dir,'credits.js')));return;}
@@ -450,11 +467,16 @@ export function createLocalConsole({googleAuth=createGoogleAuth(),host='127.0.0.
    if(req.method==='POST'&&/^\/api\/tts\/jobs\/[a-f0-9]{24}\/attach$/.test(p)){
      const audio=await tts.audio(p.split('/')[4]);const asset=await seedance.addAsset(audio.bytes,'dramasaku-voiceover.mp3',{projectId:await currentProject()});return send(201,{asset});
    }
-   if(req.method==='GET'&&p==='/api/aiide-video/catalog')return send(200,managedVideo?{...aiideVideoCatalog(),models:[...aiideVideoCatalog().models,...profiles,{...profiles[0],id:'aragi-seedance-2.5',label:'Seedance 2.5 · Admin routing'}]}:aiideVideoCatalog());
-   if(req.method==='POST'&&p==='/api/aiide-video/preview'){const input=await readJson(100000);checkRefs(input);await inspectInput(input);const plan=await aiideVideo.prepare(input,id=>seedance.resolveAsset(id));return send(200,{...(operator?{model:plan.model,mode:plan.mode,requestHash:plan.requestHash,missingReferences:plan.missingReferences}:plan),quote:aiideVideo.control().routes.find(r=>r.id===plan.provider)?.quote});}
-   if(req.method==='POST'&&p==='/api/aiide-video/test'){const input=await readJson(100000);checkRefs(input);if(managedVideo&&(profiles.some(m=>m.id===input.model)||input.model==='aragi-seedance-2.5')){const plan=await aiideVideo.prepare(input,id=>seedance.resolveAsset(id));return send(200,{plan,checks:['contract'],outboundRequests:0});}return send(200,await testAiideLocally(input,seedance));}
+   if(req.method==='GET'&&p==='/api/aiide-video/catalog'){
+    const catalog=aiideVideoCatalog();
+    if(!managedVideo)return send(200,catalog);
+    const {automaticFormat}=await videoStatus(s.ownerId);
+    return send(200,{...catalog,models:[...catalog.models,...profiles,...(automaticFormat?[automaticFormat]:[])]});
+   }
+   if(req.method==='POST'&&p==='/api/aiide-video/preview'){const input=await readJson(100000);checkRefs(input);await inspectInput(input);const plan=await aiideVideo.prepare(input,videoAsset);return send(200,{...(operator?{model:plan.model,mode:plan.mode,requestHash:plan.requestHash,missingReferences:plan.missingReferences}:plan),quote:aiideVideo.control().routes.find(r=>r.id===plan.provider)?.quote});}
+   if(req.method==='POST'&&p==='/api/aiide-video/test'){const input=await readJson(100000);checkRefs(input);if(managedVideo&&(profiles.some(m=>m.id===input.model)||input.model==='aragi-seedance-2.5')){const plan=await aiideVideo.prepare(input,videoAsset);return send(200,{plan,checks:['contract'],outboundRequests:0});}return send(200,await testAiideLocally(input,seedance));}
    if(req.method==='GET'&&p==='/api/aiide-video/drafts'){const projectId=await currentProject(),jobs=seedance.listJobs().filter(j=>(!member&&!j.projectId)||j.projectId===projectId);return send(200,{jobs:jobs.filter(j=>j.provider!=='volcengine'),legacyJobs:jobs.filter(j=>j.provider==='volcengine')});}
-   if(req.method==='POST'&&p==='/api/aiide-video/drafts'){const input=await readJson(100000);checkRefs(input);await inspectInput(input);const plan=await aiideVideo.prepare(input,id=>seedance.resolveAsset(id));return send(201,await seedance.createJob(plan.input,{provider:plan.provider,projectId:await currentProject()}));}
+   if(req.method==='POST'&&p==='/api/aiide-video/drafts'){const input=await readJson(100000);checkRefs(input);await inspectInput(input);const plan=await aiideVideo.prepare(input,videoAsset);return send(201,await seedance.createJob(plan.input,{provider:plan.provider,projectId:await currentProject()}));}
    if(req.method==='GET'&&/^\/api\/aiide-video\/drafts\/[a-f0-9]{24}$/.test(p)){const job=await seedance.getJob(p.split('/')[4]);if(job.provider==='volcengine')return fail(404,'JOB_NOT_FOUND');return send(200,{job});}
    if(req.method==='GET'&&p==='/api/production')return send(200,await production.state());
    if(req.method==='POST'&&/^\/api\/production\/(brief|review|timeline|render)$/.test(p)){const input=await readJson(30000);return send(p.endsWith('/render')?202:200,await edit(()=>production[p.split('/')[3]](input)));}
@@ -467,7 +489,7 @@ export function createLocalConsole({googleAuth=createGoogleAuth(),host='127.0.0.
     const body=await readJson(12000),projectId=await currentProject();if(body.expectedProjectId!==(member?(await workspace.read())?.projectId??null:projectId))return fail(409,'PROJECT_CHANGED_RELOAD');
     const spec=normalizeMotionSpec(body.motionSpec),input=compileMotion(body.prompt,spec,body.settings||{},id=>{const a=seedance.resolveAsset(id);return a&&((!member&&!a.projectId)||a.projectId===projectId)?a:null;});
     for(const ref of input.assets)await seedance.inspectAsset(ref.assetId);
-    const plan=compileAiideRequest(input,id=>seedance.resolveAsset(id),{forDispatch:p.endsWith('/generate')});
+    const plan=compileAiideRequest(input,videoAsset,{forDispatch:p.endsWith('/generate')});
     if(p.endsWith('/preview'))return send(200,{input,requestHash:plan.requestHash,missingReferences:plan.missingReferences,quote:aiideVideo.control().routes.find(r=>r.id==='aiide').quote,projectId,paidCalls:0});
     if(body.expectedRequestHash!==plan.requestHash)return fail(409,'AIIDE_REQUEST_CHANGED');
     return send(202,{job:await aiideVideo.submit({input,consent:body.consent,expectedQuote:body.expectedQuote,expectedRequestHash:body.expectedRequestHash},projectId,'motion_'+spec.mode,s.ownerId)});

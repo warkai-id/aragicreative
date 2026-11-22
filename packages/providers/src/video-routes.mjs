@@ -40,6 +40,10 @@ export const profiles = [
     ratioOptions: ["9:16", "16:9", "1:1"],
   },
 ];
+export function routedModelId(provider) {
+  if (provider === "aiide") return "dreamina-seedance-2-5-hc";
+  return profiles.find(model => model.provider === provider)?.id;
+}
 export const origins = {
   yunhui: "https://ai.yunhuiart.cn",
   gway: "https://gway.dev",
@@ -66,7 +70,7 @@ export function compileVideo(input, resolveAsset, options = {}) {
     if (a) counts[a.kind]++;
   }
   for (const m of String(input?.prompt || "").matchAll(
-    /@(image|audio|video)\s*(\d+)\b/gi,
+    /(?<![\w@])@(image|audio|video)[ \t]*(\d+)\b/gi,
   )) {
     if (Number(m[2]) < 1 || Number(m[2]) > counts[m[1].toLowerCase()])
       throw videoError("VIDEO_TAG_UNBOUND");
@@ -127,7 +131,7 @@ export function compileVideo(input, resolveAsset, options = {}) {
   if (options.forDispatch && missingReferences.length)
     throw videoError("AIIDE_LOCAL_ASSETS_NEED_PUBLIC_REFERENCE");
   const prompt = input.prompt.replace(
-    /@(image|audio|video)\s*(\d+)\b/gi,
+    /(?<![\w@])@(image|audio|video)[ \t]*(\d+)\b/gi,
     (_, kind, n) =>
       "@" +
       kind[0].toUpperCase() +
