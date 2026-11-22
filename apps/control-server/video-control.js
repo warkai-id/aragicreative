@@ -1,5 +1,8 @@
 const videoText = (id, en) => (window.AragiLang?.language === "en" ? en : id);
 const feedbackMessages = {
+  STUDIO_UNAVAILABLE: ["Fitur sedang tidak tersedia. Coba lagi nanti atau hubungi admin.", "This feature is unavailable. Try again later or contact your admin."],
+  STUDIO_REFERENCE_INVALID: ["Periksa format dan alamat lampiran.", "Check the attachment format and URL."],
+  STUDIO_SETTINGS_CHANGED: ["Pengaturan berubah. Periksa kembali sebelum melanjutkan.", "Settings changed. Review them before continuing."],
   VIDEO_ACCOUNT_FULL: [
     "Dua slot akun sedang dipakai.",
     "Both account slots are in use.",
@@ -21,12 +24,12 @@ const feedbackMessages = {
     "Check the reference video or audio duration.",
   ],
   VIDEO_CONTENT_POLICY: [
-    "Provider menolak konten berdasarkan kebijakannya. Tinjau prompt dan referensi.",
-    "The provider declined the content under its policy. Review the prompt and references.",
+    "Konten belum dapat diproses. Tinjau prompt dan referensi.",
+    "This content could not be processed. Review the prompt and references.",
   ],
   VIDEO_REFERENCE_UNAVAILABLE: [
-    "Provider gagal membaca referensi. Periksa URL dan masa berlaku.",
-    "The provider could not fetch the reference. Check the URL and expiry.",
+    "Referensi belum dapat dibaca. Periksa URL dan masa berlaku.",
+    "The reference could not be read. Check the URL and expiry.",
   ],
   AIIDE_RESULT_HOST_NOT_APPROVED: [
     "Hasil tersedia. Admin perlu memverifikasi host unduhan.",
@@ -124,7 +127,7 @@ function videoProgress(job) {
   const stages = {
     waiting:
       (job.routePaused
-        ? videoText("Provider dijeda · ", "Provider paused · ")
+        ? videoText("Pembuatan dijeda · ", "Creation paused · ")
         : "") +
       videoText("Posisi antrean ", "Queue position ") +
       (job.position || "…") +
@@ -134,9 +137,9 @@ function videoProgress(job) {
           Math.ceil(job.etaSeconds / 60) +
           videoText(" menit", " min")
         : videoText("estimasi belum tersedia", "estimate pending")),
-    sending: videoText("Mengirim ke provider…", "Submitting to provider…"),
-    submitted: videoText("Diterima provider", "Accepted by provider"),
-    queued: videoText("Mengantre di provider", "Queued at provider"),
+    sending: videoText("Mengirim pekerjaan…", "Submitting job…"),
+    submitted: videoText("Pekerjaan diterima", "Job accepted"),
+    queued: videoText("Dalam antrean", "Queued"),
     running:
       videoText("Membuat video", "Rendering video") +
       " · " +
@@ -148,8 +151,8 @@ function videoProgress(job) {
       "Render complete · retrieving result",
     ),
     submission_unknown: videoText(
-      "Menunggu kepastian provider",
-      "Awaiting provider reconciliation",
+      "Menunggu konfirmasi",
+      "Awaiting confirmation",
     ),
     cancelled: videoText("Dibatalkan", "Cancelled"),
     ready: videoText("Siap diputar dan diunduh", "Ready to play and download"),
@@ -159,7 +162,7 @@ function videoProgress(job) {
   const group = document.createElement("div");
   group.className = "job-progress";
   const label = document.createElement("span");
-  label.textContent = (stages[id] || id) + " · " + job.provider;
+  label.textContent = (stages[id] || id) + (adminView()&&job.provider?" · "+job.provider:"");
   group.append(label);
   if (
     [
@@ -184,15 +187,14 @@ function videoProgress(job) {
     reason.textContent = feedbackMessages[code]
       ? videoMessage(code)
       : videoText("Perlu pemeriksaan admin", "Admin review needed") +
-        " · " +
-        code;
+        (adminView()?" · "+code:"");
     group.append(reason);
   }
   if (id === "waiting")
     group.append(
       internalButton(videoText("Batalkan", "Cancel"), async () => {
         try {
-          await api("/api/aiide-video/jobs/" + job.id + "/cancel", {
+          await api("/api/video/jobs/" + job.id + "/cancel", {
             method: "POST",
             body: {},
           });
@@ -204,142 +206,6 @@ function videoProgress(job) {
     );
   return group;
 }
-let controlSnapshot;
-async function loadVideoControl() {
-  controlSnapshot = await api("/api/video-control");
-  $("video-central").hidden = !controlSnapshot.managed;
-  if (!controlSnapshot.managed) return;
-  const options = controlSnapshot.routes.map((r) => ({
-    id: r.id,
-    label: r.label,
-  }));
-  sdOptions("route-id", options);
-  sdOptions("route-manual", options, controlSnapshot.manual);
-  $("route-mode").value = controlSnapshot.mode;
-  $("route-share").checked = !!controlSnapshot.shareCreative;
-  paintRoute();
-  const accounts = controlSnapshot.accounts || [];
-  const accountList = $("route-accounts");
-  accountList.replaceChildren();
-  for (const account of accounts) {
-    const row = internalNode("div", account.label);
-    row.append(
-      internalButton(videoText("Cabut akses", "Revoke access"), async () => {
-        if (
-          !confirm(videoText("Cabut akses akun ini?", "Revoke this account?"))
-        )
-          return;
-        try {
-          await api("/api/video-control/accounts/" + account.id, {
-            method: "DELETE",
-          });
-          await loadVideoControl();
-        } catch (e) {
-          sdText("route-message", videoMessage(e.message));
-        }
-      }),
-    );
-    accountList.append(row);
-  }
-  const jobs = $("route-jobs");
-  jobs.replaceChildren();
-  for (const j of controlSnapshot.jobs || []) {
-    const row = internalNode("article");
-    row.append(
-      internalNode(
-        "strong",
-        (accounts.find((a) => a.id === j.ownerId)?.label ?? j.ownerId) +
-          " · " +
-          j.model,
-      ),
-      videoProgress(j),
-    );
-    if (j.status === "ready") {
-      const link = internalNode("a", videoText("Unduh", "Download"));
-      link.href = "/api/aiide-video/jobs/" + j.id + "/media?download=1";
-      row.append(link);
-    }
-    jobs.append(row);
-  }
-
-  const recovery = $("route-recovery");
-  recovery.replaceChildren();
-  for (const j of controlSnapshot.unknown) {
-    const label = document.createElement("label");
-    label.textContent = j.provider + " · " + j.id;
-    const task = document.createElement("input");
-    task.placeholder = "Task ID";
-    label.append(task);
-    recovery.append(label);
-    for (const [outcome, caption] of [
-      ["found", videoText("Tautkan task yang ditemukan", "Link existing task")],
-      [
-        "confirmed_not_created",
-        videoText(
-          "Konfirmasi tidak dibuat dan tidak ditagih",
-          "Confirm never created or billed",
-        ),
-      ],
-    ]) {
-      recovery.append(
-        internalButton(caption, async () => {
-          if (!confirm(caption + "?")) return;
-          try {
-            await api("/api/video-control/reconcile", {
-              method: "POST",
-              body: { id: j.id, outcome, providerTaskId: task.value.trim() },
-            });
-            await loadVideoControl();
-          } catch (e) {
-            $("route-message").textContent = videoMessage(e.message);
-          }
-        }),
-      );
-    }
-  }
-}
-function paintRoute() {
-  const r = controlSnapshot.routes.find((x) => x.id === $("route-id").value);
-  $("route-enabled").checked = r.enabled;
-  $("route-enabled").disabled = !r.contractReady;
-  for (const key of ["limit", "priority", "quote", "credit"])
-    $("route-" + key).value = r[key] ?? "";
-  $("route-message").textContent = r.contractReady
-    ? r.enabled
-      ? videoText("Aktif", "Enabled")
-      : videoText("Nonaktif", "Disabled")
-    : videoMessage("VIDEO_CONTRACT_PENDING") + " · " + r.catalogModel;
-}
-$("route-id").onchange = paintRoute;
-$("route-refresh").onclick = () =>
-  loadVideoControl().catch((e) =>
-    sdText("route-message", videoMessage(e.message)),
-  );
-$("route-form").onsubmit = async (event) => {
-  event.preventDefault();
-  const numeric = (id) => ($(id).value === "" ? null : Number($(id).value));
-  const body = {
-    shareCreative: $("route-share").checked,
-    revision: controlSnapshot.revision,
-    provider: $("route-id").value,
-    mode: $("route-mode").value,
-    manual: $("route-manual").value,
-    enabled: $("route-enabled").checked,
-  };
-  for (const key of ["limit", "priority", "quote", "credit"])
-    body[key] = numeric("route-" + key);
-  try {
-    await api("/api/video-control", { method: "POST", body });
-    await loadVideoControl();
-    await sdRenderLiveJobs();
-    $("route-message").textContent = videoText(
-      "Pengaturan tersimpan.",
-      "Settings saved.",
-    );
-  } catch (e) {
-    $("route-message").textContent = videoMessage(e.message);
-  }
-};
 $("language-switch").addEventListener("change", () => {
   if (csrf && location.hash === "#video-studio")
     sdRenderLiveJobs().catch(() => {});

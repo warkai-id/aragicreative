@@ -99,15 +99,15 @@
         "Teks dokumen kosong, rusak atau melebihi 24.000 karakter.",
       DOCUMENT_INVALID:
         "Dokumen DOCX tidak dapat dibaca. Periksa file atau tempel teksnya.",
-      WORKFLOW_LLM_MODEL: "Pilih model teks yang tersedia pada akun AIIDE.",
-      WORKFLOW_LLM_OFFLINE: "Analisis AIIDE belum aktif pada backend ini.",
+      WORKFLOW_LLM_MODEL: "Pilih model teks yang tersedia pada studio.",
+      WORKFLOW_LLM_OFFLINE: "Analisis cerita belum aktif pada backend ini.",
       WORKFLOW_LLM_INVALID:
         "Jawaban model belum memenuhi struktur. Draf sebelumnya tetap tersimpan.",
       WORKFLOW_LLM_UNAVAILABLE:
-        "Jawaban AIIDE tidak diterima. Periksa penggunaan akun sebelum mencoba lagi; draf tetap tersimpan.",
+        "Hasil analisis tidak diterima. Periksa penggunaan akun sebelum mencoba lagi; draf tetap tersimpan.",
       WORKFLOW_LLM_FAILED:
-        "Analisis AIIDE gagal. Periksa koneksi atau akun sebelum mencoba lagi.",
-      WORKFLOW_PROVIDER_BALANCE: "AIIDE menolak permintaan terkait saldo.",
+        "Analisis cerita gagal. Periksa koneksi atau akun sebelum mencoba lagi.",
+      WORKFLOW_PROVIDER_BALANCE: "Pekerjaan belum dapat diproses.",
       WORKFLOW_FIELD_INVALID:
         "Ada isian kosong atau terlalu panjang. Periksa data draf.",
       WORKFLOW_QC_INVALID: "Setiap kriteria memerlukan skor 0–10 dan bukti.",
@@ -162,8 +162,8 @@
     try {
       const [r, c, m] = await Promise.all([
         api("/api/workflow"),
-        api("/api/aiide-video/catalog"),
-        api("/api/seedance/assets"),
+        api("/api/video/catalog"),
+        api("/api/media/assets"),
       ]);
       record = r;
       data = structuredClone(r.data);
@@ -291,15 +291,15 @@
   }
   function llmPicker() {
     return (
-      '<label for="wf-llm">Model teks AIIDE</label><select id="wf-llm">' +
+      '<label for="wf-llm">Pilihan analisis</label><select id="wf-llm">' +
       opt(
         [
           { id: "", label: "Pilih model" },
-          ...llmModels.map((id) => ({ id, label: id })),
+          ...llmModels.map((id,i) => ({ id, label: adminView()?id:"Analisis "+(i+1) })),
         ],
         data.model,
       ) +
-      '</select><p class="helptext">Analisis dan QC AIIDE mengirim konteks proyek melalui API berbayar setelah konfirmasi.</p>'
+      '</select><p class="helptext">Biaya analisis dan tinjauan ditampilkan sebelum dikirim.</p>'
     );
   }
   function render(resetMessage = true) {
@@ -536,9 +536,9 @@
           : '<p class="notice">Tambahkan kebutuhan aset atau susun kerangka dari naskah terlebih dahulu.</p>') +
         '<div class="work-row"><input id="wf-newasset" maxlength="120" placeholder="Nama karakter, lokasi atau properti"><select id="wf-newkind">' +
         opt(["character", "environment", "prop", "audio"], "character") +
-        '</select><button type="button" id="wf-addasset" class="ghost">Tambahkan kebutuhan</button></div><details><summary>Susun dari brief</summary><p class="helptext">Kerangka lokal memecah screenplay berdasarkan penanda adegan. AIIDE dapat menyusun usulan kebutuhan dan shot dari brief bebas.</p>' +
+        '</select><button type="button" id="wf-addasset" class="ghost">Tambahkan kebutuhan</button></div><details><summary>Susun dari brief</summary><p class="helptext">Kerangka lokal memecah screenplay berdasarkan penanda adegan. Studio dapat menyusun usulan kebutuhan dan shot dari brief bebas.</p>' +
         llmPicker() +
-        '<div class="work-actions"><button type="button" id="wf-local" class="ghost">Buat kerangka lokal</button><button type="button" id="wf-analyse">Analisis brief · AIIDE</button></div></details>' +
+        '<div class="work-actions"><button type="button" id="wf-local" class="ghost">Buat kerangka lokal</button><button type="button" id="wf-analyse">Analisis cerita</button></div></details>' +
         footer();
       bind("#wf-llm", null, (v) => (data.model = v));
       root.querySelectorAll("[data-wf-choice]").forEach(
@@ -681,7 +681,7 @@
           .join("") +
         '</tbody></table></div><div class="work-actions"><button type="button" id="wf-addshot" class="ghost">Tambah shot</button><button type="button" id="wf-local" class="ghost">Susun kerangka lokal</button></div><details><summary>Hard Goals</summary><p class="helptext">Satu aturan wajib per baris. Mengubahnya memerlukan review QC baru.</p><textarea id="wf-goals" rows="5">' +
         h(data.hardGoals.map((g) => g.text).join("\n")) +
-        "</textarea></details><details><summary>Analisis ulang dengan AIIDE</summary>" +
+        "</textarea></details><details><summary>Analisis ulang</summary>" +
         llmPicker() +
         '<button type="button" id="wf-analyse">Susun usulan mapping</button></details><div id="wf-shotedit"></div>' +
         footer();
@@ -826,19 +826,19 @@
       )
         return;
       if (
-        paid &&
+        paid && !window.aragiCredits?.enabled &&
         !confirm(
-          "Kirim naskah dan acuan proyek ke model teks AIIDE? Provider dapat mengenakan biaya.",
+          "Kirim naskah dan acuan proyek ke analisis berbayar?",
         )
       )
         return;
-      status(paid ? "AIIDE menyusun usulan…" : "Menyusun kerangka lokal…");
+      status(paid ? "Studio menyusun usulan…" : "Menyusun kerangka lokal…");
       apply(
         await api("/api/workflow/analyse", {
           method: "POST",
           body: {
             ...keyBody(),
-            mode: paid ? "aiide" : "local",
+            mode: paid ? "studio" : "local",
             model: data.model,
             consent: paid ? "I_ACCEPT_PROVIDER_CHARGES" : null,
           },
@@ -846,7 +846,7 @@
       );
       status(
         paid
-          ? "Usulan AIIDE tersimpan. Tinjau aset, timing dan kontinuitas."
+          ? "Usulan tersimpan. Tinjau aset, timing dan kontinuitas."
           : "Kerangka lokal tersimpan. Lengkapi keputusan kreatif pada setiap shot.",
       );
     });
@@ -957,7 +957,7 @@
       ) +
       '</select><div class="wf-board">' +
       (s.storyboardAssetId
-        ? '<img src="/api/seedance/assets/' +
+        ? '<img src="/api/media/assets/' +
           encodeURIComponent(s.storyboardAssetId) +
           '/media" alt="Storyboard ' +
           h(s.id) +
@@ -1125,9 +1125,9 @@
           );
         })
         .join("") +
-      '<button type="button" id="wf-savescores" class="ghost">Simpan pemeriksaan operator</button><details><summary>Usulan QC teks dari agen AIIDE</summary>' +
+      '<button type="button" id="wf-savescores" class="ghost">Simpan pemeriksaan operator</button><details><summary>Tinjauan storyboard</summary>' +
       llmPicker() +
-      '<button type="button" id="wf-agentqc">Minta review AIIDE</button></details><div class="notice">' +
+      '<button type="button" id="wf-agentqc">Tinjau storyboard</button></details><div class="notice">' +
       h(readiness.issues.join(" ") || "Materi siap untuk keputusan reviewer.") +
       '</div><label for="wf-reviewer">Nama reviewer</label><input id="wf-reviewer" maxlength="120" value="' +
       h(data.reviewer) +
@@ -1139,8 +1139,8 @@
         : readiness.average.toFixed(2)) +
       " · " +
       h(
-        data.qcSource === "aiide"
-          ? "Usulan QC teks AIIDE"
+        ["aiide","studio"].includes(data.qcSource)
+          ? "Tinjauan storyboard"
           : data.qcSource === "operator"
             ? "Pemeriksaan operator"
             : "Belum dinilai",
@@ -1189,7 +1189,7 @@
       run(async () => {
         if (
           !confirm(
-            "Kirim naskah, breakdown dan rubrik ke AIIDE untuk usulan QC teks berbayar?",
+            "Kirim naskah, breakdown dan rubrik untuk tinjauan berbayar?",
           )
         )
           return;
@@ -1282,7 +1282,7 @@
             : "Draf · " + h(record.readiness.issues.join(" "))) +
           '</p><details><summary>Prompt detail · struktur tetap</summary><pre id="wf-final-full" class="wf-prompt">' +
           h(clip.fullPrompt) +
-          '</pre><button type="button" id="wf-copyfull" class="ghost">Salin prompt detail</button><button type="button" id="wf-copyall" class="ghost">Salin semua clip</button></details><label for="wf-finalprompt">Prompt provider · ' +
+          '</pre><button type="button" id="wf-copyfull" class="ghost">Salin prompt detail</button><button type="button" id="wf-copyall" class="ghost">Salin semua clip</button></details><label for="wf-finalprompt">Prompt klip · ' +
           clip.providerPrompt.length +
           ' / '+(catalog.models.find(m=>m.id===settings.model)?.family==='external'?15000:4000)+' karakter</label><textarea rows="12" readonly id="wf-finalprompt">' +
           h(clip.providerPrompt) +
@@ -1290,12 +1290,12 @@
           h(s.id) +
           '</label><textarea id="wf-operator-note" rows="3" maxlength="4000">' +
           h(s.prompt) +
-          '</textarea><div class="work-actions"><button type="button" id="wf-saveprompt" class="ghost">Simpan arahan dan susun ulang</button><button type="button" id="wf-copyprompt" class="ghost">Salin prompt provider</button><button type="button" id="wf-video" class="ghost">Buka clip di Buat Video</button></div><details><summary>Auto Generate Video dari Workflow</summary><label for="wf-vmodel">Model</label><select id="wf-vmodel">' +
+          '</textarea><div class="work-actions"><button type="button" id="wf-saveprompt" class="ghost">Simpan arahan dan susun ulang</button><button type="button" id="wf-copyprompt" class="ghost">Salin prompt klip</button><button type="button" id="wf-video" class="ghost">Buka clip di Buat Video</button></div><details><summary>Auto Generate Video dari Workflow</summary><label for="wf-vmodel">Model</label><select id="wf-vmodel">' +
           opt(
             catalog.models.map((m) => ({ id: m.id, label: m.label })),
             settings.model,
           ) +
-          '</select><label for="wf-vmode">Mode</label><select id="wf-vmode"></select><label for="wf-vratio">Rasio sumber provider</label><select id="wf-vratio"></select><label for="wf-vres">Resolusi provider</label><select id="wf-vres"></select><label class="wf-check"><input type="checkbox" id="wf-vaudio" ' +
+          '</select><label for="wf-vmode">Mode</label><select id="wf-vmode"></select><label for="wf-vratio">Rasio klip</label><select id="wf-vratio"></select><label for="wf-vres">Resolusi klip</label><select id="wf-vres"></select><label class="wf-check"><input type="checkbox" id="wf-vaudio" ' +
           (settings.generateAudio ? "checked" : "") +
           '>Generate audio jika didukung model</label><p class="helptext" id="wf-provider-note"></p><button type="button" id="wf-checkclip" class="ghost">Cek pengaturan lokal</button><button type="button" id="wf-send" ' +
           (!record.approvalValid || clip.issues.length ? "disabled" : "") +
@@ -1314,9 +1314,9 @@
             (d.errorCode ? " · " + h(d.errorCode) : "") +
             "</p>" +
             (j?.status === "ready"
-              ? '<video controls playsinline preload="metadata" src="/api/aiide-video/jobs/' +
+              ? '<video controls playsinline preload="metadata" src="/api/video/jobs/' +
                 j.id +
-                '/media"></video><a href="/api/aiide-video/jobs/' +
+                '/media"></video><a href="/api/video/jobs/' +
                 j.id +
                 '/media?download=1" download>Unduh MP4</a>'
               : j?.status === "download_pending"
@@ -1325,7 +1325,7 @@
                   '">Ambil ulang hasil</button>'
                 : "") +
             (d.status === "submission_unknown" && !d.jobId
-              ? '<p class="helptext">Pengiriman belum pasti. Periksa task AIIDE sebelum mengirim lagi.</p>'
+              ? '<p class="helptext">Pengiriman belum pasti. Cek riwayat sebelum mengirim lagi.</p>'
               : "") +
             "</article>"
           );
@@ -1339,7 +1339,7 @@
         (el.onclick = () =>
           run(async () => {
             await api(
-              "/api/aiide-video/jobs/" + el.dataset.wfRetry + "/check",
+              "/api/video/jobs/" + el.dataset.wfRetry + "/check",
               { method: "POST", body: {} },
             );
             await load(true);
@@ -1460,7 +1460,7 @@
       run(async () => {
         const c = currentClip();
         if (c.issues.length) throw Error(c.issues.join(" "));
-        const result = await api("/api/aiide-video/preview", {
+        const result = await api("/api/video/preview", {
           method: "POST",
           body: inputFor(c),
         });
@@ -1489,7 +1489,8 @@
             ["ready", "failed", "cancelled", "expired"].includes(
               prior.job?.status || prior.status,
             );
-        const quote=await api('/api/aiide-video/preview',{method:'POST',body:inputFor(c)});
+        const quote=await api('/api/video/preview',{method:'POST',body:inputFor(c)});
+        window.aragiCredits?.quoted('wf-send',quote.quote);
         if (
           !confirm(
             (newTake ? "Buat take baru untuk " : "Kirim SATU clip ") +
@@ -1498,8 +1499,7 @@
               c.duration +
               " detik, " +
               c.shots.length +
-              " shot) ke " +
-              quote.model + (quote.quote?" · Rp"+quote.quote:"") + "?",
+              " shot)" + (quote.quote?" · maks. Rp"+quote.quote.toLocaleString("id-ID"):"") + "?",
           )
         )
           return;
@@ -1531,7 +1531,7 @@
         : m.ratioOptions[0];
     q("#wf-vratio").innerHTML = opt(m.ratioOptions, settings.ratio);
     q("#wf-vmode").innerHTML = opt(m.modes, settings.mode);
-    q("#wf-vres").innerHTML = opt(m.resolutions, settings.resolution);
+    q("#wf-vres").innerHTML = opt(m.resolutions.map(id=>({id,label:id==="provider_default"?"Otomatis":id})), settings.resolution);
   }
   function defaultPrompt(s) {
     const refs = s.assetIds
@@ -1574,7 +1574,7 @@
     }
   }
   async function upload(file) {
-    const response = await fetch("/api/seedance/assets", {
+    const response = await fetch("/api/media/assets", {
       method: "POST",
       headers: {
         "content-type": "application/octet-stream",
@@ -1586,11 +1586,11 @@
     });
     const result = await response.json();
     if (!response.ok) throw Error(result.error);
-    await api("/api/seedance/assets/" + result.asset.id + "/inspect", {
+    await api("/api/media/assets/" + result.asset.id + "/inspect", {
       method: "POST",
       body: {},
     });
-    media = (await api("/api/seedance/assets")).assets;
+    media = (await api("/api/media/assets")).assets;
     return result.asset;
   }
   const previousRefresh = refresh;

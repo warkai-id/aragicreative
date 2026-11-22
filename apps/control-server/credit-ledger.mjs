@@ -108,6 +108,7 @@ export function openCredits(file) {
     run('UPDATE usage SET state=?,actual=?,charged=?,method=?,evidence=?,lot=?,units=?,measurement=? WHERE job=?',state,actual,state==='settled'?Math.min(actual,u.cap):null,method,evidence,lot||null,native,measurement,job);
   }
   return {
+    rates:()=>all('SELECT studio,provider,model,basis,block,cap FROM rates'),
     close:()=>db.close(), balance, statement, estimate, checkHold,
     canSend:job=>one('SELECT state FROM usage WHERE job=?',job)?.state==='pending',
     pendingVideo:()=>all("SELECT job FROM usage WHERE studio IN ('video','motion') AND state='pending'"),

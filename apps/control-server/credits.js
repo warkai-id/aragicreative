@@ -1,7 +1,7 @@
 (() => {
   const fmt=n=>'Rp'+Number(n).toLocaleString('id-ID');
   const studios={previz:'Studio Previz',image:'Studio Gambar',voice:'Studio Suara',workflow:'Studio Aragi',video:'Studio Video',motion:'Studio Gerak'};
-  const types={topup:'Top-up pribadi',allocation:'Alokasi tim',correction:'Koreksi',pending:'Menunggu verifikasi biaya',overrun:'Review selisih',settled:'Terverifikasi',released:'Dana dilepas',confirmed:'Dikonfirmasi',requested:'Menunggu admin',invoice:'Tagihan provider',measured:'Dihitung dari penggunaan',not_sent:'Tidak terkirim'};
+  const types={topup:'Top-up pribadi',allocation:'Alokasi tim',correction:'Koreksi',pending:'Menunggu verifikasi biaya',overrun:'Review selisih',settled:'Terverifikasi',released:'Dana dilepas',confirmed:'Dikonfirmasi',requested:'Menunggu admin',invoice:'Biaya terverifikasi',measured:'Dihitung dari penggunaan',not_sent:'Tidak terkirim'};
   const errors={CREDIT_UNITS:'Periksa jumlah unit dan presisi desimal.',CREDIT_AMOUNT:'Periksa nominal rupiah.',CREDIT_REFERENCE:'Isi referensi dan alasan yang diperlukan.',CREDIT_DUPLICATE:'Referensi transaksi sudah digunakan.',CREDIT_INSUFFICIENT:'Saldo tersedia belum mencukupi.',CREDIT_RATE_MISSING:'Admin belum mengisi estimasi model ini.',CREDIT_NOT_SENT:'Job masih mengantre.',CREDIT_UNKNOWN:'Transaksi terkait tidak ditemukan.',CREDIT_LOT:'Pilih pembelian dengan provider yang sesuai.',CREDIT_LOT_EXHAUSTED:'Unit pembelian ini tidak mencukupi.',CREDIT_ALREADY_RECORDED:'Bukti biaya sudah tercatat. Gunakan koreksi untuk perubahan.',CREDIT_QUOTE_CHANGED:'Estimasi biaya berubah. Periksa lagi.',CREDIT_REQUEST_CHANGED:'Permintaan sudah diproses atau nominal berbeda.',CREDIT_INVALID:'Periksa pilihan studio, metode dan satuan.'};
   const msg=e=>errors[e.message]||e.message;
   const el=id=>document.getElementById(id);
@@ -27,10 +27,59 @@
   }
   let active=false,admin=false,requestId=null,refreshSerial=0;
   function action(label,fn){const b=document.createElement('button');b.type='button';b.className='ghost';b.textContent=label;b.onclick=fn;return b;}
+  let offers=[];
+  const words=(id,en)=>document.documentElement.lang==='en'?en:id;
+  const inactive=()=>words('Belum aktif','Currently unavailable');
+  const priceText=(price)=>price==null?words('Tarif belum tersedia','Price unavailable'):fmt(price);
+  function priceCards(unavailable=false){
+    const root=el('wallet-prices');root.replaceChildren();
+    for(const [studio,title] of Object.entries(studios)){
+      const card=document.createElement('article'),header=document.createElement('strong');header.textContent=title;card.append(header);
+      const rows=offers.filter(o=>o.studio===studio);
+      const lines=new Set();
+      for(const o of rows){
+        const unit=o.block?o.block+' '+words('karakter','characters'):studio==='video'||studio==='motion'?words('klip','clip'):'job';
+        const amount=o.estimate??o.cap;
+        const cost=(amount==null||studio==='previz'?'':o.estimate!=null?'Est. ':words('Maks. ','Max. '))+priceText(amount)+(amount==null?'':' / '+unit);
+        const limits=[o.size,o.resolution==='provider_default'?null:o.resolution,
+          o.maxSeconds>0?(o.minSeconds===o.maxSeconds?o.maxSeconds:o.minSeconds+'–'+o.maxSeconds)+' s':null,
+          o.maxImages?o.maxImages+' '+words('gambar','images'):null,o.maxVideos?o.maxVideos+' video'+(o.referenceSeconds?' ('+o.referenceSeconds+' s)':''):null,
+          o.maxAudios?o.maxAudios+' audio'+(o.audioSeconds?' ('+o.audioSeconds+' s)':''):null,o.ratios?.join(' / ')].filter(Boolean).join(' · ');
+        const line=cost+' '+limits;
+        if(lines.has(line))continue;lines.add(line);
+        const value=document.createElement('span');value.textContent=cost;card.append(value);
+        if(limits){const detail=document.createElement('small');detail.textContent=limits;card.append(detail);}
+      }
+      if(!rows.length){const detail=document.createElement('small');detail.textContent=unavailable?words('Harga belum dapat dimuat','Could not load prices'):inactive();card.append(detail);}
+      root.append(card);
+    }
+  }
+  function quoted(button,cap){
+    if(!Number.isSafeInteger(cap))return;
+    const node=el(button);if(!node)return;
+    node.textContent=node.textContent.split(' · ')[0]+' · '+words('maks. ','max. ')+fmt(cap);
+  }
+  function buttons(){
+    for(const [studio,button,model,res] of [
+      ['image','image-generate','image-model'],['video','sd-live','sd-model','sd-resolution'],['voice','tts-generate'],['motion','motion-generate','motion-model','motion-resolution'],
+      ['workflow','wf-analyse','wf-llm'],['workflow','wf-agentqc','wf-llm'],['video','wf-send','wf-vmodel','wf-vres']]){
+      const b=el(button);if(!b)continue;
+      const o=offers.find(x=>x.studio===studio&&(!x.provider||studio!=='voice'||x.provider===el('tts-provider')?.value)&&(!model||x.model===el(model)?.value)&&(!res||!el(res)?.value||el(res).value===x.resolution));
+      let amount=o?.cap;
+      if(studio==='voice'&&o?.block){const count=Array.from(el('tts-text').value.trim()).length;amount=count?Math.ceil(count/o.block)*o.cap:null;}
+      const label=button==='wf-analyse'?words('Analisis cerita','Analyse story'):button==='wf-agentqc'?words('Tinjau storyboard','Review storyboard'):words('Hasilkan','Generate');
+      b.textContent=label+(amount!=null?' · '+words('maks. ','max. ')+fmt(amount):o?' · '+priceText(null):!b.disabled?' · '+words('lihat biaya','review cost'):'');
+    }
+  }
+  document.addEventListener('input',buttons);
+  document.addEventListener('change',buttons);
+  const workflow=el('workflow');
+  if(workflow)new MutationObserver(changes=>{if(changes.some(c=>[...c.addedNodes].some(n=>n.nodeType===1)))buttons();}).observe(workflow,{childList:true,subtree:true});
   async function wallet(){
     if(!active)return;
-    const serial=++refreshSerial,data=await api('/api/credits/me');
+    const serial=++refreshSerial,[data,prices]=await Promise.all([api('/api/credits/me'),api('/api/credits/prices').catch(()=>null)]);
     if(serial!==refreshSerial)return;
+    offers=prices?.offers||[];priceCards(!prices);buttons();
     text('credit-balance-link',(document.documentElement.lang==='en'?'Balance ':'Saldo ')+fmt(data.available));text('credit-available',fmt(data.available));text('credit-held',fmt(data.held));text('credit-spent',fmt(data.spent));
     const current={'image-studio':'image','voice-studio':'voice','video-studio':'video','motion-studio':'motion','workflow':'workflow','previz-studio':'previz'}[location.hash.slice(1)];
     const summary=el('studio-credit-summary');summary.hidden=!current;
@@ -44,7 +93,7 @@
     table('wallet-usage',['Tanggal','Studio / job','Status','Ditahan','Biaya pengguna'],data.usage.map(r=>[date(r.at),studios[r.studio]+' · '+r.job,types[r.state]+(r.method?' · '+types[r.method]:''),fmt(['pending','overrun'].includes(r.state)?r.cap:0),r.charged==null?'—':fmt(r.charged)]));
   }
   function contractFields(){for(const node of el('rate-form').querySelectorAll('[data-contract]'))node.hidden=!sel('rate-form','meter').value;}
-  sel('rate-form','meter').onchange=contractFields;
+
   function settleFields(){
     const f=el('settle-form'), measured=f.elements.namedItem('method').value==='measured';
     for(const node of f.querySelectorAll('[data-measured]'))node.hidden=!measured;
@@ -68,11 +117,15 @@
     table('admin-funds',['ID','Tanggal','Pengguna','Jenis','Jumlah','Referensi','Koreksi terkait / alasan'],d.funds.map(r=>[r.id,date(r.at),user(r.owner),types[r.kind],fmt(r.amount),r.reference,[r.related,r.reason].filter(Boolean).join(' · ')]));
     settleFields();contractFields();
   }
-  for(const provider of ['aiide','openai','yunhui','gway','hubmodel'])sel('lot-form','provider').add(new Option(provider,provider));
-  sel('settle-form','lot').onchange=settleFields;sel('settle-form','method').onchange=settleFields;
-  el('credits-refresh').onclick=()=>management().catch(e=>text('credit-admin-msg',msg(e)));
+  if(el('credit-admin')){
+    sel('rate-form','meter').onchange=contractFields;
+    for(const provider of ['aiide','openai','yunhui','gway','hubmodel'])sel('lot-form','provider').add(new Option(provider,provider));
+    sel('settle-form','lot').onchange=settleFields;sel('settle-form','method').onchange=settleFields;
+    el('credits-refresh').onclick=()=>management().catch(e=>text('credit-admin-msg',msg(e)));
+  }
   el('credit-request').oninput=()=>{requestId=null};
   for(const [id,path] of [['fund-form','fund'],['settle-form','settle'],['lot-form','lot'],['rate-form','rate'],['credit-request','request']]){
+    if(!el(id))continue;
     el(id).onsubmit=async e=>{
       e.preventDefault();const f=e.currentTarget,b=f.querySelector('button'),v=fields(f);
       const target=path==='request'?'wallet-msg':'credit-admin-msg';
@@ -106,11 +159,13 @@
       if(!studio)return;
       let quote;
       try{quote=await api('/api/credits/estimate',{method:'POST',body:studio==='voice'?{studio,input:body.input}:{studio,model:body.input?.model||body.model}});}catch(e){throw Error(msg(e));}
+      const action=studio==='image'?'image-generate':studio==='voice'?'tts-generate':body.operation==='qc'?'wf-agentqc':'wf-analyse';
+      quoted(action,quote.cap);
       if(quote.available<quote.cap)throw Error(errors.CREDIT_INSUFFICIENT);
-      const consent=document.documentElement.lang==='en'?'Reserve up to '+fmt(quote.cap)+' from your balance of '+fmt(quote.available)+'? The final charge follows provider usage.':'Tahan maksimal '+fmt(quote.cap)+' dari saldo '+fmt(quote.available)+'? Biaya akhir mengikuti pemakaian provider.';
+      const consent=document.documentElement.lang==='en'?'Reserve up to '+fmt(quote.cap)+' from your balance of '+fmt(quote.available)+'? Final charges follow actual usage.':'Tahan maksimal '+fmt(quote.cap)+' dari saldo '+fmt(quote.available)+'? Biaya akhir mengikuti pemakaian aktual.';
       if(!confirm(studios[studio]+' · '+consent))throw Error('Dibatalkan.');
       body.approvedCap=quote.cap;
     },
-    error:code=>errors[code],refresh
+    buttons,quoted,error:code=>errors[code],refresh
   };
 })();

@@ -74,11 +74,11 @@
     return (
       {
         IMAGE_LIVE_DISABLED: "Generate gambar sedang OFF.",
-        IMAGE_KEY_REQUIRED: "Tambahkan key AIIDE terlebih dahulu.",
+        IMAGE_KEY_REQUIRED: "Pembuatan gambar belum tersedia.",
         IMAGE_MODEL_NOT_AVAILABLE:
           "Model gambar tidak tersedia pada key aktif.",
         IMAGE_SUBMISSION_UNCERTAIN:
-          "Status pengiriman belum pasti. Periksa log AIIDE sebelum mencoba lagi.",
+          "Status pengiriman belum pasti. Periksa riwayat sebelum mencoba lagi.",
         IMAGE_DUPLICATE_PENDING:
           "Permintaan yang sama masih berjalan atau belum pasti. Periksa riwayat.",
         IMAGE_ACCOUNT_CHANGED:
@@ -190,7 +190,7 @@
       if (slots.includes(slot)) slot.assetId = result.asset.id;
       $("image-reference-status").textContent = result.converted
         ? "Gambar dinormalisasi ke PNG dan disimpan lokal."
-        : "Gambar tersimpan lokal; belum dikirim ke provider.";
+        : "Gambar tersimpan lokal; siap untuk draf.";
     } catch (e) {
       $("image-reference-status").textContent = message(e);
     } finally {
@@ -325,7 +325,7 @@
   }
 
   function banner() {
-    if (location.hash !== "#image-studio") return;
+    if (!adminView() || location.hash !== "#image-studio") return;
     sdText(
       "engine-state",
       live?.availableModels?.length
@@ -342,7 +342,7 @@
     target.replaceChildren();
     const image = internalNode("img");
     image.src = "/api/images/jobs/" + job.id + "/media";
-    image.alt = "Hasil gambar AIIDE";
+    image.alt = "Hasil gambar";
     const download = internalNode("a", "Unduh gambar");
     download.href = image.src + "?download=1";
     download.download = "aragi-image-" + job.id;
@@ -371,7 +371,7 @@
       row.append(
         internalNode(
           "strong",
-          job.model +
+          (live.models.find(m=>m.id===job.model)?.label||"Gambar") +
             " · target " +
             job.size +
             (job.actualSize ? " · hasil " + job.actualSize : ""),
@@ -384,7 +384,7 @@
               ? "Selesai"
               : "Berkas hasil sudah tidak tersedia",
             submission_unknown:
-              "Pengiriman belum pasti. Periksa log AIIDE; jangan kirim ulang otomatis.",
+              "Pengiriman belum pasti. Periksa riwayat; jangan kirim ulang otomatis.",
             result_pending:
               "Gambar diterima; penyimpanan lokal perlu diperiksa.",
             download_pending: "Gambar diterima; unduhan perlu diperiksa.",
@@ -428,6 +428,7 @@
       const status = await api("/api/images/status");
       if (owner !== projectId) return;
       live = status;
+      sdOptions('image-model',live.models,$('image-model').value);
       if (live.jobs.some((j) => j.assetId && !resolve(j.assetId))) {
         await sdRefresh();
         if (owner !== projectId) return;
@@ -496,7 +497,7 @@
           input,
           token,
           expectedRequestHash: preview.requestHash,
-          expectedKeyId: current.keyId,
+          expectedKeyId: current.selection || current.keyId,
           expectedProjectId: preview.projectId,
           consent: "I_ACCEPT_PROVIDER_CHARGES",
         },

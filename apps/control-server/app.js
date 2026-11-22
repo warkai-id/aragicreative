@@ -1,15 +1,15 @@
 let csrf=null,studioRole=null,studioInterface=null;
 const adminView=()=>studioRole==='admin'&&studioInterface==='admin';
 const adminViews=new Set(['credit-admin','credentials','team-password','audit']);
-const sdIsAiide=()=>document.getElementById('sd-provider')?.value==='aiide';
-const sdLiveBase=()=>sdIsAiide()?'/api/aiide-video':'/api/live';const $=id=>document.getElementById(id);
+const sdIsAiide=()=>(document.getElementById('sd-provider')?.value??'aiide')==='aiide';
+const sdLiveBase=()=>sdIsAiide()?'/api/video':'/api/live';const $=id=>document.getElementById(id);
 const stages={idle:'Belum dimulai',awaiting_approval:'Menunggu persetujuan',awaiting_take_review:'Rencana disetujui',ready_to_export:'Hasil ditinjau',ready_to_render:'Siap diproses',ready_to_publish_dry_run:'Video contoh tersedia',completed_dry_run:'Simulasi selesai'};
 const notify=(s)=>{$('status').textContent=s;if(!$('auth').hidden)$('auth-message').textContent=s;};
 async function api(path,{method='GET',body=null}={}){
   if(body&&window.aragiCredits)await window.aragiCredits.authorize(path,body);
   const headers={};if(body!==null)headers['content-type']='application/json';if(csrf&&method!=='GET')headers['x-dramasaku-csrf']=csrf;
   const r=await fetch(path,{method,headers,body:body===null?null:JSON.stringify(body),credentials:'same-origin',cache:'no-store'});
-  const data=await r.json();if(!r.ok)throw Error(window.aragiCredits?.error(data.error)||data.error||`HTTP_${r.status}`);
+  const data=await r.json();if(!r.ok)throw Error(window.aragiCredits?.error(data.error)||(data.error?.startsWith('STUDIO_')&&typeof videoMessage==='function'&&videoMessage(data.error))||data.error||`HTTP_${r.status}`);
   if(body?.consent==='I_ACCEPT_PROVIDER_CHARGES'||path.endsWith('/cancel'))window.aragiCredits?.refresh();return data;
 }
 async function refresh(){const session=await api('/api/session');csrf=session.csrf;studioRole=session.role;studioInterface=session.interfaceMode;
@@ -20,22 +20,20 @@ async function refresh(){const session=await api('/api/session');csrf=session.cs
   $('authbadge').textContent=session.authenticated?(adminView()?'Admin':'Pengguna'):'● Belum masuk';
   $('auth').hidden=session.authenticated;
   if(!session.authenticated){
-    for(const id of ['google-signup','google-signin'])$(id).disabled=!session.googleEnabled;
+    $('google-continue').disabled=!session.googleEnabled;
     $('google-availability').textContent=session.googleEnabled?'':'Login Google belum diaktifkan oleh admin.';
   }
   document.querySelectorAll('[data-run]').forEach(b=>b.disabled=!session.authenticated);
-  $('savekey').querySelector('button').disabled=!session.authenticated;
-  for(const id of ['pool-save','pool-policy-save','pool-check','pool-reload'])$(id).disabled=!session.authenticated;
+  if(adminView()){
+  for(const id of ['pool-save','pool-policy-save','pool-check','pool-reload'])$(id).disabled=false;
+  }
   await window.aragiCredits?.session(session);
-  if(session.authenticated){await Promise.all([sdLoad(),ttsLoad(),...(adminView()?[refreshDemo(),refreshSlots(),keyPoolsLoad()]:[])]);}
+  if(session.authenticated){await Promise.all([sdLoad(),ttsLoad(),...(adminView()?[refreshDemo(),keyPoolsLoad()]:[])]);}
 }
 async function refreshDemo(){const d=await api('/api/demo/state');$('stage').textContent=stages[d.step]||d.step;$('shots').textContent=String(d.plan?.shots?.length??'—');
   $('stagedetail').textContent=d.events?.length?'Proses terbaru berhasil disimpan.':'Belum ada proses';$('manifest').textContent=JSON.stringify({planHash:d.plan?.planHash,scenes:d.plan?.story?.scenes,shotList:d.plan?.shots,manifest:d.manifest,publish:d.publishing},null,2);
   $('videolink').hidden=!d.render;$('player').hidden=!d.render;if(d.render&&!$('player').getAttribute('src')){$('player').src='/api/demo/final.mp4';}
   if(!d.render){$('player').pause();$('player').removeAttribute('src');$('player').load();}
-}
-async function refreshSlots(){const d=await api('/api/keys');const target=$('slotlist');target.textContent='';
-  for(const [k,v] of Object.entries(d.slots)){const row=document.createElement('div');row.className='slot';const title=document.createElement('strong');title.textContent=k.replace(/_/g,' ').toUpperCase();const status=document.createElement('span');status.textContent=v.configured?'● Configured · encrypted':'○ Not configured';row.append(title,status);target.append(row);}
 }
 function showLogin(admin){
   $('user-entry').hidden=admin;$('login').hidden=!admin;
@@ -45,25 +43,24 @@ function showLogin(admin){
 }
 $('admin-entry').onclick=()=>showLogin(true);
 $('user-entry-back').onclick=()=>showLogin(false);
-async function startGoogle(intent){
-  const buttons=[$('google-signin'),$('google-signup')];
-  buttons.forEach(b=>b.disabled=true);
+async function startGoogle(){
+  const button=$('google-continue');
+  button.disabled=true;
   try{
-    const legacyCode=intent==='signup'&&$('link-old-workspace').open?$('legacy-code').value.trim():undefined;
-    const result=await api('/api/auth/google/start',{method:'POST',body:{intent,legacyCode}});
+    const legacyCode=$('link-old-workspace').open?$('legacy-code').value.trim():undefined;
+    const result=await api('/api/auth/google/start',{method:'POST',body:{intent:'signup',legacyCode}});
     location.assign(result.location);
   }catch(error){
-    buttons.forEach(b=>b.disabled=false);
+    button.disabled=false;
     notify(error.message==='INVALID_LOGIN'?'Periksa kode operator lama.':'Google belum dapat dihubungi. Coba lagi.');
   }
 }
-$('google-signin').onclick=()=>startGoogle('signin');
-$('google-signup').onclick=()=>startGoogle('signup');
+$('google-continue').onclick=startGoogle;
 window.addEventListener('pageshow',event=>{if(event.persisted)location.reload();});
 const authMessages={
   cancelled:'Login Google dibatalkan. Kamu bisa mencoba lagi.',
   expired:'Sesi login berakhir. Mulai lagi dari halaman ini.',
-  signup_required:'Akun Google ini belum terdaftar. Pilih Daftar dengan Google.',
+  signup_required:'Lanjutkan dengan akun Google untuk membuka studio.',
   revoked:'Akses akun ini telah dicabut. Hubungi admin Aragi.',
   link_failed:'Ruang kerja lama belum dapat dihubungkan. Periksa kode atau hubungi admin.',
   unverified:'Aragi belum dapat memverifikasi akun Google. Coba lagi.'
@@ -76,18 +73,17 @@ if(entryUrl.searchParams.has('auth')){
 $('login').addEventListener('submit',async(e)=>{
   e.preventDefault();
   try{
-    const d=await api('/api/login',{method:'POST',body:{token:$('adminpass').value,interfaceMode:'admin'}});
-    csrf=d.csrf;$('adminpass').value='';openView('overview');await refresh();
+    await api('/api/login',{method:'POST',body:{token:$('adminpass').value,interfaceMode:'admin'}});
+    $('adminpass').value='';history.replaceState(null,'','/#overview');location.reload();
   }catch(err){$('adminpass').value='';notify(err.message==='RATE_LIMITED'?'Terlalu banyak percobaan. Coba lagi nanti.':'Password admin belum diterima.');}
 });
-$('savekey').addEventListener('submit',async(e)=>{e.preventDefault();const secret=$('apikey').value;$('apikey').value='';try{const slot=$('slot').value;await api('/api/keys',{method:'POST',body:{slot,secret}});$('keystatus').textContent=`${slot} saved encrypted; API is NOT tested or activated.`;await refreshSlots();}catch(err){$('keystatus').textContent=`Save failed: ${err.message}`;}});
 document.querySelectorAll('[data-run]').forEach(b=>b.addEventListener('click',async()=>{const step=b.dataset.run;try{b.disabled=true;await api(`/api/demo/${step}`,{method:'POST',body:{}});await refreshDemo();notify('Langkah selesai. Lanjutkan ke tahap berikutnya.');}catch(err){notify(`Step ${step}: ${err.message}`);}finally{b.disabled=false;}}));
 window.addEventListener('DOMContentLoaded',()=>refresh().catch(e=>notify(`Studio belum dimuat: ${e.message}`)));
 
 // Seedance generation composer. Browser never sees API secrets; all validation is server-side.
 let sdCatalog=null,sdAssets=[],sdChosen=[],sdLiveConfiguration=null;
 function sdText(id,text){$(id).textContent=text;}
-function sdOptions(id,items,value){const el=$(id);const prev=value??el.value;el.replaceChildren();items.forEach(item=>{const o=document.createElement('option');o.value=typeof item==='string'?item:item.id;o.textContent=typeof item==='string'?item:item.label;if(typeof item==='object'){o.disabled=Boolean(item.disabled);if(item.title)o.title=item.title;}el.append(o);});const choices=[...el.options].filter(o=>!o.disabled);if(choices.some(o=>o.value===prev))el.value=prev;else if(choices.length)el.value=choices[0].value;}
+function sdOptions(id,items,value){const el=$(id);const prev=value??el.value;el.replaceChildren();items.forEach(item=>{const o=document.createElement('option');o.value=typeof item==='string'?item:item.id;o.textContent=item==='provider_default'?'Otomatis':typeof item==='string'?item:item.label;if(typeof item==='object'){o.disabled=Boolean(item.disabled);if(item.title)o.title=item.title;}el.append(o);});const choices=[...el.options].filter(o=>!o.disabled);if(choices.some(o=>o.value===prev))el.value=prev;else if(choices.length)el.value=choices[0].value;globalThis.aragiCredits?.buttons();}
 function sdCurrent(){const model=sdCatalog?.models.find(m=>m.id===$('sd-model').value);return model;}
 function sdMode(){return $('sd-mode').value;}
 function sdRevise(){const model=sdCurrent();if(!model)return;
@@ -101,18 +97,18 @@ function sdRevise(){const model=sdCurrent();if(!model)return;
   sdChosen=sdChosen.map((ref,i)=>({...ref,role:i===0?first:first==='first_frame'?'last_frame':'first_frame'}));
  }else if(mode==='reference'||mode==='edit')sdChosen=sdChosen.map(ref=>({...ref,role:'reference_'+sdAssets.find(a=>a.id===ref.assetId)?.kind}));
  sdOptions('sd-ratio',model.ratioOptions,$('sd-ratio').value);
- sdText('sd-ratio-hint',model.family==='external'?'Rasio mengikuti model terpilih.':'Pilihan rasio mengikuti kontrak model AIIDE.');
+ sdText('sd-ratio-hint','Pilih rasio untuk klip ini.');
  const slider=$('sd-duration'),sourceDuration=model.minDuration===-1;
  slider.min=sourceDuration?-1:Math.max(4,model.minDuration);slider.max=sourceDuration?-1:Math.min(30,model.maxDuration);slider.step=model.durationStep||1;
  slider.value=sourceDuration?-1:Math.max(Number(slider.min),Math.min(Number(slider.max),Number(slider.value)||5));
  slider.disabled=slider.min===slider.max;
  sdText('sd-duration-value',sourceDuration?'Ikuti video sumber':slider.value+' detik');
- sdText('sd-duration-hint',sourceDuration?'Durasi mengikuti sumber.':`Model ini: ${slider.min}–${slider.max} detik. Rentang studio 4–30 detik dibatasi profil provider terverifikasi.`);
- sdOptions('sd-resolution',model.resolutions.map(id=>({id,label:id==='provider_default'?'Mengikuti provider':id})),$('sd-resolution').value);
+ sdText('sd-duration-hint',sourceDuration?'Durasi mengikuti sumber.':`Model ini: ${slider.min}–${slider.max} detik. `);
+ sdOptions('sd-resolution',model.resolutions.map(id=>({id,label:id==='provider_default'?'Otomatis':id})),$('sd-resolution').value);
  $('sd-draft').disabled=true;$('sd-draft').checked=false;$('sd-seed').disabled=true;$('sd-seed').value='';
  $('sd-audio').disabled=!model.supportsAudio;if(!model.supportsAudio)$('sd-audio').checked=false;
  $('sd-watermark').disabled=!model.supportsWatermark;if(!model.supportsWatermark)$('sd-watermark').checked=false;
- sdText('sd-modelhint',`${model.label} · ${model.note||(model.family==='external'?model.provider:'Profil request dari dokumentasi AIIDE.')} Generate baru memerlukan key valid dan persetujuan biaya.`);
+ sdText('sd-modelhint','Pilih format dan lampirkan referensi yang diperlukan.');
  $('sd-reference-section').hidden=mode==='text_to_video'&&!sdChosen.length;
  sdRenderAssets();$('sd-live').disabled=!sdCanGenerate(sdLiveConfiguration);
 }
@@ -144,7 +140,7 @@ function sdAttachmentCheck(items){
  if(counts.image>(model.family==='external'?model.maxImages:Math.min(10,model.maxImages))||counts.video>model.maxVideos||counts.audio>model.maxAudios)throw Error('Jumlah lampiran melebihi batas model terpilih.');
  if(model.family!=='external'&&items.filter(a=>a.kind==='audio').reduce((sum,a)=>sum+a.bytes,0)>5*1024*1024)throw Error('Total ukuran audio maksimal 5 MB.');
  if(model.family!=='external'&&(seconds.audio>30.001||seconds.video>30.001))throw Error('Total audio atau video maksimal 30 detik.');
- if(['seedance','sora'].includes(model.family)&&seconds.video>15.01)throw Error('Profil model ini membatasi total video referensi hingga 15 detik.');
+ if((model.referenceSeconds===15||['seedance','sora'].includes(model.family))&&seconds.video>15.01)throw Error('Profil model ini membatasi total video referensi hingga 15 detik.');
  if(sdMode()==='image_to_video'&&items.length>1)throw Error('Mode gambar awal hanya menerima satu gambar.');
  if(sdMode()==='first_last'&&items.length>2)throw Error('Mode awal/akhir hanya menerima dua gambar.');
 }
@@ -180,7 +176,7 @@ $('sd-library-add').addEventListener('click',async()=>{
  if(!asset||sdUploading)return;
  $('sd-library-add').disabled=true;
  try{
-  if(!asset.inspected)Object.assign(asset,(await api('/api/seedance/assets/'+id+'/inspect',{method:'POST',body:{}})).asset);
+  if(!asset.inspected)Object.assign(asset,(await api('/api/media/assets/'+id+'/inspect',{method:'POST',body:{}})).asset);
   if(sdAssets.some(item=>item.id===id))sdAttachAsset(asset);
  }catch(e){sdText('sd-upload-status',studioError(e));}
  finally{sdRenderLibrary();}
@@ -199,12 +195,12 @@ function sdRenderAssets(){
  if(model?.family==='external'&&!frames){$('sd-upload').accept+=',audio/wav,.wav';document.querySelector('label[for="sd-upload"]').textContent=videoText('Gambar & audio','Images & audio');}
  const videoAllowed=!frames&&!!model?.maxVideos;
  for(const el of [document.querySelector('label[for="sd-video-upload"]'),$('sd-video-upload'),$('sd-video-summary')])el.hidden=!videoAllowed;
- sdText('sd-video-summary',`Video ${total('video')}/${['seedance','sora'].includes(model?.family)?15:30} detik · Maks. 5 MB/file · Batas model: ${model?.maxVideos||0} file`);
+ sdText('sd-video-summary',`Video ${total('video')}/${model?.referenceSeconds??(['seedance','sora'].includes(model?.family)?15:30)} detik · Maks. 5 MB/file · Batas model: ${model?.maxVideos||0} file`);
  if(model?.family==='external')sdText('sd-video-summary',chosen.filter(a=>a.kind==='video').length+'/'+model.maxVideos+' video · '+total('video')+' s · '+videoText('penyimpanan lokal 20 MiB/file','local storage 20 MiB/file'));
  for(const a of chosen){
   const row=document.createElement('article');row.className='reference-row attachment-card';
   const visual=document.createElement('div');visual.className='asset-preview';
-  if(a.kind==='image'){const img=document.createElement('img');img.src=`/api/seedance/assets/${a.id}/media`;img.alt=a.name;visual.append(img);}else visual.textContent=a.kind==='video'?'▶':'♫';
+  if(a.kind==='image'){const img=document.createElement('img');img.src=`/api/media/assets/${a.id}/media`;img.alt=a.name;visual.append(img);}else visual.textContent=a.kind==='video'?'▶':'♫';
   const title=document.createElement('div');title.className='asset-title';const strong=document.createElement('strong');strong.textContent=a.name;const small=document.createElement('small');small.textContent=`${Math.ceil(a.bytes/1024)} KB`+(a.durationSeconds?` · ${a.durationSeconds.toFixed(1)} detik`:'');title.append(strong,small);
   const tag=document.createElement('button');tag.type='button';tag.className='ghost';tag.textContent=tags.get(a.id);tag.onclick=()=>{const prompt=$('sd-prompt');prompt.setRangeText(tag.textContent+' ',prompt.selectionStart,prompt.selectionEnd,'end');prompt.focus();sdInvalidate();};
   const remove=document.createElement('button');remove.type='button';remove.className='ghost';remove.textContent='×';remove.setAttribute('aria-label','Hapus '+tags.get(a.id));remove.onclick=()=>sdRemoveAttachment(a.id);
@@ -230,7 +226,7 @@ function sdRenderAssets(){
    message.textContent=entry.message;
    const write=previous.then(async()=>{
     try{
-     const result=await api('/api/seedance/assets/'+a.id+'/reference',{method:'POST',body:{reference:value}});
+     const result=await api('/api/media/assets/'+a.id+'/reference',{method:'POST',body:{reference:value}});
      const cached=sdAssets.find(asset=>asset.id===a.id);
      if(cached)Object.assign(cached,result.asset);
      if(sdReferenceEdits.get(a.id)===entry){
@@ -252,6 +248,11 @@ function sdRenderAssets(){
 }
 function sdCanGenerate(live){return !!((!live?.managed||live.occupied<2)&&live?.enabled&&(live.capabilityVerified||live.credentialVerified)&&live.configured&&(live.maxDaily===null||live.usedToday<live.maxDaily)&&(!(live.autoActivation||live.managed)||live.availableModels.includes($('sd-model').value)));}
 function videoLiveHelp(live){
+ if(!adminView()&&live?.enabled){
+  if(live.managed&&live.occupied>=2)return videoMessage('VIDEO_ACCOUNT_FULL');
+  if(!sdCanGenerate(live))return videoText('Format ini belum siap. Periksa pilihan atau kuota harian.','This format is unavailable. Check the format or daily allowance.');
+  return videoText('Siap. Biaya ditampilkan sebelum dikirim.','Ready. Review the cost before submitting.');
+ }
  if(!adminView()&&!live?.enabled)return videoText('Pembuatan video sedang nonaktif. Kamu bisa menyiapkan draf.','Video generation is off. You can prepare a draft.');
  if(live?.managed){
   if(live.occupied>=2)return videoMessage('VIDEO_ACCOUNT_FULL');
@@ -268,6 +269,7 @@ function videoLiveHelp(live){
  return 'Key dan katalog siap. Saldo serta keberhasilan generate belum diverifikasi. Konfirmasi biaya diperlukan sebelum mengirim.';
 }
 function showEngineState(live){
+ if(!adminView())return;
  const states={
   no_available_key:'Key video AIIDE belum tersedia',catalog_not_supported:'AIIDE terhubung tanpa model video yang cocok',
   rejected:'Key ditolak AIIDE',rate_limited:'Pemeriksaan katalog dibatasi AIIDE',unavailable:'Status AIIDE belum dapat diperiksa'
@@ -285,7 +287,7 @@ function showEngineState(live){
 async function sdLiveStatus(){
  try{
   const data=await api(sdLiveBase()+'/status');
-  showEngineState(data);if(data.managed){sdText('engine-state',videoText('Kontrol video Aragi','Aragi video control'));$('sd-provider').options[0].textContent=videoText('Mengikuti pengaturan admin','Admin routing');}return data;
+  showEngineState(data);if(data.managed&&$('sd-provider')){sdText('engine-state',videoText('Kontrol video Aragi','Aragi video control'));$('sd-provider').options[0].textContent=videoText('Mengikuti pengaturan admin','Admin routing');}return data;
  }catch(e){
   sdLiveConfiguration=null;$('sd-live').disabled=true;showEngineState(null);throw e;
  }
@@ -314,7 +316,7 @@ function sdQueuePoll(data){
     if(result.job.status==='ready')sdText('sd-live-status','Video selesai! Hasil sudah muncul di sebelah kanan.');
   }catch(e){
     sdPollFailures++;
-    sdText('sd-live-status',`Menunggu hasil AIIDE: ${e.message}. ${sdPollFailures>=3?'Gunakan Muat ulang jika koneksi sudah normal.':'Mencoba kembali tanpa membuat video baru.'}`);
+    sdText('sd-live-status',`Menunggu hasil: ${e.message}. ${sdPollFailures>=3?'Gunakan Muat ulang jika koneksi sudah normal.':'Mencoba kembali tanpa membuat video baru.'}`);
     if(sdPollFailures<3)sdPollTimer=setTimeout(()=>sdRenderLiveJobs().catch(()=>{}),9000);
   }finally{sdPollBusy=false;}
  },7500);
@@ -325,7 +327,7 @@ function sdLiveError(error){
  return codes[error]||error;
 }
 async function sdLoad(){
- sdCatalog=await api('/api/aiide-video/catalog');
+ sdCatalog=await api('/api/video/catalog');
  $('sd-live').disabled=true;
  sdOptions('sd-model',sdCatalog.models,sdCatalog.models[0].id);
  sdOptions('sd-mode',sdCatalog.modes,'text_to_video');
@@ -336,7 +338,7 @@ async function sdLoad(){
  if(sdLiveConfiguration?.autoActivation&&sdLiveConfiguration.availableModels.length&&!sdLiveConfiguration.availableModels.includes($('sd-model').value)){$('sd-model').value=sdLiveConfiguration.availableModels[0];sdRevise();sdText('sd-live-status',videoLiveHelp(sdLiveConfiguration));}
 }
 async function sdRefresh(){
- const [a,j]=await Promise.all([api('/api/seedance/assets'),api('/api/aiide-video/drafts')]);
+ const [a,j]=await Promise.all([api('/api/media/assets'),api('/api/video/drafts')]);
  historyDrafts=j.jobs;internalPaintHistory();
  const before=sdTags();
  sdAssets=a.assets;
@@ -347,12 +349,12 @@ async function sdRefresh(){
  for(const item of j.jobs){const line=document.createElement('div');line.className='activity-item';const text=document.createElement('span');text.textContent=`${sdCatalog?.models.find(m=>m.id===item.model)?.label||item.model} · ${item.mode}`;
  const button=document.createElement('button');button.type='button';button.className='ghost';button.textContent='Buka Draf';button.onclick=()=>sdOpenDraft(item.id);line.append(text,button);list.append(line);}
  if(!j.jobs.length)list.textContent='Belum ada draf video.';
- for(const item of j.legacyJobs||[]){const line=document.createElement('div');line.className='activity-item';const text=document.createElement('span');text.textContent=`Draf versi lama · ${item.model} · ${item.mode}`;const button=document.createElement('button');button.type='button';button.className='ghost';button.textContent='Unduh Draf Lama';button.onclick=async()=>{try{const data=await api('/api/seedance/jobs/'+item.id),url=URL.createObjectURL(new Blob([JSON.stringify(data.job,null,2)],{type:'application/json'})),a=document.createElement('a');a.href=url;a.download='studio-legacy-draft-'+item.id+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch(e){sdText('sd-plan-status',studioError(e));}};line.append(text,button);list.append(line);}
+ for(const item of j.legacyJobs||[]){const line=document.createElement('div');line.className='activity-item';const text=document.createElement('span');text.textContent=`Draf versi lama · ${item.model} · ${item.mode}`;const button=document.createElement('button');button.type='button';button.className='ghost';button.textContent='Unduh Draf Lama';button.onclick=async()=>{try{const data=await api('/api/media/jobs/'+item.id),url=URL.createObjectURL(new Blob([JSON.stringify(data.job,null,2)],{type:'application/json'})),a=document.createElement('a');a.href=url;a.download='studio-legacy-draft-'+item.id+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}catch(e){sdText('sd-plan-status',studioError(e));}};line.append(text,button);list.append(line);}
  if(typeof internalPaintMedia==='function')internalPaintMedia();
 }
 async function sdOpenDraft(id){try{
  if($('sd-prompt').value.trim()&&!confirm('Muat draf video? Isian video yang belum disimpan akan diganti.'))return;
- const {job}=await api('/api/aiide-video/drafts/'+id),input=job.request;
+ const {job}=await api('/api/video/drafts/'+id),input=job.request;
  $('sd-model').value=input.model;sdChosen=[];sdRevise();$('sd-mode').value=input.mode;sdChosen=input.assets.map(x=>({...x}));sdRevise();
  for(const [field,value] of Object.entries({'sd-prompt':input.prompt,'sd-prompt-language':input.promptLanguage,'sd-ratio':input.ratio,'sd-resolution':input.resolution,'sd-duration':input.duration}))$(field).value=String(value);
  $('sd-audio').checked=input.generateAudio;$('sd-watermark').checked=input.watermark;sdRevise();openView('video-studio');const missing=input.assets.length-sdChosen.length;
@@ -367,7 +369,7 @@ async function sdOpenDraft(id){try{
  sdText('sd-plan-status',missing?missing+' lampiran telah dihapus. Pilih pengganti dan simpan draf baru.':'Draf dipulihkan lengkap. Periksa referensi sebelum melanjutkan.');
  }catch(e){sdText('sd-plan-status',studioError(e));}}
 function sdInput(){const seed=$('sd-seed').value.trim();return {model:$('sd-model').value,mode:sdMode(),prompt:$('sd-prompt').value,promptLanguage:$('sd-prompt-language').value,ratio:$('sd-ratio').value,resolution:$('sd-resolution').value,duration:Number($('sd-duration').value),generateAudio:$('sd-audio').checked,watermark:$('sd-watermark').checked,draft:$('sd-draft').checked,...(seed===''?{}:{seed:Number(seed)}),assets:sdChosen.map(x=>({...x}))};}
-$('sd-provider').addEventListener('change',async()=>{sdStopPolling();sdPollCount=0;await sdRenderLiveJobs().catch(e=>sdText('sd-live-status',e.message));});
+$('sd-provider')?.addEventListener('change',async()=>{sdStopPolling();sdPollCount=0;await sdRenderLiveJobs().catch(e=>sdText('sd-live-status',e.message));});
 function sdInvalidate(){updatePromptCount('sd-prompt');sdText('sd-plan-status','Pengaturan berubah. Jalankan Uji Mode Lokal atau simpan draf terbaru.');$('sd-request').textContent='';sdText('sd-upload-status',`${sdChosen.length} referensi dipilih.`);}
 for(const control of ['sd-model','sd-mode']){
  $(control).addEventListener('change',()=>{
@@ -397,8 +399,8 @@ async function sdUploadAttachments(input){
   if(!kind||(input.id==='sd-video-upload'?kind!=='video':kind==='video'))throw Error('Pilih gambar/MP3 atau MP4 pada kolom yang sesuai.');
   if(!sdAcceptsAsset({kind,mime:kind==='audio'?'audio/mpeg':file.type}))throw Error('Pilih mode yang mendukung jenis media ini.');
   if(sdCurrent()?.family!=='external'&&kind!=='image'&&file.size>5*1024*1024)throw Error('Audio/video maksimal 5 MB per file.');
-  const response=await fetch('/api/seedance/assets',{method:'POST',headers:{'content-type':'application/octet-stream','x-dramasaku-csrf':csrf,'x-asset-name':encodeURIComponent(file.name)},credentials:'same-origin',body:file});const data=await response.json();if(!response.ok)throw Error(data.error||'Upload gagal');
-  const {asset}=await api(`/api/seedance/assets/${data.asset.id}/inspect`,{method:'POST',body:{}});
+  const response=await fetch('/api/media/assets',{method:'POST',headers:{'content-type':'application/octet-stream','x-dramasaku-csrf':csrf,'x-asset-name':encodeURIComponent(file.name)},credentials:'same-origin',body:file});const data=await response.json();if(!response.ok)throw Error(data.error||'Upload gagal');
+  const {asset}=await api(`/api/media/assets/${data.asset.id}/inspect`,{method:'POST',body:{}});
   sdAssets.unshift(asset);
   sdAttachAsset(asset);
  }sdText('sd-upload-status','Lampiran siap. Tag otomatis tersedia; isi URL publik aset untuk live.');
@@ -409,8 +411,8 @@ $('sd-upload').addEventListener('change',()=>sdUploadAttachments($('sd-upload'))
 $('sd-video-upload').addEventListener('change',()=>sdUploadAttachments($('sd-video-upload')));
 $('sd-upload-btn').addEventListener('click',()=>sdUploadAttachments($('sd-upload')));
 $('sd-duration').addEventListener('input',()=>sdText('sd-duration-value',$('sd-duration').value+' detik'));
-$('sd-preview').addEventListener('click',async()=>{try{await api('/api/aiide-video/preview',{method:'POST',body:sdInput()});sdText('sd-plan-status','Pengaturan sesuai untuk draf lokal. Tidak ada request provider.');}catch(e){sdText('sd-plan-status',e.message);}});
-$('sd-generate').addEventListener('click',async()=>{try{await api('/api/aiide-video/drafts',{method:'POST',body:sdInput()});await sdRefresh();sdText('sd-plan-status','Draf video tersimpan lengkap.');if(typeof internalReload==='function')await internalReload();}catch(e){sdText('sd-plan-status',studioError(e));}});
+$('sd-preview').addEventListener('click',async()=>{try{await api('/api/video/preview',{method:'POST',body:sdInput()});sdText('sd-plan-status','Pengaturan sesuai untuk draf lokal. Saldo tidak dipotong.');}catch(e){sdText('sd-plan-status',e.message);}});
+$('sd-generate').addEventListener('click',async()=>{try{await api('/api/video/drafts',{method:'POST',body:sdInput()});await sdRefresh();sdText('sd-plan-status','Draf video tersimpan lengkap.');if(typeof internalReload==='function')await internalReload();}catch(e){sdText('sd-plan-status',studioError(e));}});
 $('sd-live').addEventListener('click',async()=>{
  const button=$('sd-live');button.disabled=true;let submitError=null;
  try{
@@ -423,27 +425,16 @@ $('sd-live').addEventListener('click',async()=>{
   const live=await sdLiveStatus();sdLiveConfiguration=live;
   if(!sdCanGenerate(live)){sdText('sd-live-status',videoLiveHelp(live));return;}
   const input=sdInput();
-  const plan=await api('/api/aiide-video/preview',{method:'POST',body:input});
+  const plan=await api('/api/video/preview',{method:'POST',body:input});
   if(plan.missingReferences.length){submitError='Pasangkan setiap lampiran dengan URL publik aset yang sama sebelum generate.';return;}
-  if(!confirm(videoText('Kirim satu job video berbayar via ','Send one paid video job via ')+plan.provider+' · '+plan.model+(plan.quote?' · Rp'+plan.quote.toLocaleString('id-ID'):'')+'?'))return;
+  window.aragiCredits?.quoted('sd-live',plan.quote);
+  if(!confirm(videoText('Hasilkan satu video','Generate one video')+(plan.quote?videoText(' · tahan hingga Rp',' · reserve up to Rp')+plan.quote.toLocaleString('id-ID'):'')+'?'))return;
   const res=await api(sdLiveBase()+'/submit',{method:'POST',body:{input,actionId:videoAction(plan.requestHash),expectedQuote:plan.quote,expectedRequestHash:plan.requestHash,consent:'I_ACCEPT_PROVIDER_CHARGES'}});
   sessionStorage.removeItem('aragi.video.action');sdPollCount=0;sdPollFailures=0;
-  sdText('sd-live-status',res.job.status==='submission_unknown'?'Pengiriman belum pasti. Cek Task Logs AIIDE sebelum mengulang.':'Video sedang dibuat. Hasil akan muncul otomatis di kanan.');
+  sdText('sd-live-status',res.job.status==='submission_unknown'?'Pengiriman belum pasti. Periksa riwayat pekerjaan sebelum mencoba lagi.':'Video sedang dibuat. Hasil akan muncul otomatis di kanan.');
   await sdRenderLiveJobs();
  }catch(e){submitError=`Belum dapat membuat video: ${sdLiveError(e.message)}`;}
  finally{await sdRenderLiveJobs().catch(()=>{button.disabled=true;});if(submitError)sdText('sd-live-status',submitError);}
-});
-$('sd-import-button').addEventListener('click',async()=>{
- const button=$('sd-import-button'),providerTaskId=$('sd-import-task').value.trim(),keyId=$('sd-import-account').value;
- if(!providerTaskId){sdText('sd-import-status','Isi Task ID AIIDE.');return;}
- button.disabled=true;
- try{
-  const res=await api('/api/aiide-video/import',{method:'POST',body:{providerTaskId,keyId}});
-  sdPollCount=0;sdPollFailures=0;
-  sdText('sd-import-status',res.job.status==='ready'?'Video berhasil diambil.':res.job.status==='download_pending'?'Video tersedia, tetapi unduhannya perlu diperiksa.':'Video ditemukan. Menunggu hasil...');
-  await sdRenderLiveJobs();
- }catch(e){sdText('sd-import-status',`Gagal mengambil video: ${sdLiveError(e.message)}`);}
- finally{button.disabled=false;}
 });
 let sdSelectedResult=null;
 function sdShowPlayer(job){
@@ -451,7 +442,7 @@ function sdShowPlayer(job){
  if(job){const url=`${sdLiveBase()}/jobs/${job.id}/media`;
    if(player.getAttribute('src')!==url){player.src=url;player.load();}
    player.hidden=false;$('sd-viewer-icon').hidden=true;
-   download.href=url+'?download=1';download.download='aiide-'+job.id+'.mp4';download.hidden=false;
+   download.href=url+'?download=1';download.download='aragi-'+job.id+'.mp4';download.hidden=false;
    sdText('sd-viewer-note',job.previewError?videoText('MP4 asli siap diunduh. Konversi preview perlu diperiksa.','Original MP4 available. Preview conversion needs attention.'):'Video siap diputar dan diunduh.');sdText('sd-viewer-tag','Selesai');
  }else{player.pause();player.hidden=true;player.removeAttribute('src');player.load();download.hidden=true;$('sd-viewer-icon').hidden=false;}
 }
@@ -462,13 +453,7 @@ async function sdRenderLiveJobs({selectAvailableModel=false}={}){
   if(model){$('sd-model').value=model;sdRevise();}
  }
  $('sd-live').disabled=!sdCanGenerate(data);
- const recovery=$('sd-aiide-recovery');recovery.hidden=!sdIsAiide()||!adminView();
- const account=$('sd-import-account'),selected=account.value;account.replaceChildren();
- const options=data.availableAccounts||[];
- for(const item of options){const op=document.createElement('option');op.value=item.id;op.textContent=item.label;account.append(op);}
- if(options.some(o=>o.id===selected))account.value=selected;
- $('sd-import-button').disabled=!data.readOnlyEnabled||!options.length;
- sdText('sd-import-status',!options.length?'Tidak ada akun AIIDE aktif. Cek Pengaturan Kunci API.':!data.readOnlyEnabled?'Pengambilan video lama belum diaktifkan oleh pengelola Studio.':'Masukkan Task ID dari AIIDE jika videonya sudah pernah dibuat.');
+ if(adminView())renderRecovery(data);
  sdText('sd-live-status',videoLiveHelp(data));
  if(typeof internalPaintHistory==='function')internalPaintHistory();
  const list=$('sd-live-jobs');list.replaceChildren();
@@ -477,7 +462,7 @@ async function sdRenderLiveJobs({selectAvailableModel=false}={}){
  const ready=jobs.find(j=>j.status==='ready'&&j.id===sdSelectedResult)||jobs.find(j=>j.status==='ready');sdShowPlayer(ready);
  const current=jobs.find(j=>sdPollable.has(j.status)&&(data.managed||!j.errorCode));
  if(current){sdText('sd-viewer-tag',current.status==='download_pending'?'Mengunduh hasil...':'Membuat video...');if(!ready)sdText('sd-viewer-note','Sedang diproses. Hasil muncul otomatis.');}
- if(current&&data.managed){sdText('sd-viewer-tag',current.provider);if(!ready)sdText('sd-viewer-note',videoText('Progres tersedia di bawah.','See job progress below.'));}
+ if(current&&data.managed){sdText('sd-viewer-tag',current.provider||videoText('Sedang diproses','Processing'));if(!ready)sdText('sd-viewer-note',videoText('Progres tersedia di bawah.','See job progress below.'));}
  if(!ready&&!current){
   sdText('sd-viewer-tag',jobs.length?'Periksa riwayat tugas':'Belum ada video');
   if(jobs[0]?.status==='failed'){
@@ -490,13 +475,13 @@ async function sdRenderLiveJobs({selectAvailableModel=false}={}){
   text.textContent=j.status==='ready'?'✓ Video selesai':j.status==='submission_unknown'?'⚠ Cek tugas di AIIDE':j.status==='download_pending'?'Unduhan belum tersedia':j.status==='running'?'Sedang membuat video':j.status==='submitted'||j.status==='queued'?'Dalam antrean':j.status;
   row.append(text);
   if(j.status==='ready'){const btn=document.createElement('button');btn.type='button';btn.className='ghost';btn.textContent='Lihat hasil';btn.onclick=()=>{sdSelectedResult=j.id;sdShowPlayer(j);};row.append(btn);
-   const download=document.createElement('a');download.href=sdLiveBase()+'/jobs/'+j.id+'/media?download=1';download.download='aiide-'+j.id+'.mp4';download.textContent='Unduh MP4';row.append(download);
+   const download=document.createElement('a');download.href=sdLiveBase()+'/jobs/'+j.id+'/media?download=1';download.download='aragi-'+j.id+'.mp4';download.textContent='Unduh MP4';row.append(download);
    if(j.assetId){const library=document.createElement('button');library.type='button';library.className='ghost';library.textContent='Buka Aset';library.onclick=()=>openView('assets');row.append(library);}
    if(j.assetError)row.append(document.createTextNode('MP4 siap diunduh. Penyimpanan ke pustaka belum berhasil.'));
-   const attach=document.createElement('button');attach.dataset.admin='1';attach.type='button';attach.className='ghost';attach.textContent='Simpan ke Aset proyek aktif';attach.onclick=async()=>{attach.disabled=true;try{await api(`/api/aiide-video/jobs/${j.id}/attach`,{method:'POST',body:{}});await sdRefresh();await internalReload();await sdRenderLiveJobs();sdText('sd-live-status','Video tersimpan di Aset.');}catch(e){sdText('sd-live-status',studioError(e));}finally{attach.disabled=false;}};row.append(attach);}
+   const attach=document.createElement('button');attach.dataset.admin='1';attach.type='button';attach.className='ghost';attach.textContent='Simpan ke Aset proyek aktif';attach.onclick=async()=>{attach.disabled=true;try{await api(`/api/video/jobs/${j.id}/attach`,{method:'POST',body:{}});await sdRefresh();await internalReload();await sdRenderLiveJobs();sdText('sd-live-status','Video tersimpan di Aset.');}catch(e){sdText('sd-live-status',studioError(e));}finally{attach.disabled=false;}};row.append(attach);}
   else if(j.status==='download_pending'&&j.errorCode){const desc=document.createElement('small');desc.textContent=j.errorCode==='AIIDE_RESULT_HOST_NOT_APPROVED'?`Alamat hasil ${j.resultHost||''} belum diizinkan; verifikasi domain CDN sebelum mengaktifkan unduhan.`:sdLiveError(j.errorCode);row.append(desc);}
   else if(j.status==='failed'){text.textContent=j.errorCode==='AIIDE_INVALID_PARAMETER'?'Gagal · AIIDE menolak parameter permintaan':'Gagal di AIIDE';}
-  else if(j.status==='submission_unknown'){const desc=document.createElement('small');desc.textContent='Cek Task Logs di AIIDE; jangan klik Generate lagi.';row.append(desc);}
+  else if(j.status==='submission_unknown'){const desc=document.createElement('small');desc.textContent='Cek riwayat sebelum mengirim lagi.';row.append(desc);}
   if(data.managed){text.replaceWith(videoProgress(j));if(!['ready','waiting'].includes(j.status))for(const child of [...row.children].slice(1))child.remove();}
   list.append(row);
  }
@@ -685,76 +670,6 @@ $('image-from-plan').addEventListener('click',()=>{
  $('image-prompt').value=p.prompt;$('image-shot').value=p.shotId;updatePromptCount('image-prompt');$('image-status').textContent='Deskripsi dari '+p.shotId+' siap disunting.';
 });
 $('image-to-video').addEventListener('click',()=>{if(window.AragiImageStudio){window.AragiImageStudio.toVideo();return;}transferVideoPrompt($('image-prompt').value,'image-status');});
-// CP-012: Two independent encrypted key groups, with provider-aware dry-run routing.
-let keyPoolData=null;
-async function keyPoolsLoad(){
- await loadVideoControl();
- keyPoolData=await api('/api/key-pools');
- const target=$('pool-list');target.replaceChildren();
- const entries=keyPoolData.pools.flatMap(p=>p.keys);
- if(!entries.length){const p=document.createElement('p');p.className='hint';p.textContent='Belum ada kunci. Tambahkan kunci untuk mulai mengatur layanan.';target.append(p);}
- for(const key of entries){
-  const card=document.createElement('article');card.className='key-item';
-  const info=document.createElement('div');
-  const title=document.createElement('strong');title.textContent=key.label;
-  const quota=key.dailyLimit===null?'Mengikuti saldo dan batas AIIDE':`Sisa lokal: ${key.remaining}/${key.dailyLimit} permintaan`;
-  const sub=document.createElement('small');sub.textContent=`${key.group==='creative'?'Teks & Gambar':'Video'} · ${key.provider.toUpperCase()} · ${quota}`;
-  info.append(title,sub);
-  const actions=document.createElement('div');actions.className='key-item-actions';
-  const pill=document.createElement('span');pill.className='pill subtle';pill.textContent=key.enabled?'Aktif':'Nonaktif';
-  const toggle=document.createElement('button');toggle.className='ghost';toggle.type='button';toggle.textContent=key.enabled?'Matikan':'Aktifkan';
-  toggle.addEventListener('click',async()=>{try{await api('/api/key-pools/update',{method:'POST',body:{id:key.id,enabled:!key.enabled}});await keyPoolsLoad();await sdRenderLiveJobs();}catch(e){$('pool-message').textContent=e.message;}});
-  const remove=document.createElement('button');remove.className='ghost danger';remove.type='button';remove.textContent='Hapus';
-  remove.addEventListener('click',async()=>{if(!confirm(`Hapus kunci "${key.label}"?`))return;try{await api(`/api/key-pools/${key.id}`,{method:'DELETE'});await keyPoolsLoad();await sdRenderLiveJobs();}catch(e){$('pool-message').textContent=e.message;}});
-  if(['aiide','google','openai','yunhui','gway','hubmodel'].includes(key.provider)){
-   if(key.provider==='aiide'&&key.group==='creative'){const move=document.createElement('button');move.type='button';move.className='ghost';move.textContent='Pindahkan ke Video';move.onclick=async()=>{move.disabled=true;try{await api('/api/key-pools/move-to-video',{method:'POST',body:{keyId:key.id}});await keyPoolsLoad();await sdRenderLiveJobs();$('pool-message').textContent=videoLiveHelp(sdLiveConfiguration);}catch(e){$('pool-message').textContent=e.message;move.disabled=false;}};actions.append(move);}
-   const check=document.createElement('button');check.className='ghost';check.type='button';check.textContent='Periksa Koneksi';check.disabled=!key.enabled;
-   check.addEventListener('click',async()=>{
-    check.disabled=true;$('pool-message').textContent='Memeriksa katalog provider...';
-    try{const result=await api('/api/key-pools/test',{method:'POST',body:{keyId:key.id}});
-     $('pool-message').textContent=result.state==='connected'&&key.provider!=='aiide'?key.provider+' terhubung. Model terbaca: '+result.modelCount:result.state==='connected'?`Koneksi AIIDE terbaca. ${result.modelCount} model tersedia; ${result.matchingVideoModels.length} cocok dengan katalog video engine. Model akun: ${(result.modelIds||[]).join(', ')}. ${key.group==='creative'?'Key ini berada di Teks & Gambar; gunakan Pindahkan ke Video untuk routing video.':''} ${result.matchingVideoModels.length?'Profil video cocok; kesiapan mengikuti kelompok dan kuota.':'Profil video belum cocok; generate video tetap terkunci.'} Studio Gambar: ${(result.modelIds||[]).includes('gpt-image-2')?'GPT Image 2 tersedia; periksa API di Studio Gambar.':'Belum ada profil gambar yang didukung.'} Saldo dan keberhasilan generate belum diverifikasi.`:result.state==='rejected'?'Key ditolak atau tidak memiliki izin membaca katalog. Generate tetap nonaktif.':'Penyedia membatasi request. Tunggu sebelum memeriksa lagi; tidak ada generate baru.';
-    }catch(e){const message={KEY_CHECK_COOLDOWN:'Tunggu 30 detik sebelum memeriksa key yang sama.',KEY_CHECK_UNAVAILABLE:'Koneksi provider belum dapat diperiksa. Key tidak dinyatakan valid atau gagal.',KEY_CHECK_REDIRECT_REFUSED:'Penyedia mengalihkan alamat. Pemeriksaan dihentikan agar key tidak dikirim ke host lain.'};$('pool-message').textContent=message[e.message]||'Pemeriksaan belum berhasil. Tidak ada generate yang dijalankan.';}
-    finally{check.disabled=!key.enabled;await sdRenderLiveJobs();}
-   });actions.append(check);
-  }
-  actions.append(pill,toggle,remove);card.append(info,actions);target.append(card);
- }
- const group=$('pool-preview-group').value,policy=keyPoolData.pools.find(p=>p.id===group);
- if(policy)$('pool-strategy').value=policy.strategy;
- window.AragiLang?.apply();
-}
-$('keypool-form').addEventListener('submit',async(event)=>{
- event.preventDefault();const submitButton=event.currentTarget.querySelector('button[type=submit]');if(submitButton.disabled)return;submitButton.disabled=true;$('pool-message').textContent='Menyimpan dan memeriksa key...';const secret=$('pool-secret').value.trim();
- const body=$('pool-advanced').open?{group:$('pool-group').value,provider:$('pool-provider').value,
-   label:$('pool-label').value.trim()||$('pool-provider').value.toUpperCase()+' '+($('pool-group').value==='video'?'Video':'Creative'),secret,dailyLimit:Number($('pool-limit').value),priority:Number($('pool-priority').value),enabled:true}:{secret,...($('quick-provider').value?{provider:$('quick-provider').value}:{})};
- let saved=false;
- try{const result=await api('/api/key-pools',{method:'POST',body});saved=true;$('pool-secret').value='';$('quick-provider').value='';$('quick-choice').hidden=true;
-  $('pool-label').value='';await keyPoolsLoad();await sdRenderLiveJobs({selectAvailableModel:true});
-  const connection=result.connection;
-  const diagnosis=!connection?'Penyedia ini belum memiliki pemeriksaan otomatis.':connection.state==='connected'&&result.key.provider!=='aiide'?result.key.provider+' terhubung. Model terbaca: '+connection.modelCount+'.':connection.state==='connected'?`Koneksi AIIDE terbaca: ${connection.matchingVideoModels.length} model video didukung.`:connection.state==='rejected'?'Key ditolak penyedia. Periksa atau ganti key.':connection.state==='rate_limited'?'Penyedia membatasi pemeriksaan. Coba Periksa Koneksi nanti.':'Koneksi belum dapat diverifikasi. Coba Periksa Koneksi nanti.';
-  $('pool-message').textContent='Key tersimpan. '+diagnosis+' '+(result.key.group==='video'&&result.key.provider==='aiide'?videoLiveHelp(sdLiveConfiguration):'Belum ada generate yang dikirim.');
- }catch(e){if(e.message==='KEY_PROVIDER_REQUIRED'){
-   $('quick-choice').hidden=false;$('quick-provider').focus();$('pool-message').textContent='Pilih penerbit key lalu klik Tambahkan Kunci. Key masih di perangkat ini.';return;
-  }$('pool-message').textContent=saved?'Key sudah tersimpan; status belum dapat dimuat. Klik Muat ulang.':`Gagal menyimpan: ${e.message}`;}finally{submitButton.disabled=false;}
-});
-$('pool-group').addEventListener('change',()=>{$('pool-provider').value='aiide';});
-$('pool-preview-group').addEventListener('change',()=>{
- $('pool-preview-provider').value='aiide';
- const policy=keyPoolData?.pools.find(p=>p.id===$('pool-preview-group').value);
- if(policy)$('pool-strategy').value=policy.strategy;
-});
-$('pool-policy-save').addEventListener('click',async()=>{
- try{await api('/api/key-pools/policy',{method:'POST',body:{group:$('pool-preview-group').value,strategy:$('pool-strategy').value}});
- $('pool-preview-result').textContent='Aturan pemilihan kunci berhasil disimpan.';await keyPoolsLoad();
- }catch(e){$('pool-preview-result').textContent=e.message;}
-});
-$('pool-check').addEventListener('click',async()=>{
- try{const data=await api('/api/key-pools/preview',{method:'POST',body:{group:$('pool-preview-group').value,provider:$('pool-preview-provider').value}});
- $('pool-preview-result').textContent=data.selected?`Pilihan: ${data.selected.label} (${data.selected.dailyLimit===null?'mengikuti batas AIIDE':data.selected.remaining+' permintaan lokal tersisa'}). Ini hanya simulasi.`:'Belum ada kunci aktif dengan kuota lokal untuk penyedia tersebut.';
- }catch(e){$('pool-preview-result').textContent=e.message;}
-});
-$('pool-reload').addEventListener('click',()=>keyPoolsLoad().catch(e=>{$('pool-message').textContent=e.message;}));
-
 function publicEventLabel(text){
  if(text.startsWith('Story +'))return 'Rencana karya disiapkan';
  if(text.startsWith('Demo plan'))return 'Rencana ditinjau';
@@ -768,26 +683,19 @@ function publicEventLabel(text){
 // CP-014: TTS Studio — independent credential, backend validation and optional one-shot paid speech.
 // AIIDE voice support is held until its speech endpoint is explicitly verified; never infer it from chat models.
 let ttsLastReady=null;
-function ttsInput(){return {provider:$('tts-provider').value,language:$('tts-language').value,voice:$('tts-voice').value,speed:Number($('tts-speed').value),text:$('tts-text').value};}
+function ttsInput(){return {...(adminView()?{provider:$('tts-provider').value}:{}),language:$('tts-language').value,voice:$('tts-voice').value,speed:Number($('tts-speed').value),text:$('tts-text').value};}
 function ttsMessage(message){$('tts-message').textContent=message;}
 async function ttsLoad(){
  const data=await api('/api/tts/status');
- if(!adminView()){
-  const ready=data.providers.find(p=>p.configured&&p.liveAvailable)||data.providers.find(p=>p.configured);
-  if(ready)$('tts-provider').value=ready.id;
- }
- const provider=$('tts-provider').value;
- const configuration=data.providers.find(p=>p.id===provider);
- const keyConfiguration=data.providers.find(p=>p.id===$('tts-key-provider').value);
+ const configuration=adminView()?data.providers.find(p=>p.id===$('tts-provider').value):{configured:data.available,liveAvailable:data.available};
  $('tts-generate').hidden=false;
- $('tts-generate').disabled=!(configuration?.liveAvailable&&configuration?.configured);
+ $('tts-generate').disabled=!(configuration?.liveAvailable&&configuration?.configured&&data.usedToday<data.maxDaily);
  $('tts-output-note').textContent=configuration?.liveAvailable&&configuration?.configured?'Hasil suara akan muncul setelah berhasil dibuat.':'Pembuatan audio sedang nonaktif. Kamu tetap bisa menyimpan draf narasi.';
- $('tts-key-message').textContent=keyConfiguration?.configured?'Kunci TTS tersimpan. Tidak ditampilkan kembali.':'Belum ada kunci untuk penyedia suara ini.';
  const container=$('tts-history');container.replaceChildren();
  if(!data.jobs.length){const p=document.createElement('p');p.className='hint';p.textContent='Belum ada narasi tersimpan.';container.append(p);return;}
  for(const job of data.jobs){
    const card=document.createElement('div');card.className='sd-job';
-   const label=document.createElement('strong');label.textContent=`${job.provider.toUpperCase()} · ${job.voice} · ${job.characters} karakter`;
+   const label=document.createElement('strong');label.textContent=`${job.provider?job.provider.toUpperCase():'Narasi'} · ${job.voice} · ${job.characters} karakter`;
    const meta=document.createElement('small');meta.textContent=`${job.createdAt} · ${job.status}`;
    card.append(label,meta);
    if(job.status==='draft'){
@@ -804,7 +712,7 @@ async function ttsLoad(){
 async function ttsOpenDraft(id){
  const {draft}=await api(`/api/tts/jobs/${id}/draft`);
  if($('tts-text').value.trim()&&$('tts-text').value!==draft.input.text&&!confirm('Buka draf ini? Narasi yang belum disimpan akan diganti.'))return;
- $('tts-provider').value=draft.input.provider;$('tts-language').value=draft.input.language;
+ if(adminView())$('tts-provider').value=draft.input.provider;$('tts-language').value=draft.input.language;
  $('tts-voice').value=draft.input.voice;$('tts-speed').value=String(draft.input.speed);$('tts-text').value=draft.input.text;
  await ttsLoad();ttsMessage('Draf suara dimuat. Periksa narasi sebelum melanjutkan.');
 }
@@ -814,28 +722,21 @@ function ttsShowAudio(id){
  $('tts-download').href=url;$('tts-download').hidden=false;$('tts-attach').hidden=false;
  $('tts-output-note').textContent='Audio tersedia. Dengarkan sebelum digunakan sebagai narasi.';
 }
-$('tts-provider').addEventListener('change',()=>ttsLoad().catch(e=>ttsMessage(e.message)));
+$('tts-provider')?.addEventListener('change',()=>ttsLoad().catch(e=>ttsMessage(e.message)));
 $('tts-preview').addEventListener('click',async()=>{try{const info=await api('/api/tts/preview',{method:'POST',body:ttsInput()});ttsMessage(`Naskah valid · ${info.characters} karakter · ${info.voice} · Belum ada biaya.`);}catch(e){ttsMessage(`Periksa naskah: ${e.message}`);}});
 $('tts-draft').addEventListener('click',async()=>{try{await api('/api/tts/draft',{method:'POST',body:ttsInput()});ttsMessage('Draf suara berhasil disimpan. Tidak ada permintaan berbayar.');await ttsLoad();}catch(e){ttsMessage(`Tidak dapat menyimpan: ${e.message}`);}});
-$('tts-key-provider').onchange=()=>ttsLoad().catch(e=>sdText('tts-key-message',e.message));
-$('tts-key-form').addEventListener('submit',async(event)=>{
- event.preventDefault();const slot=$('tts-key-provider').value==='aiide'?'voice_aiide':'voice';const secret=$('tts-key').value;
- $('tts-key').value='';
- try{await api('/api/keys',{method:'POST',body:{slot,secret}});await ttsLoad();$('tts-key-message').textContent='Kunci berhasil disimpan secara terenkripsi. Belum ada biaya.';}catch(e){$('tts-key-message').textContent=`Gagal menyimpan: ${e.message}`;}
-});
 $('tts-generate').addEventListener('click',async()=>{
- const status=await api('/api/tts/status').catch(()=>null);const p=status?.providers?.find(x=>x.id===$('tts-provider').value);
+ const status=await api('/api/tts/status').catch(()=>null);const p=adminView()?status?.providers?.find(x=>x.id===$('tts-provider').value):{configured:status?.available,liveAvailable:status?.available};
  if(!p?.configured){ttsMessage('Studio Suara belum tersedia. Hubungi admin untuk mengaktifkannya.');return;}
  if(!p.liveAvailable){ttsMessage('TTS live belum aktif atau kemampuan penyedia belum diverifikasi. Draf dapat disimpan tanpa biaya.');return;}
  if(status.usedToday>=status.maxDaily){ttsMessage('Batas tes TTS lokal hari ini tercapai. Jangan mengulang permintaan yang statusnya belum pasti.');return;}
  try{await api('/api/tts/preview',{method:'POST',body:ttsInput()});}catch(e){ttsMessage(`Periksa naskah: ${e.message}`);return;}
- if(!window.aragiCredits?.enabled&&!confirm('Ini akan membuat SATU request TTS berbayar. Biaya mengikuti provider. Lanjutkan?'))return;
+ if(!window.aragiCredits?.enabled&&!confirm('Ini akan membuat SATU request TTS berbayar. Biaya mengikuti pemakaian. Lanjutkan?'))return;
  $('tts-generate').disabled=true;
  try{const r=await api('/api/tts/generate',{method:'POST',body:{input:ttsInput(),consent:'I_ACCEPT_PROVIDER_CHARGES'}});
   if(r.job.status==='ready'){ttsShowAudio(r.job.id);ttsMessage('Narasi selesai dan siap diputar.');}
-  else ttsMessage(`Status: ${r.job.status}. Jangan ulang request bila hasilnya belum pasti; cek dashboard provider.`);
-  await ttsLoad();
- }catch(e){ttsMessage(`TTS ditolak: ${e.message}`);}finally{$('tts-generate').disabled=false;}
+  else ttsMessage(`Status: ${r.job.status}. Jangan ulang request bila hasilnya belum pasti; cek riwayat pekerjaan.`);
+ }catch(e){ttsMessage(`TTS ditolak: ${e.message}`);}finally{await ttsLoad().catch(()=>{$('tts-generate').disabled=true;});}
 });
 $('tts-attach').addEventListener('click',async()=>{
  if(!ttsLastReady)return;
@@ -843,7 +744,7 @@ $('tts-attach').addEventListener('click',async()=>{
  catch(e){ttsMessage(`Gagal menambahkan audio: ${e.message}`);}
 });
 
-$('sd-test').addEventListener('click',async()=>{const b=$('sd-test');b.disabled=true;try{const result=await api('/api/aiide-video/test',{method:'POST',body:sdInput()});$('sd-request').textContent=JSON.stringify({checks:result.checks,mode:result.plan.mode,model:result.plan.model,missingPublicReferences:result.plan.missingReferences.length,outboundRequests:0,paidCalls:0,liveVerified:false},null,2);sdText('sd-plan-status','LULUS TES LOKAL · 0 request provider · belum menghasilkan video AI.'+(result.plan.missingReferences.length?' Referensi dapat dipakai lokal; jalur live kelak membutuhkan alamat publik/aset AIIDE.':''));}catch(e){sdText('sd-plan-status',studioError(e));}finally{b.disabled=false;}});
+$('sd-test').addEventListener('click',async()=>{const b=$('sd-test');b.disabled=true;try{const result=await api('/api/video/test',{method:'POST',body:sdInput()});$('sd-request').textContent=JSON.stringify({checks:result.checks,mode:result.plan.mode,model:result.plan.model,missingPublicReferences:result.plan.missingReferences.length,outboundRequests:0,paidCalls:0,liveVerified:false},null,2);sdText('sd-plan-status','LULUS TES LOKAL · 0 request provider · belum menghasilkan video AI.'+(result.plan.missingReferences.length?' Referensi dapat dipakai lokal; jalur live kelak membutuhkan alamat publik/aset AIIDE.':''));}catch(e){sdText('sd-plan-status',studioError(e));}finally{b.disabled=false;}});
 
 $('change-password').addEventListener('submit',async event=>{
  event.preventDefault();
@@ -859,11 +760,10 @@ $('change-password').addEventListener('submit',async event=>{
  }finally{button.disabled=false;}
 });
 
-$('pool-secret').addEventListener('input',()=>{$('quick-provider').value='';$('quick-choice').hidden=true;});
 
 async function transferWorkflowClip(input){
- await api('/api/aiide-video/preview',{method:'POST',body:input});
- $('sd-provider').value='aiide'; await sdLoad();
+ await api('/api/video/preview',{method:'POST',body:input});
+ await sdLoad();
  $('sd-model').value=input.model; sdChosen=[]; sdRevise();$('sd-mode').value=input.mode;sdRevise();
  sdChosen=input.assets.map(ref=>({...ref}));
  for(const [field,value]of Object.entries({'sd-prompt':input.prompt,'sd-ratio':input.ratio,'sd-resolution':input.resolution,'sd-duration':input.duration}))$(field).value=String(value);

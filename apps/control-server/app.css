@@ -232,3 +232,23 @@ body.signed-out :is(#page-title,#page-subtitle,#authbadge){display:none}
 .credit-table table{width:100%;border-collapse:collapse}
 .credit-table :is(th,td){padding:.55rem;text-align:left;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
 #credit-admin summary{cursor:pointer;padding:.8rem 0}
+
+.sidebar .aragi-mark{display:flex;width:100%;justify-content:center;align-items:center;padding-inline:0}
+.job-prices{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,195px),1fr));gap:8px;margin-bottom:1rem}
+.job-prices article{padding:12px;border:1px solid var(--line);border-radius:8px}
+.job-prices strong,.job-prices small{display:block}
+.job-prices small{color:var(--muted);font-size:.83rem;overflow-wrap:anywhere}
+#keypool-form{max-width:780px}
+#pool-advanced[hidden]{display:none}
+@media(max-width:640px){
+  main,.view-section,.credit-form,.credit-table,#keypool-form{min-width:0;max-width:100%}
+  .credit-form,#keypool-form .work-row{grid-template-columns:1fr}
+  #keypool-form :is(button,input,select),.credit-form :is(button,select,input:not([type=checkbox])){min-height:44px}
+  #keypool-form .work-actions{flex-wrap:wrap}
+  #keypool-form .work-actions button{flex:1 1 150px}
+}
+@media(max-width:640px){
+  #credentials .key-manager-panel,#route-form,#route-form label{min-width:0;max-width:100%}
+  #route-form .work-row{grid-template-columns:minmax(0,1fr)}
+  #route-form :is(select,input):not([type=checkbox]){min-width:0;max-width:100%;width:100%}
+}

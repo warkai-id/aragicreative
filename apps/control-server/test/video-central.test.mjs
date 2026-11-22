@@ -133,9 +133,21 @@ test("central HTTP queue with two operators, duplicate tabs, durable FIFO, scope
     });
   assert.equal((await configure({})).status, 200);
   assert.equal((await configure({ provider: "hubmodel" })).status, 422);
+  const prices=(await a("/api/credits/prices")).data;
+  const videoOffer=prices.offers.find(o=>o.studio==="video" && o.resolution==="720p");
+  assert.equal(videoOffer.estimate,15152);
+  assert.equal(videoOffer.cap,15000);
+  assert.deepEqual([videoOffer.maxImages,videoOffer.maxVideos,videoOffer.maxAudios],[30,10,10]);
+  assert.doesNotMatch(JSON.stringify(prices),/yunhui|seedance|gway|hubmodel|aiide/i);
+  const options=(await a("/api/video/catalog")).data.models;
+  assert(options.some(m=>m.id===videoOffer.model));
+  const preflight=await a("/api/video/preview",{...input("Camera follows the actor"),model:videoOffer.model});
+  assert.equal(preflight.status,200);
+  assert.equal(preflight.data.quote,15000);
+  assert.equal(posts.length,0);
   const submit = (client, prompt, actionId) =>
     client("/api/aiide-video/submit", {
-      input: input(prompt),
+      input: {...input(prompt),model:videoOffer.model},
       consent,
       actionId,
       expectedQuote:15000,

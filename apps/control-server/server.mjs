@@ -1,3 +1,4 @@
+import {operatorView,researchPrice} from './operator-view.mjs';
 import {warkaiBridge} from './warkai-previz.mjs';
 import {previzTargets,planPreviz} from './previz-plan.mjs';
 import {productionAccounts} from './production-accounts.mjs';
@@ -65,7 +66,7 @@ export function createLocalConsole({googleAuth=createGoogleAuth(),host='127.0.0.
  const keyConnection=createProviderConnectionTester({keyPools,fetchImpl:keyTestFetchImpl});
  const seedance=createSeedanceLocalStore({root:assetRoot||resolve(dirname(vaultFile),'seedance-assets')});
  const live=createLocalLiveEngine({root:resolve(dirname(vaultFile),'live-video'),loadApiKey:()=>vault.getForServerOnly('volcengine_las'),fetchImpl:liveFetchImpl,enabled:liveEnabled,capabilityVerified,maxDaily:1});
- const aiideVideo=createAiideVideoEngine({creditLedger:billing,root:resolve(dirname(vaultFile),'aiide-video'),managed:managedVideo,catalogFetch:keyTestFetchImpl,channelFetch,channelMediaHosts,keyPool:keyPools,activation,fetchImpl:aiideVideoFetchImpl,enabled:aiideVideoEnabled,capabilityVerified:aiideVideoCapabilityVerified,readOnlyEnabled:aiideReadOnlyEnabled,allowedMediaHosts:aiideMediaHosts,archiveVideo:async(path,id,projectId)=>seedance.addAsset(await readFile(path),'aiide-'+id+'.mp4',{projectId,generatedJobId:id}),resolveAsset:id=>seedance.resolveAsset(id),maxDaily:1});
+ const aiideVideo=createAiideVideoEngine({creditLedger:billing,root:resolve(dirname(vaultFile),'aiide-video'),managed:managedVideo,catalogFetch:keyTestFetchImpl,channelFetch,channelMediaHosts,keyPool:keyPools,activation,fetchImpl:aiideVideoFetchImpl,enabled:aiideVideoEnabled,capabilityVerified:aiideVideoCapabilityVerified,readOnlyEnabled:aiideReadOnlyEnabled,allowedMediaHosts:aiideMediaHosts,archiveVideo:async(path,id,projectId)=>seedance.addAsset(await readFile(path),'aragi-'+id+'.mp4',{projectId,generatedJobId:id}),resolveAsset:id=>seedance.resolveAsset(id),maxDaily:1});
  const studioCapabilities=createStudioCapabilities({keyPools,fetchImpl:keyTestFetchImpl,allowVideoKey:()=>!managedVideo||aiideVideo.sharesCreativeKey()});
  const tts=createLocalTtsEngine({root:resolve(dirname(vaultFile),'tts-audio'),loadApiKey:slot=>vault.getForServerOnly(slot),fetchImpl:ttsFetchImpl,enabled:ttsEnabled,capabilityVerified:ttsCapabilityVerified,aiideCapabilityVerified:aiideTtsCapabilityVerified,maxDaily:1});
  function creativeWorkspace(root, assets, ownerId=null){
@@ -135,11 +136,43 @@ export function createLocalConsole({googleAuth=createGoogleAuth(),host='127.0.0.
    return {csrf,cookie:`aragi_session=${id}; HttpOnly; SameSite=Strict; Path=/; Max-Age=3600${secure?'; Secure':''}`};
  }
  const security={ 'cache-control':'no-store, max-age=0','x-content-type-options':'nosniff','x-frame-options':'DENY','referrer-policy':'no-referrer','permissions-policy':'camera=(), microphone=(), geolocation=()', 'content-security-policy':"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' blob:; media-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"};
+ const presentation=operatorView(vaultKey);
+ async function voiceRoute(){
+  const state=await tts.list();
+  return (state.providers.find(p=>p.liveAvailable&&p.configured)||state.providers.find(p=>p.configured)||state.providers[0]).id;
+ }
+ async function studioPrices(owner,images,project,admin){
+  const live=await videoStatus(owner,true),policy=aiideVideo.control(),rates=credits.rates();
+  const quote=(studio,provider,model)=>rates.find(r=>r.studio===studio&&r.provider===provider&&r.model===model);
+  const list=[];
+  for(const m of [...aiideVideoCatalog().models,...profiles]){
+   if(!live.enabled||!live.availableModels.includes(m.id))continue;
+   const route=policy.routes.find(r=>r.id===m.provider);
+   for(const resolution of m.resolutions){
+    const info={model:m.id,resolution,ratios:m.ratioOptions,audioSeconds:m.maxAudios&&m.family!=='external'?30:null,cap:route.quote,estimate:researchPrice(m.id,resolution),maxImages:m.maxImages,maxVideos:m.maxVideos,maxAudios:m.maxAudios,minSeconds:Math.max(4,m.minDuration),maxSeconds:m.maxDuration,referenceSeconds:['seedance','sora'].includes(m.family)?15:null};
+    list.push({studio:'video',...info});
+    if(m.provider==='aiide'&&(m.modes.includes('image_to_video')||m.modes.includes('reference')&&m.maxVideos))list.push({studio:'motion',...info,maxImages:1,maxVideos:m.maxVideos&&m.modes.includes('reference')?1:0,maxAudios:0});
+   }
+  }
+  const image=await images.status(project);
+  for(const m of image.models.filter(m=>image.enabled&&image.availableModels.includes(m.id))){
+   list.push({studio:'image',model:m.id,cap:quote('image','aiide',m.id)?.cap??null,maxImages:m.maxReferences,size:m.sizes.join(' / ')});
+  }
+  const speech=await tts.list(),voices=speech.providers.filter(p=>p.liveAvailable&&p.configured);
+  for(const voice of admin?voices:voices.slice(0,1)){const rate=quote('voice',voice.id,'gpt-4o-mini-tts');list.push({studio:'voice',...(admin?{provider:voice.id}:{}),cap:rate?.cap??null,block:rate?.basis==='characters'?rate.block:null});}
+  if(activation){
+   const available=(await studioCapabilities.status()).catalogModels??[];
+   for(const r of rates.filter(r=>r.studio==='workflow'&&r.provider==='aiide'&&available.includes(r.model)))list.push({studio:'workflow',model:r.model,cap:r.cap});
+  }
+  list.push({studio:'previz',cap:0});
+  return list;
+ }
  const server=http.createServer(async(req,res)=>{
-  const send=(status,payload,extra={})=>{res.writeHead(status,{'content-type':'application/json; charset=utf-8',...security,...extra});res.end(JSON.stringify(payload));};
+  const currentSession=session(req),operator=currentSession?.role==='operator';
+  const send=(status,payload,extra={})=>{res.writeHead(status,{'content-type':'application/json; charset=utf-8',...security,...extra});res.end(JSON.stringify(operator?presentation.serialize(payload):payload));};
   const fail=(status,code)=>send(status,{error:code});
   try{
-   const u=new URL(req.url,'http://localhost');const p=u.pathname;
+   const u=new URL(req.url,'http://localhost');const p=u.pathname.replace(/^\/api\/video(?=\/|$)/,'/api/aiide-video').replace(/^\/api\/media(?=\/|$)/,'/api/seedance');
    const hostHeader=req.headers.host??'';const publicRequest=external&&hostHeader===external.host;if(!publicRequest&&!originSet.has(`http://${hostHeader}`))return fail(403,'HOST_DENIED');
    if(req.method!=='GET'&&req.method!=='HEAD'){
      if(!req.headers.origin||(publicRequest?req.headers.origin!==external.origin:!originSet.has(req.headers.origin))||!['same-origin','none',undefined].includes(req.headers['sec-fetch-site']))return fail(403,'ORIGIN_DENIED');
@@ -153,9 +186,16 @@ export function createLocalConsole({googleAuth=createGoogleAuth(),host='127.0.0.
    const readJson=async(maxBytes=12_000)=>{
      if(!req.headers['content-type']?.startsWith('application/json'))throw Object.assign(Error('BAD_CONTENT_TYPE'),{status:415});
      const arr=[];let size=0;for await(const c of req){size+=c.length;if(size>maxBytes)throw Object.assign(Error('BODY_TOO_LARGE'),{status:413});arr.push(c);}
-     try {return JSON.parse(Buffer.concat(arr).toString('utf8'));}catch{throw Object.assign(Error('BAD_JSON'),{status:400});}
+     let data;try{data=JSON.parse(Buffer.concat(arr).toString('utf8'));}catch{throw Object.assign(Error('BAD_JSON'),{status:400});}
+     return operator?presentation.input(data):data;
    };
-   if(req.method==='GET'&&p==='/'){res.writeHead(200,{'content-type':'text/html; charset=utf-8',...security});res.end(await readFile(join(dir,'ui.html')));return;}
+   if(req.method==='GET'&&p==='/'){res.writeHead(200,{'content-type':'text/html; charset=utf-8',...security});const template=await readFile(join(dir,'ui.html'),'utf8');
+     res.end(currentSession?.role==='admin'?template:template.replace(/<!-- admin:start -->[\s\S]*?<!-- admin:end -->/g,''));
+     return;}
+   if(req.method==='GET'&&p==='/admin-keys.js'){
+     if(currentSession?.role!=='admin')return fail(403,'ADMIN_REQUIRED');
+     res.writeHead(200,{'content-type':'text/javascript; charset=utf-8',...security});res.end(await readFile(join(dir,'admin-keys.js')));return;
+   }
    if(req.method==='GET'&&p==='/aragi-logo.png'){res.writeHead(200,{'content-type':'image/png',...security});res.end(await readFile(resolve(dir,'../web/public/aragi-logo.png')));return;}
    if(req.method==='GET'&&p==='/app.css'){res.writeHead(200,{'content-type':'text/css; charset=utf-8',...security});res.end(await readFile(join(dir,'app.css')));return;}
    if(req.method==='GET'&&p==='/i18n.js'){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8',...security});res.end(await readFile(join(dir,'i18n.js')));return;}
@@ -172,7 +212,7 @@ export function createLocalConsole({googleAuth=createGoogleAuth(),host='127.0.0.
    if(req.method==='GET'&&/^\/workflow-(cinematic-ui|visual|diagram)\.mjs$/.test(p)){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8',...security});res.end(await readFile(join(dir,p.slice(1))));return;}
    if(req.method==='GET'&&p==='/workflow-cinematic.css'){res.writeHead(200,{'content-type':'text/css; charset=utf-8',...security});res.end(await readFile(join(dir,'workflow-cinematic.css')));return;}
    if(req.method==='GET'&&/^\/workflow-styles\/[a-z0-9-]+\.jpg$/.test(p)){res.writeHead(200,{'content-type':'image/jpeg',...security});res.end(await readFile(join(dir,'workflow-styles',p.split('/').at(-1))));return;}
-   const s=session(req);
+   const s=currentSession;
    const member=s?.role==='operator';
    const {workspace,production,images,workflow,root:creativeRoot}=member?await forOperator(s.ownerId):adminWorkspace;
    const reserveCredit=billing&&((id,spec,cap)=>billing.hold(id,s.ownerId,spec,cap));
@@ -223,12 +263,13 @@ export function createLocalConsole({googleAuth=createGoogleAuth(),host='127.0.0.
    if(s.interfaceMode==='user'&&/^\/api\/(keys|key-pools|video-control|team|studio|demo|project-package|aiide-video\/import)(?:\/|$)/.test(p))return fail(403,'ADMIN_REQUIRED');
    if(p.startsWith('/api/credits/')){
      if(!credits)return fail(409,'CREDIT_UNAVAILABLE');
+     if(req.method==='GET'&&p==='/api/credits/prices')return send(200,{offers:await studioPrices(s.ownerId,images,await currentProject(),!operator)});
      if(req.method==='GET'&&p==='/api/credits/me')return send(200,credits.statement(s.ownerId));
      if(req.method==='POST'&&p==='/api/credits/request'){credits.request(s.ownerId,await readJson(1024));return send(201,{ok:true});}
      if(req.method==='POST'&&p==='/api/credits/estimate'){
        const body=await readJson(16000);
        let spec;
-       if(body.studio==='voice'){const plan=tts.preview(body.input);spec={studio:'voice',provider:plan.provider,model:plan.model,quantity:plan.characters};}
+       if(body.studio==='voice'){if(operator)body.input={...body.input,provider:await voiceRoute()};const plan=tts.preview(body.input);spec={studio:'voice',provider:plan.provider,model:plan.model,quantity:plan.characters};}
        else if(['image','workflow'].includes(body.studio)&&typeof body.model==='string')spec={studio:body.studio,provider:'aiide',model:body.model};
        else return fail(422,'CREDIT_INVALID');
        return send(200,{cap:credits.estimate(spec),available:credits.balance(s.ownerId).available});
@@ -350,12 +391,12 @@ export function createLocalConsole({googleAuth=createGoogleAuth(),host='127.0.0.
      if(data.rubric.length!==10)return fail(422,'WORKFLOW_RUBRIC_REQUIRED');
      const result=await runWorkflowLlm({checkCredit:checkAnalysis,observeCredit:observeAnalysis,reserveCredit:reserveAnalysis,data,operation:'qc',model:body.model,keyPools,activation,creativeCapabilities:managedVideo?studioCapabilities:null,fetchImpl:workflowLlmFetchImpl,consent:body.consent});
      data=validateWorkflow({...data,scores:result.scores,hardChecks:result.hardChecks,qcSource:'aiide'});
-    }else if(body.mode==='aiide'){
+    }else if(['aiide','studio'].includes(body.mode)){
      const result=await runWorkflowLlm({checkCredit:checkAnalysis,observeCredit:observeAnalysis,reserveCredit:reserveAnalysis,data,operation:'analyse',model:body.model,keyPools,activation,creativeCapabilities:managedVideo?studioCapabilities:null,fetchImpl:workflowLlmFetchImpl,consent:body.consent});
      data=validateWorkflow(reconcileWorkflowReferences(data,{...data,assets:result.assets,scenes:result.scenes,shots:result.shots,hardGoals:result.hardGoals,scores:[],hardChecks:[],qcSource:null}));
     }else data=validateWorkflow(localWorkflowPlan(data));
     if(!workflowTimeline(data).valid)return fail(422,'WORKFLOW_DURATION_MISMATCH');
-    return send(200,await edit(()=>workflow.save({...body,data,note:body.operation==='qc'?'Review QC AIIDE':body.mode==='aiide'?'Mapping AIIDE':'Kerangka mapping lokal'})));
+    return send(200,await edit(()=>workflow.save({...body,data,note:body.operation==='qc'?'Review QC AIIDE':['aiide','studio'].includes(body.mode)?'Mapping AIIDE':'Kerangka mapping lokal'})));
     }finally{workflowOperations.delete(operationKey);}
 
    }
@@ -377,7 +418,7 @@ export function createLocalConsole({googleAuth=createGoogleAuth(),host='127.0.0.
     return send(201,{state:await edit(()=>workflow.save({...body,data,note:'Lampiran dokumen'})),text});
    }
    if(req.method==='GET'&&p==='/api/workflow/export'){
-    const data=await workflow.state(),body=JSON.stringify({kind:'studio.workflow-draft',version:1,project:data.data},null,2);
+    const data=await workflow.state(),body=JSON.stringify({kind:'studio.workflow-draft',version:1,project:operator?presentation.serialize(data.data):data.data},null,2);
     res.writeHead(200,{'content-type':'application/json; charset=utf-8','content-disposition':'attachment; filename="workflow-draft.json"',...security});res.end(body);return;
    }
    if(req.method==='GET'&&p==='/api/workspace'){const saved=await workspace.read();return send(200,{saved,currentInputHash:saved?.workspace?.input?portableHash(saved.workspace.input):null});}
@@ -388,7 +429,7 @@ export function createLocalConsole({googleAuth=createGoogleAuth(),host='127.0.0.
      return send(200,{workspace:saved,currentInputHash:portableHash(saved.input)});
    }
    if(req.method==='GET'&&p==='/api/workspace/export'){
-     const data=await workspace.exportPortable();const body=JSON.stringify(data);
+     const data=await workspace.exportPortable();const body=JSON.stringify(operator?presentation.serialize(data):data);
      res.writeHead(200,{'content-type':'application/json; charset=utf-8','content-disposition':'attachment; filename="aragi-proyek.json"','content-length':Buffer.byteLength(body),...security});res.end(body);return;
    }
    if(req.method==='POST'&&p==='/api/workspace/import'){
@@ -397,11 +438,12 @@ export function createLocalConsole({googleAuth=createGoogleAuth(),host='127.0.0.
    }
    if(req.method==='GET'&&p==='/api/image/status'){const s=await images.status(await currentProject());return send(200,{...s,liveAvailable:s.enabled&&s.availableModels.length>0,paidCalls:false});}
    if(req.method==='GET'&&p==='/api/seedance/catalog')return send(200,seedanceCatalog());
-   if(req.method==='GET'&&p==='/api/tts/status'){const state=await tts.list(),projectId=await currentProject();state.jobs=state.jobs.filter(j=>(!member&&!j.projectId)||j.projectId===projectId);return send(200,state);}
-   if(req.method==='POST'&&p==='/api/tts/preview')return send(200,tts.preview(await readJson(16000)));
-   if(req.method==='POST'&&p==='/api/tts/draft')return send(201,{job:await tts.draft(await readJson(16000),{projectId:await currentProject()})});
+   if(req.method==='GET'&&p==='/api/tts/status'){const state=await tts.list(),projectId=await currentProject();state.jobs=state.jobs.filter(j=>(!member&&!j.projectId)||j.projectId===projectId);if(operator){const selected=state.providers.find(p=>p.liveAvailable&&p.configured)||state.providers.find(p=>p.configured)||state.providers[0];return send(200,{enabled:state.enabled,available:selected.configured&&selected.liveAvailable,maxDaily:state.maxDaily,usedToday:state.usedToday,jobs:state.jobs});}return send(200,state);}
+   const speechInput=async()=>{const input=await readJson(16000);if(operator)input.provider=await voiceRoute();return input;};
+   if(req.method==='POST'&&p==='/api/tts/preview')return send(200,tts.preview(await speechInput()));
+   if(req.method==='POST'&&p==='/api/tts/draft')return send(201,{job:await tts.draft(await speechInput(),{projectId:await currentProject()})});
    if(req.method==='GET'&&/^\/api\/tts\/jobs\/[a-f0-9]{24}\/draft$/.test(p))return send(200,{draft:await tts.readDraft(p.split('/')[4])});
-   if(req.method==='POST'&&p==='/api/tts/generate')return send(201,{job:await tts.generate(await readJson(16000),{projectId:await currentProject(),reserveCredit,releaseCredit:billing?.release,observeCredit:billing&&((id,data)=>credits.observe(id,data))})});
+   if(req.method==='POST'&&p==='/api/tts/generate'){const body=await readJson(16000);if(operator)body.input={...body.input,provider:await voiceRoute()};return send(201,{job:await tts.generate(body,{projectId:await currentProject(),reserveCredit,releaseCredit:billing?.release,observeCredit:billing&&((id,data)=>credits.observe(id,data))})});}
    if(req.method==='GET'&&/^\/api\/tts\/jobs\/[a-f0-9]{24}\/audio$/.test(p)){
      const audio=await tts.audio(p.split('/')[4]);res.writeHead(200,{'content-type':'audio/mpeg','content-length':audio.size,'content-disposition':'inline; filename="aragi-narration.mp3"',...security});audio.stream.pipe(res);return;
    }
@@ -409,7 +451,7 @@ export function createLocalConsole({googleAuth=createGoogleAuth(),host='127.0.0.
      const audio=await tts.audio(p.split('/')[4]);const asset=await seedance.addAsset(audio.bytes,'dramasaku-voiceover.mp3',{projectId:await currentProject()});return send(201,{asset});
    }
    if(req.method==='GET'&&p==='/api/aiide-video/catalog')return send(200,managedVideo?{...aiideVideoCatalog(),models:[...aiideVideoCatalog().models,...profiles,{...profiles[0],id:'aragi-seedance-2.5',label:'Seedance 2.5 · Admin routing'}]}:aiideVideoCatalog());
-   if(req.method==='POST'&&p==='/api/aiide-video/preview'){const input=await readJson(100000);checkRefs(input);await inspectInput(input);const plan=await aiideVideo.prepare(input,id=>seedance.resolveAsset(id));return send(200,{...plan,quote:aiideVideo.control().routes.find(r=>r.id===plan.provider)?.quote});}
+   if(req.method==='POST'&&p==='/api/aiide-video/preview'){const input=await readJson(100000);checkRefs(input);await inspectInput(input);const plan=await aiideVideo.prepare(input,id=>seedance.resolveAsset(id));return send(200,{...(operator?{model:plan.model,mode:plan.mode,requestHash:plan.requestHash,missingReferences:plan.missingReferences}:plan),quote:aiideVideo.control().routes.find(r=>r.id===plan.provider)?.quote});}
    if(req.method==='POST'&&p==='/api/aiide-video/test'){const input=await readJson(100000);checkRefs(input);if(managedVideo&&(profiles.some(m=>m.id===input.model)||input.model==='aragi-seedance-2.5')){const plan=await aiideVideo.prepare(input,id=>seedance.resolveAsset(id));return send(200,{plan,checks:['contract'],outboundRequests:0});}return send(200,await testAiideLocally(input,seedance));}
    if(req.method==='GET'&&p==='/api/aiide-video/drafts'){const projectId=await currentProject(),jobs=seedance.listJobs().filter(j=>(!member&&!j.projectId)||j.projectId===projectId);return send(200,{jobs:jobs.filter(j=>j.provider!=='volcengine'),legacyJobs:jobs.filter(j=>j.provider==='volcengine')});}
    if(req.method==='POST'&&p==='/api/aiide-video/drafts'){const input=await readJson(100000);checkRefs(input);await inspectInput(input);const plan=await aiideVideo.prepare(input,id=>seedance.resolveAsset(id));return send(201,await seedance.createJob(plan.input,{provider:plan.provider,projectId:await currentProject()}));}
@@ -453,7 +495,7 @@ export function createLocalConsole({googleAuth=createGoogleAuth(),host='127.0.0.
    if(req.method==='GET'&&(previzBatch?.[2]||/^\/api\/aiide-video\/jobs\/[a-f0-9]{24}\/media$/.test(p))){
      const info=previzBatch?.[2]?await warkai.media(s.ownerId,previzBatch[1],Number(previzBatch[2])):await aiideVideo.mediaPath(p.split('/')[4],{preview:u.searchParams.get('download')!=='1'});
      if(info.cleanup){if(res.destroyed){info.stream.destroy();await info.cleanup();return;}res.once('close',()=>{void info.cleanup();});}
-     const filename=previzBatch?'previz-'+previzBatch[1]+'-'+previzBatch[2]:'aiide-'+p.split('/')[4];
+     const filename=previzBatch?'previz-'+previzBatch[1]+'-'+previzBatch[2]:'aragi-'+p.split('/')[4];
      const disposition=u.searchParams.get('download')==='1'?'attachment':'inline';
      const headers={...security,'accept-ranges':'bytes','content-type':'video/mp4','content-disposition':disposition+'; filename="'+filename+'.mp4"'};
      let stream=info.stream;

@@ -1,6 +1,7 @@
 /** Creative-facing translations; no credentials or production data stored in browser. */
 (()=>{
  const pairs=[
+ ['Lanjut dengan Google','Continue with Google'],['Gunakan akun Google untuk masuk atau mendaftar.','Use your Google account to sign in or register.'],['Harga per job','Job prices'],['Lanjutkan dengan akun Google untuk membuka studio.','Continue with your Google account to open the studio.'],
   ["Kredit saya", "My credit"],
   ["Saldo dan pemakaian pribadi di semua studio.", "Your balance and usage across all studios."],
   ["Pengelolaan kredit", "Credit management"],
