@@ -141,6 +141,7 @@
         body: { ...keyBody(), data: payload, note },
       });
       record = saved;
+      updateHomeProject(record);
       if (version === change) {
         data.scores = structuredClone(saved.data.scores);
         data.hardChecks = structuredClone(saved.data.hardChecks);
@@ -166,6 +167,7 @@
         api("/api/media/assets"),
       ]);
       record = r;
+      updateHomeProject(record);
       data = structuredClone(r.data);
       catalog = c;
       media = m.assets;
