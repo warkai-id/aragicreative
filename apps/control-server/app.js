@@ -17,6 +17,7 @@ async function refresh(){const session=await api('/api/session');csrf=session.cs
   document.body.classList.toggle('user-interface',studioInterface==='user');
   navigate(location.hash.slice(1));
   document.body.classList.toggle('signed-out',!session.authenticated);
+  syncMobileNavigation();
   $('authbadge').textContent=session.authenticated?(adminView()?'Admin':'Pengguna'):'● Belum masuk';
   $('auth').hidden=session.authenticated;
   if(!session.authenticated){
@@ -510,11 +511,56 @@ function navigate(view){
  window.scrollTo?.({top:0,behavior:'auto'});
 }
 function openView(view){location.hash=view;if(location.hash==='#'+view)navigate(view);}
+const mobileLayout=window.matchMedia('(max-width: 640px)');
+const mobileStudios=$('mobile-studios');
+const studioMenu=$('studio-menu');
+const interfaceLanguage=$('interface-language');
+
+function setMobileMenu(open){
+ mobileStudios.setAttribute('aria-expanded',String(open));
+}
+function syncMobileNavigation(){
+ const host=mobileLayout.matches&&csrf?$('mobile-language'):document.querySelector('.top');
+ if(interfaceLanguage.parentElement!==host)host.append(interfaceLanguage);
+ setMobileMenu(false);
+}
+mobileLayout.addEventListener('change',syncMobileNavigation);
+mobileStudios.addEventListener('click',()=>setMobileMenu(mobileStudios.getAttribute('aria-expanded')==='false'));
+studioMenu.addEventListener('click',event=>{
+ const link=event.target.closest('[data-view]');
+ if(!mobileLayout.matches||!link||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
+ event.preventDefault();
+ setMobileMenu(false);
+ openView(link.dataset.view);
+ $('page-title').focus({preventScroll:true});
+});
+document.querySelector('.sidebar').addEventListener('keydown',event=>{
+ if(event.key!=='Escape'||mobileStudios.getAttribute('aria-expanded')!=='true')return;
+ event.preventDefault();
+ setMobileMenu(false);
+ mobileStudios.focus();
+});
 window.addEventListener('hashchange',()=>navigate(location.hash.slice(1)));
 document.querySelectorAll('[data-go]').forEach(b=>b.addEventListener('click',()=>openView(b.dataset.go)));
 navigate(location.hash.slice(1));
 
-let activeWorkspace=null,savedWorkspaceHash=null;
+let activeWorkspace=null,savedWorkspaceHash=null,homeWorkflow=null,homeWorkspaceTitle='';
+function updateHomeProject(workflow=homeWorkflow){
+ homeWorkflow=workflow;
+ const draft=workflow?.data;
+ const hasDraft=workflow?.revision>0&&(draft?.brief||draft?.scenes?.length||draft?.shots?.length||draft?.documents?.length);
+ const title=hasDraft?draft.title:homeWorkspaceTitle;
+ const projectTitle=$('home-project-title');
+ projectTitle.hidden=!title;
+ if(projectTitle.textContent!==(title||''))projectTitle.textContent=title||'';
+ $('home-new-title').hidden=Boolean(title);
+ const hint=$('home-project-hint');
+ hint.hidden=Boolean(title);
+ const action=$('home-project-action');
+ const label=title?['Lanjutkan proyek','Continue project']:['Buka Studio Aragi','Open Aragi Studio'];
+ if(!label.includes(action.textContent))action.textContent=label[0];
+ action.dataset.go=title&&!hasDraft?'projects':'workflow';
+}
 function workspaceInput(){
  const characters=$('project-characters').value.trim().split(/\r?\n/).filter(Boolean).map(row=>{
    const parts=row.split('|').map(x=>x.trim());if(parts.length!==3||parts.some(x=>!x))throw Error('Each character must be: NAME | appearance | wardrobe');
@@ -594,7 +640,12 @@ function renderWorkspace(w){
  }
  $('workspace-json').textContent=JSON.stringify({project:w.input.projectName,dna:w.dna,story:w.story,plan:{hash:w.plan.planHash,shots:w.plan.shots,nodes:w.plan.nodes,edges:w.plan.edges}},null,2);
 }
-async function loadWorkspace(){const data=await api('/api/workspace');savedWorkspaceHash=data.currentInputHash??null;if(!data.saved?.workspace){$('project-status').textContent='Belum ada cerita tersimpan. Lengkapi isian lalu simpan proyek.';return;}
+async function loadWorkspace(){const data=await api('/api/workspace');
+ if(savedWorkspaceHash!==(data.currentInputHash??null))homeWorkflow=null;
+ savedWorkspaceHash=data.currentInputHash??null;
+ homeWorkspaceTitle=data.saved?.workspace?.input.projectName||'';
+ updateHomeProject();
+ if(!data.saved?.workspace){$('project-status').textContent='Belum ada cerita tersimpan. Lengkapi isian lalu simpan proyek.';return;}
  const w=data.saved.workspace,i=w.input;
  $('project-name').value=i.projectName;$('project-story').value=i.screenplay;$('project-style').value=i.visualStyle;
  $('project-characters').value=i.characters.map(c=>`${c.name} | ${c.appearance} | ${c.wardrobe}`).join('\n');$('project-shots').value=String(i.shotsPerScene);$('project-duration').value=String(i.durationSec);
@@ -604,7 +655,7 @@ async function workAction(save){try{
  const data=await api(save?'/api/workspace/save':'/api/workspace/preview',{method:'POST',body:save?{...workspaceInput(),expectedCurrentInputHash:savedWorkspaceHash}:workspaceInput()});
  if(save){savedWorkspaceHash=data.currentInputHash;$('project-reload').hidden=true;}
  const w=save?data.workspace:data;renderWorkspace(w);
- if(save)await sdRefresh();if(typeof internalReload==='function')await internalReload();
+ if(save){homeWorkspaceTitle=w.input.projectName;updateHomeProject(null);await sdRefresh();}if(typeof internalReload==='function')await internalReload();
  $('project-status').textContent=`${save?'Cerita tersimpan':'Cerita siap'} · ${w.story.scenes.length} adegan, ${w.plan.shots.length} shot.`;
  openView('storyboard');
  }catch(e){

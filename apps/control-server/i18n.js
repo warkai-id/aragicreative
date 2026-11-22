@@ -1,6 +1,7 @@
 /** Creative-facing translations; no credentials or production data stored in browser. */
 (()=>{
  const pairs=[
+ ['Semua Studio','All Studios'],['Navigasi studio','Studio navigation'],['Mulai proyek','Start a project'],['Tulis cerita atau mulai dengan brief produksi.','Write a story or start with a production brief.'],['Buka Studio Aragi','Open Aragi Studio'],['Lanjutkan proyek','Continue project'],['Studio Kreatif','Creative Studios'],['Konsep visual dan referensi','Visual concepts and references'],['Klip dari prompt atau referensi','Clips from prompts or references'],['Gerak dari gambar dan video','Motion from images and video'],['Dialog dan narasi','Dialogue and narration'],['Pratinjau adegan dan klip','Preview scenes and clips'],
  ['Audio referensi','Reference audio'],['Gambar referensi','Reference images'],['Pilih dari pustaka aset','Choose from the asset library'],
  ['Ketik @ di prompt untuk memilih lampiran.','Type @ in the prompt to choose an attachment.'],['Draf tersimpan','Saved drafts'],
  ['Lampiran ditambahkan.','Attachment added.'],['Pilih format dan hasilkan video.','Select a format and generate a video.'],
