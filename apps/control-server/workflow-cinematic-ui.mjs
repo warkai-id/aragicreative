@@ -305,7 +305,7 @@ function clipControls(data) {
       .join("") +
     '</div><label for="wf-clip-limit">Durasi maksimal clip · detik</label><input id="wf-clip-limit" type="number" min="4" max="30" step="1" value="' +
     (data.clipLimit || 30) +
-    '"><p class="helptext">Batas perencanaan 4–30 detik. Profil provider dapat lebih sempit. Tidak ada pemotongan durasi otomatis. Shot tetap dapat diarahkan satu per satu.</p></fieldset>'
+    '"><p class="helptext">Rencanakan klip 4–30 detik. Batas akhir mengikuti format yang dipilih. Kamu bisa mengarahkan setiap shot.</p></fieldset>'
   );
 }
 function bindClipControls(box, ctx) {
@@ -384,7 +384,7 @@ function mountAssets(root, ctx) {
           entry.id +
           '">' +
           (file?.kind === "image"
-            ? '<img alt="" src="/api/seedance/assets/' + file.id + '/media">'
+            ? '<img alt="" src="/api/media/assets/' + file.id + '/media">'
             : "") +
           "<strong>" +
           h(entry.name) +
@@ -605,7 +605,7 @@ function movementGuide(el, d) {
   const details = document.createElement("details");
   details.className = "movement-picker";
   details.innerHTML =
-    '<summary>Pilih teknik gerak dengan skema</summary><p class="helptext">Skema menunjukkan konsep lintasan; tidak memprediksi hasil provider. Framing OTS, lensa fisheye, angle dan fokus berada di kontrol teknis masing-masing.</p><input type="search" aria-label="Cari teknik gerak kamera" placeholder="Cari dolly, orbit, drone, zoom…"><div class="motion-choice-grid"></div>';
+    '<summary>Pilih teknik gerak dengan skema</summary><p class="helptext">Skema menunjukkan arah gerak kamera. Framing OTS, lensa fisheye, angle dan fokus berada di kontrol teknis masing-masing.</p><input type="search" aria-label="Cari teknik gerak kamera" placeholder="Cari dolly, orbit, drone, zoom…"><div class="motion-choice-grid"></div>';
   const grid = details.querySelector(".motion-choice-grid");
   for (const value of movements) {
     const technique = cameraLore.find(value),
@@ -923,6 +923,6 @@ function mountDirector(root, ctx) {
   if (d.locked)
     root.querySelector("#wf-shot-camera")?.setAttribute("disabled", "");
 }
-export function clipData(data, media) {
-  return compileClips(data, (id) => media.find((f) => f.id === id));
+export function clipData(data, media, extendedReferences=false) {
+  return compileClips(data, (id) => media.find((f) => f.id === id), extendedReferences);
 }

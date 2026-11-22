@@ -42,6 +42,8 @@ jobs:
 
   windows-console-smoke:
     runs-on: windows-latest
+    env:
+      STUDIO_OFFLINE: '1'
     strategy:
       matrix:
         node-version: ['22', '24']
@@ -50,6 +52,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node-version }}
+      - run: npm ci --ignore-scripts
       - name: Windows operator secrets regression
         run: node --test scripts/validate-operator-secrets.test.mjs
       - name: Windows local dashboard startup smoke

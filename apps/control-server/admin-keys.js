@@ -1,0 +1,246 @@
+// CP-012: Two independent encrypted key groups, with provider-aware dry-run routing.
+let keyPoolData=null;
+async function keyPoolsLoad(){
+ await loadVideoControl();
+ keyPoolData=await api('/api/key-pools');
+ const target=$('pool-list');target.replaceChildren();
+ const entries=keyPoolData.pools.flatMap(p=>p.keys);
+ if(!entries.length){const p=document.createElement('p');p.className='hint';p.textContent='Belum ada kunci. Tambahkan kunci untuk mulai mengatur layanan.';target.append(p);}
+ for(const key of entries){
+  const card=document.createElement('article');card.className='key-item';
+  const info=document.createElement('div');
+  const title=document.createElement('strong');title.textContent=key.label;
+  const quota=key.dailyLimit===null?'Mengikuti saldo dan batas AIIDE':`Sisa lokal: ${key.remaining}/${key.dailyLimit} permintaan`;
+  const sub=document.createElement('small');sub.textContent=`${key.group==='creative'?'Teks & Gambar':'Video'} · ${key.provider.toUpperCase()} · ${quota}`;
+  info.append(title,sub);
+  const actions=document.createElement('div');actions.className='key-item-actions';
+  const pill=document.createElement('span');pill.className='pill subtle';pill.textContent=key.enabled?'Aktif':'Nonaktif';
+  const toggle=document.createElement('button');toggle.className='ghost';toggle.type='button';toggle.textContent=key.enabled?'Matikan':'Aktifkan';
+  toggle.addEventListener('click',async()=>{try{await api('/api/key-pools/update',{method:'POST',body:{id:key.id,enabled:!key.enabled}});await keyPoolsLoad();await sdRenderLiveJobs();}catch(e){$('pool-message').textContent=e.message;}});
+  const remove=document.createElement('button');remove.className='ghost danger';remove.type='button';remove.textContent='Hapus';
+  remove.addEventListener('click',async()=>{if(!confirm(`Hapus kunci "${key.label}"?`))return;try{await api(`/api/key-pools/${key.id}`,{method:'DELETE'});await keyPoolsLoad();await sdRenderLiveJobs();}catch(e){$('pool-message').textContent=e.message;}});
+  if(['aiide','google','openai','yunhui','gway','hubmodel'].includes(key.provider)){
+   if(key.provider==='aiide'&&key.group==='creative'){const move=document.createElement('button');move.type='button';move.className='ghost';move.textContent='Pindahkan ke Video';move.onclick=async()=>{move.disabled=true;try{await api('/api/key-pools/move-to-video',{method:'POST',body:{keyId:key.id}});await keyPoolsLoad();await sdRenderLiveJobs();$('pool-message').textContent=videoLiveHelp(sdLiveConfiguration);}catch(e){$('pool-message').textContent=e.message;move.disabled=false;}};actions.append(move);}
+   const check=document.createElement('button');check.className='ghost';check.type='button';check.textContent='Periksa Koneksi';check.disabled=!key.enabled;
+   check.addEventListener('click',async()=>{
+    check.disabled=true;$('pool-message').textContent='Memeriksa katalog provider...';
+    try{const result=await api('/api/key-pools/test',{method:'POST',body:{keyId:key.id}});
+     $('pool-message').textContent=result.state==='connected'&&key.provider!=='aiide'?key.provider+' terhubung. Model terbaca: '+result.modelCount:result.state==='connected'?`Koneksi AIIDE terbaca. ${result.modelCount} model tersedia; ${result.matchingVideoModels.length} cocok dengan katalog video engine. Model akun: ${(result.modelIds||[]).join(', ')}. ${key.group==='creative'?'Key ini berada di Teks & Gambar; gunakan Pindahkan ke Video untuk routing video.':''} ${result.matchingVideoModels.length?'Profil video cocok; kesiapan mengikuti kelompok dan kuota.':'Profil video belum cocok; generate video tetap terkunci.'} Studio Gambar: ${(result.modelIds||[]).includes('gpt-image-2')?'GPT Image 2 tersedia; periksa API di Studio Gambar.':'Belum ada profil gambar yang didukung.'} Saldo dan keberhasilan generate belum diverifikasi.`:result.state==='rejected'?'Key ditolak atau tidak memiliki izin membaca katalog. Generate tetap nonaktif.':'Penyedia membatasi request. Tunggu sebelum memeriksa lagi; tidak ada generate baru.';
+    }catch(e){const message={KEY_CHECK_COOLDOWN:'Tunggu 30 detik sebelum memeriksa key yang sama.',KEY_CHECK_UNAVAILABLE:'Koneksi provider belum dapat diperiksa. Key tidak dinyatakan valid atau gagal.',KEY_CHECK_REDIRECT_REFUSED:'Penyedia mengalihkan alamat. Pemeriksaan dihentikan agar key tidak dikirim ke host lain.'};$('pool-message').textContent=message[e.message]||'Pemeriksaan belum berhasil. Tidak ada generate yang dijalankan.';}
+    finally{check.disabled=!key.enabled;await sdRenderLiveJobs();}
+   });actions.append(check);
+  }
+  actions.append(pill,toggle,remove);card.append(info,actions);target.append(card);
+ }
+ const slots=(await api('/api/keys')).slots;
+ voiceSlots={openai:!!slots.voice?.configured,aiide:!!slots.voice_aiide?.configured};
+ for(const [provider,configured] of Object.entries(voiceSlots)){
+  if(!configured)continue;
+  const row=document.createElement('article');row.className='key-item';
+  const name=document.createElement('strong');name.textContent='Suara / TTS · '+provider.toUpperCase();
+  const change=document.createElement('button');change.type='button';change.className='ghost';change.textContent='Ganti kunci suara';
+  change.onclick=()=>{$('pool-group').value='voice';$('pool-provider').value=provider;keyFormState();$('pool-secret').focus();};row.append(name,change);target.append(row);
+ }
+ if(entries.length===0&&Object.values(voiceSlots).some(Boolean))target.querySelector('p')?.remove();
+ keyFormState();window.AragiLang?.apply();
+}
+let voiceSlots={};
+function keyFormState(){
+ const group=$('pool-group').value,voice=group==='voice',providers=$('pool-provider');
+ for(const option of providers.options){option.disabled=voice&&!['openai','aiide'].includes(option.value);option.hidden=option.disabled;}
+ if(providers.selectedOptions[0]?.disabled)providers.value='aiide';
+ $('pool-advanced').hidden=voice||group==='auto';
+ $('pool-provider-field').hidden=group==='auto';
+ $('pool-save').textContent=voice?(voiceSlots[providers.value]?'Ganti kunci suara':'Simpan kunci suara'):'Tambahkan Kunci';
+ $('pool-rule-title').textContent='Aturan untuk kelompok '+$('pool-group').selectedOptions[0].textContent;
+ const policy=keyPoolData?.pools.find(p=>p.id===group);
+ if(policy)$('pool-strategy').value=policy.strategy;
+}
+for(const id of ['pool-group','pool-provider'])$(id).onchange=()=>{keyFormState();$('pool-message').textContent='';$('pool-preview-result').textContent='';};
+$('keypool-form').addEventListener('submit',async event=>{
+ event.preventDefault();const button=$('pool-save');if(button.disabled)return;
+ const group=$('pool-group').value,provider=$('pool-provider').value,secret=$('pool-secret').value.trim();
+ if(group==='voice'&&voiceSlots[provider]&&!confirm('Ganti kunci suara '+provider.toUpperCase()+'?'))return;
+ button.disabled=true;
+ try{
+  if(group==='auto')await api('/api/key-pools',{method:'POST',body:{secret}});
+  else if(group==='voice')await api('/api/keys',{method:'POST',body:{slot:provider==='aiide'?'voice_aiide':'voice',secret}});
+  else{
+   const label=$('pool-label').value.trim()||provider.toUpperCase()+' '+$('pool-group').selectedOptions[0].textContent;
+   const dailyLimit=group==='video'&&provider==='aiide'&&!$('pool-advanced').open?null:Number($('pool-limit').value);
+   const result=await api('/api/key-pools',{method:'POST',body:{group,provider,label,secret,dailyLimit,priority:Number($('pool-priority').value),enabled:true}});
+   $('pool-message').textContent='Kunci tersimpan.'+(result.connection?' · '+result.connection.state:'');
+  }
+  $('pool-secret').value='';$('pool-label').value='';if(group==='auto')$('pool-message').textContent='Kunci tersimpan.';if(group==='voice')$('pool-message').textContent='Kunci suara tersimpan.';
+  await keyPoolsLoad();await Promise.all([ttsLoad(),sdRenderLiveJobs({selectAvailableModel:true})]);
+ }catch(e){if(e.message==='KEY_PROVIDER_REQUIRED'){$('pool-message').textContent='Pilih layanan dan penerbit kunci ini, lalu simpan.';$('pool-group').focus();}else $('pool-message').textContent=e.message;}finally{button.disabled=false;}
+});
+$('pool-policy-save').addEventListener('click',async()=>{
+ try{await api('/api/key-pools/policy',{method:'POST',body:{group:$('pool-group').value,strategy:$('pool-strategy').value}});
+ $('pool-preview-result').textContent='Aturan pemilihan kunci berhasil disimpan.';await keyPoolsLoad();
+ }catch(e){$('pool-preview-result').textContent=e.message;}
+});
+$('pool-check').addEventListener('click',async()=>{
+ try{const data=await api('/api/key-pools/preview',{method:'POST',body:{group:$('pool-group').value,provider:$('pool-provider').value}});
+ $('pool-preview-result').textContent=data.selected?`Pilihan: ${data.selected.label} (${data.selected.dailyLimit===null?'mengikuti batas AIIDE':data.selected.remaining+' permintaan lokal tersisa'}). Ini hanya simulasi.`:'Belum ada kunci aktif dengan kuota lokal untuk penyedia tersebut.';
+ }catch(e){$('pool-preview-result').textContent=e.message;}
+});
+$('pool-reload').addEventListener('click',()=>keyPoolsLoad().catch(e=>{$('pool-message').textContent=e.message;}));
+
+$('sd-import-button').addEventListener('click',async()=>{
+ const button=$('sd-import-button'),providerTaskId=$('sd-import-task').value.trim(),keyId=$('sd-import-account').value;
+ if(!providerTaskId){sdText('sd-import-status','Isi Task ID AIIDE.');return;}
+ button.disabled=true;
+ try{
+  const res=await api('/api/video/import',{method:'POST',body:{providerTaskId,keyId}});
+  sdPollCount=0;sdPollFailures=0;
+  sdText('sd-import-status',res.job.status==='ready'?'Video berhasil diambil.':res.job.status==='download_pending'?'Video tersedia, tetapi unduhannya perlu diperiksa.':'Video ditemukan. Menunggu hasil...');
+  await sdRenderLiveJobs();
+ }catch(e){sdText('sd-import-status',`Gagal mengambil video: ${sdLiveError(e.message)}`);}
+ finally{button.disabled=false;}
+});
+function renderRecovery(data){
+ const recovery=$('sd-aiide-recovery');recovery.hidden=!sdIsAiide()||!adminView();
+ const account=$('sd-import-account'),selected=account.value;account.replaceChildren();
+ const options=data.availableAccounts||[];
+ for(const item of options){const op=document.createElement('option');op.value=item.id;op.textContent=item.label;account.append(op);}
+ if(options.some(o=>o.id===selected))account.value=selected;
+ $('sd-import-button').disabled=!data.readOnlyEnabled||!options.length;
+ sdText('sd-import-status',!options.length?'Tidak ada akun AIIDE aktif. Cek Pengaturan Kunci API.':!data.readOnlyEnabled?'Pengambilan video lama belum diaktifkan oleh pengelola Studio.':'Masukkan Task ID dari AIIDE jika videonya sudah pernah dibuat.');
+}
+let controlSnapshot;
+async function loadVideoControl() {
+  controlSnapshot = await api("/api/video-control");
+  $("video-central").hidden = !controlSnapshot.managed;
+  if (!controlSnapshot.managed) return;
+  const options = controlSnapshot.routes.map((r) => ({
+    id: r.id,
+    label: r.label,
+  }));
+  sdOptions("route-id", options);
+  sdOptions("route-manual", options, controlSnapshot.manual);
+  $("route-mode").value = controlSnapshot.mode;
+  $("route-share").checked = !!controlSnapshot.shareCreative;
+  paintRoute();
+  const accounts = controlSnapshot.accounts || [];
+  const accountList = $("route-accounts");
+  accountList.replaceChildren();
+  for (const account of accounts) {
+    const row = internalNode("div", account.label);
+    row.append(
+      internalButton(videoText("Cabut akses", "Revoke access"), async () => {
+        if (
+          !confirm(videoText("Cabut akses akun ini?", "Revoke this account?"))
+        )
+          return;
+        try {
+          await api("/api/video-control/accounts/" + account.id, {
+            method: "DELETE",
+          });
+          await loadVideoControl();
+        } catch (e) {
+          sdText("route-message", videoMessage(e.message));
+        }
+      }),
+    );
+    accountList.append(row);
+  }
+  const jobs = $("route-jobs");
+  jobs.replaceChildren();
+  for (const j of controlSnapshot.jobs || []) {
+    const row = internalNode("article");
+    row.append(
+      internalNode(
+        "strong",
+        (accounts.find((a) => a.id === j.ownerId)?.label ?? j.ownerId) +
+          " · " +
+          j.model,
+      ),
+      videoProgress(j),
+    );
+    if (j.status === "ready") {
+      const link = internalNode("a", videoText("Unduh", "Download"));
+      link.href = "/api/video/jobs/" + j.id + "/media?download=1";
+      row.append(link);
+    }
+    jobs.append(row);
+  }
+
+  const recovery = $("route-recovery");
+  recovery.replaceChildren();
+  for (const j of controlSnapshot.unknown) {
+    const label = document.createElement("label");
+    label.textContent = j.provider + " · " + j.id;
+    const task = document.createElement("input");
+    task.placeholder = "Task ID";
+    label.append(task);
+    recovery.append(label);
+    for (const [outcome, caption] of [
+      ["found", videoText("Tautkan task yang ditemukan", "Link existing task")],
+      [
+        "confirmed_not_created",
+        videoText(
+          "Konfirmasi tidak dibuat dan tidak ditagih",
+          "Confirm never created or billed",
+        ),
+      ],
+    ]) {
+      recovery.append(
+        internalButton(caption, async () => {
+          if (!confirm(caption + "?")) return;
+          try {
+            await api("/api/video-control/reconcile", {
+              method: "POST",
+              body: { id: j.id, outcome, providerTaskId: task.value.trim() },
+            });
+            await loadVideoControl();
+          } catch (e) {
+            $("route-message").textContent = videoMessage(e.message);
+          }
+        }),
+      );
+    }
+  }
+}
+function paintRoute() {
+  const r = controlSnapshot.routes.find((x) => x.id === $("route-id").value);
+  $("route-enabled").checked = r.enabled;
+  $("route-enabled").disabled = !r.contractReady;
+  for (const key of ["limit", "priority", "quote", "credit"])
+    $("route-" + key).value = r[key] ?? "";
+  $("route-message").textContent = r.contractReady
+    ? r.enabled
+      ? videoText("Aktif", "Enabled")
+      : videoText("Nonaktif", "Disabled")
+    : videoMessage("VIDEO_CONTRACT_PENDING") + " · " + r.catalogModel;
+}
+$("route-id").onchange = paintRoute;
+$("route-refresh").onclick = () =>
+  loadVideoControl().catch((e) =>
+    sdText("route-message", videoMessage(e.message)),
+  );
+$("route-form").onsubmit = async (event) => {
+  event.preventDefault();
+  const numeric = (id) => ($(id).value === "" ? null : Number($(id).value));
+  const body = {
+    shareCreative: $("route-share").checked,
+    revision: controlSnapshot.revision,
+    provider: $("route-id").value,
+    mode: $("route-mode").value,
+    manual: $("route-manual").value,
+    enabled: $("route-enabled").checked,
+  };
+  for (const key of ["limit", "priority", "quote", "credit"])
+    body[key] = numeric("route-" + key);
+  try {
+    await api("/api/video-control", { method: "POST", body });
+    await loadVideoControl();
+    await sdRenderLiveJobs();
+    $("route-message").textContent = videoText(
+      "Pengaturan tersimpan.",
+      "Settings saved.",
+    );
+  } catch (e) {
+    $("route-message").textContent = videoMessage(e.message);
+  }
+};

@@ -43,6 +43,7 @@ async function readBounded(response, max) {
   return Buffer.concat(parts);
 }
 export function createImageEngine({
+  reserveCredit, releaseCredit, observeCredit,
   root,
   assets,
   keyPools,
@@ -53,6 +54,7 @@ export function createImageEngine({
 } = {}) {
   const file = join(root, "jobs.json"),
     resultPath = (id) => join(root, id + ".result");
+  const activeRequests = new Set();
   let jobs = [],
     chain = Promise.resolve();
   const serial = (fn) => {
@@ -203,6 +205,7 @@ export function createImageEngine({
       }
       const result = body.data?.[0];
       if (!result) throw bad("IMAGE_RESULT_INVALID", 502);
+      observeCredit?.(j.id,{requestId:body.id||r.headers.get('x-request-id'),images:body.data.length,total_tokens:body.usage?.total_tokens});
       await serial(async () => {
         let bytes;
         if (typeof result.b64_json === "string" && result.b64_json) {
@@ -292,6 +295,7 @@ export function createImageEngine({
         await save();
       }
     },
+    drain() { return Promise.allSettled([...activeRequests]); },
     hasActiveRequests() {
       return jobs.some((j) => j.status === "running");
     },
@@ -359,6 +363,7 @@ export function createImageEngine({
         consent,
         token,
         expectedRequestHash,
+        approvedCap,
         expectedKeyId,
         expectedProjectId,
       },
@@ -404,19 +409,27 @@ export function createImageEngine({
         const key = await capabilities.select();
         if (!key) throw bad("IMAGE_KEY_REQUIRED", 409);
         if (expectedKeyId !== key.id) throw bad("IMAGE_ACCOUNT_CHANGED", 409);
-        const reserved = await keyPools.reserveForInternalDispatch(
-          key.group,
-          "aiide",
-          {
-            authorize: async (chosen) => {
-              if (chosen.id !== key.id) throw bad("IMAGE_ACCOUNT_CHANGED", 409);
-              await capabilities.authorize(key, plan.input.model);
+        const id = randomBytes(12).toString("hex");
+        let reserved;
+        reserveCredit?.(id, {studio:'image', provider:'aiide',model:plan.input.model}, approvedCap);
+        try {
+          reserved = await keyPools.reserveForInternalDispatch(
+            key.group,
+            "aiide",
+            {
+              authorize: async (chosen) => {
+                if (chosen.id !== key.id) throw bad("IMAGE_ACCOUNT_CHANGED", 409);
+                await capabilities.authorize(key, plan.input.model);
+              },
             },
-          },
-        );
+          );
+        } catch (error) {
+          releaseCredit?.(id);
+          throw error;
+        }
         const now = new Date().toISOString(),
           j = {
-            id: randomBytes(12).toString("hex"),
+            id,
             token,
             projectId,
             model: plan.input.model,
@@ -430,10 +443,10 @@ export function createImageEngine({
             updatedAt: now,
           };
         jobs.push(j);
-        await save();
-        queueMicrotask(() => {
-          run(j, reserved.secret, request).catch(() => {});
-        });
+        try { await save(); } catch(error) { jobs.pop();releaseCredit?.(j.id);throw error; }
+        const task = run(j, reserved.secret, request);
+        activeRequests.add(task);
+        task.then(() => activeRequests.delete(task), () => activeRequests.delete(task));
         return pub(j);
       });
     },

@@ -21,6 +21,9 @@
     "console:start": "node scripts/start-aragi-console.mjs"
   },
   "engines": {
-    "node": ">=22"
+    "node": ">=22.13.0"
+  },
+  "dependencies": {
+    "jose": "6.2.18"
   }
 }

@@ -5,6 +5,7 @@ import {mkdir,open,readFile} from 'node:fs/promises';
 import {createHash,randomBytes} from 'node:crypto';
 import {resolve,dirname} from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {createGoogleAuth} from '../apps/control-server/google-auth.mjs';
 import {createLocalConsole} from '../apps/control-server/server.mjs';
 import {validateOperatorSecretsFile} from './validate-operator-secrets.mjs';
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'..');
@@ -25,7 +26,19 @@ process.env.PATH=[process.env.PATH||'',...mediaDirs.filter(dir=>existsSync(resol
 const s=await secrets();const port=Number(process.env.PORT||4284);
 if(!Number.isInteger(port)||port<1024||port>65535)throw Error('PORT must be 1024..65535');
 // CP021: validated AIIDE video credentials enable manual paid submission. Offline mode remains available.
-const app=createLocalConsole({port,teamLogin:true,adminToken:s.token,vaultKey:s.key,vaultFile:resolve(root,'.local-private','credentials.enc.json'),liveEnabled:false,capabilityVerified:false,imageEnabled:process.env.STUDIO_OFFLINE!=='1',imageMediaHosts:(process.env.ARAGI_IMAGE_MEDIA_HOSTS||'').split(',').map(x=>x.trim()).filter(Boolean),aiideAutoActivate:process.env.STUDIO_OFFLINE!=='1',aiideVideoEnabled:false,aiideVideoCapabilityVerified:false,aiideReadOnlyEnabled:true,aiideMediaHosts:(process.env.DRAMASAKU_AIIDE_MEDIA_HOSTS||'').split(',').map(x=>x.trim().toLowerCase()).filter(Boolean),ttsEnabled:false,ttsCapabilityVerified:false,aiideTtsCapabilityVerified:false});
+const googleFile=resolve(root,'.local-private','google-oauth.json');
+let clientId=process.env.ARAGI_GOOGLE_CLIENT_ID, clientSecret=process.env.ARAGI_GOOGLE_CLIENT_SECRET;
+if(!clientId&&!clientSecret&&existsSync(googleFile)){
+  try {
+    const {web}=JSON.parse(await readFile(googleFile,'utf8'));
+    clientId=web?.client_id;
+    clientSecret=web?.client_secret;
+  } catch { console.warn('Google OAuth belum dapat dibaca. Periksa .local-private/google-oauth.json.'); }
+}
+if((existsSync(googleFile)||clientId||clientSecret)&&!(clientId&&clientSecret))console.warn('Login Google nonaktif. Konfigurasi memerlukan Web OAuth Client ID dan Client Secret.');
+const googleAuth=createGoogleAuth({clientId,clientSecret});
+const offline=process.env.STUDIO_OFFLINE!=='0';
+const app=createLocalConsole({googleAuth,port,publicOrigin:process.env.ARAGI_PUBLIC_ORIGIN||null,managedVideo:true,channelMediaHosts:{yunhui:(process.env.ARAGI_YUNHUI_MEDIA_HOSTS||'').split(',').filter(Boolean),gway:(process.env.ARAGI_GWAY_MEDIA_HOSTS||'').split(',').filter(Boolean)},teamLogin:true,adminToken:s.token,vaultKey:s.key,vaultFile:resolve(root,'.local-private','credentials.enc.json'),liveEnabled:false,capabilityVerified:false,imageEnabled:!offline,imageMediaHosts:(process.env.ARAGI_IMAGE_MEDIA_HOSTS||'').split(',').map(x=>x.trim()).filter(Boolean),aiideAutoActivate:!offline,aiideVideoEnabled:false,aiideVideoCapabilityVerified:false,aiideReadOnlyEnabled:true,aiideMediaHosts:(process.env.DRAMASAKU_AIIDE_MEDIA_HOSTS||'').split(',').map(x=>x.trim().toLowerCase()).filter(Boolean),ttsEnabled:false,ttsCapabilityVerified:false,aiideTtsCapabilityVerified:false});
 await app.listen();
 console.log('\nARAGI LOCAL OPERATOR CONSOLE (DEVELOPMENT ONLY)');
 console.log(`Open: http://127.0.0.1:${port}`);
@@ -33,7 +46,7 @@ console.log('Masuk dengan password tim. Password awal 654321 berlaku sampai diga
 console.log('Never share the token or API keys in chat, screenshots, or GitHub.');
 if(process.platform==='win32')console.warn('Windows: review NTFS permissions on .local-private (this console only binds to localhost).');
 console.log('Paid video pilot: '+((await app.live.list()).enabled && (await app.live.list()).capabilityVerified ? 'OPT-IN (1 submission/day; no auto retry)' : 'DISABLED (default)'));
-console.log('AIIDE auto activation: '+(process.env.STUDIO_OFFLINE==='1'?'OFFLINE':'valid key + catalog required; consent per generate'));
+console.log('AIIDE auto activation: '+(offline?'OFFLINE':'valid key + catalog required; consent per generate'));
 console.log('AIIDE: check readiness in Video Studio; no generation occurs at startup.');
 console.log('Voice TTS: DISABLED — local release lock');
 console.log('Publishing remains disabled. Use Ctrl+C to stop.\n');

@@ -566,7 +566,7 @@ export function createWorkflowStore({ root, workspace, assets, submitVideo }) {
       d.hardChecks.some((c) => !c.pass)
     )
       issues.push("Hard Goals perlu diperiksa dan lulus.");
-    for (const clip of compileClips(d, (id) => assets.resolveAsset(id))) {
+    for (const clip of compileClips(d, (id) => assets.resolveAsset(id),submitVideo?.extendedReferences)) {
       for (const issue of clip.manifest.issues)
         if (!issues.includes(issue)) issues.push(issue);
       for (const shot of clip.shots)
@@ -582,7 +582,7 @@ export function createWorkflowStore({ root, workspace, assets, submitVideo }) {
     ...clone(r),
     readiness: readiness(r),
     contentHash: contentHash(r.data),
-    clips: compileClips(r.data, (id) => assets.resolveAsset(id)).map(
+    clips: compileClips(r.data, (id) => assets.resolveAsset(id),submitVideo?.extendedReferences).map(
       ({ shots, ...c }) => ({ ...c, shotIds: shots.map((s) => s.id) }),
     ),
     approvalValid:
@@ -862,6 +862,10 @@ export function createWorkflowStore({ root, workspace, assets, submitVideo }) {
         )
           throw bad("WORKFLOW_DISPATCH_TOKEN");
         for (const entry of r.dispatches) {
+          if (!entry.jobId && submitVideo.byAction) {
+            const existing=submitVideo.byAction(entry.token,key==='local-draft'?null:key);
+            if(existing)entry.jobId=existing.id;
+          }
           if (entry.jobId) {
             const current = submitVideo.status?.(entry.jobId);
             if (current) entry.status = current.status;
@@ -881,7 +885,7 @@ export function createWorkflowStore({ root, workspace, assets, submitVideo }) {
         if (!pub(r).approvalValid) throw bad("WORKFLOW_APPROVAL_REQUIRED", 409);
         const source = r.data.shots.find((s) => s.id === input.shotId);
         if (!source) throw bad("WORKFLOW_SHOT_INVALID");
-        const clip = compileClips(r.data, (id) => assets.resolveAsset(id)).find(
+        const clip = compileClips(r.data, (id) => assets.resolveAsset(id),submitVideo.extendedModel?.(input.settings?.model)).find(
           (c) => c.shots.some((s) => s.id === source.id),
         );
         if (!clip) throw bad("WORKFLOW_CLIP_INVALID");
@@ -929,13 +933,14 @@ export function createWorkflowStore({ root, workspace, assets, submitVideo }) {
         await persist(key, r);
         try {
           const j = await submitVideo.send(
-            request,
+            {...request, actionId:input.token},
             key === "local-draft" ? null : key,
           );
           entry.jobId = j.id;
           entry.status = j.status;
         } catch (e) {
           entry.errorCode = e.code || "WORKFLOW_DISPATCH_UNKNOWN";
+          if(e.status && e.status < 500) entry.status="failed";
         }
         r.revision++;
         await persist(key, r);

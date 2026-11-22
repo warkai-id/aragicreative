@@ -13,7 +13,7 @@
   const message = (e) =>
     ({
       MOTION_CONTROL_NOT_SUPPORTED:
-        "Kontrol performa karakter khusus belum didukung API provider yang terintegrasi.",
+        "Kontrol karakter belum tersedia.",
       MOTION_CHARACTER_IMAGE_REQUIRED: "Pilih gambar karakter / frame awal.",
       MOTION_REFERENCE_VIDEO_REQUIRED: "Pilih video referensi gerakan.",
       MOTION_PROMPT_INVALID: "Isi arahan aksi, maksimal 3.000 karakter.",
@@ -81,14 +81,14 @@
       mode === "character"
         ? "Kontrol Karakter · belum didukung"
         : state?.live.enabled
-          ? "Engine Gerak AIIDE terhubung"
+          ? "Studio Gerak siap"
           : "Studio Gerak · API belum siap",
     );
     $("engine-matches").hidden = true;
     sdText(
       "engine-hint",
       mode === "character"
-        ? "Siapkan draf; generate khusus belum tersedia."
+        ? "Mode ini belum tersedia."
         : "Generate satu video gerak memerlukan konfirmasi biaya.",
     );
   }
@@ -107,13 +107,13 @@
     $("motion-save").disabled = busy || !internalState?.projectHash;
     $("motion-capability").textContent =
       mode === "character"
-        ? "Belum didukung: belum ada kontrak Motion Control khusus pada provider yang terintegrasi. Kamu dapat menyiapkan dan menyimpan gambar, video serta arahan; generate mode ini tetap dinonaktifkan."
+        ? "Kontrol karakter belum tersedia."
         : mode === "reference"
-          ? "Referensi Gerak memakai input multimodal AIIDE untuk mengarahkan aksi dan ritme. Ini belum menjamin peniruan performa persis seperti Motion Control khusus. Profil model dan URL media tetap berlaku."
+          ? "Gunakan gambar untuk karakter dan video untuk arah gerakan. Hasil dapat berbeda dari gerakan asli."
           : "Gerak Kamera memakai gambar awal dan arahan kamera dari dasar sinematografi Workflow. Hasil gerak dan kontinuitas tetap perlu ditinjau.";
     if (mode !== "character" && !eligible)
       $("motion-capability").textContent +=
-        " Hubungkan key AIIDE dengan model video yang sesuai untuk mengaktifkan generate.";
+        " Pembuatan klip sedang nonaktif.";
     $("motion-camera-guide").textContent = cameraLore.instruction(
       $("motion-camera").value,
     );
@@ -183,7 +183,7 @@
     video.controls = true;
     video.playsInline = true;
     video.preload = "metadata";
-    video.src = "/api/aiide-video/jobs/" + job.id + "/media";
+    video.src = "/api/video/jobs/" + job.id + "/media";
     const download = internalNode("a", "Unduh video gerak");
     download.href = video.src + "?download=1";
     download.download = "aragi-motion-" + job.id + ".mp4";
@@ -203,7 +203,7 @@
             ? "Gerak Kamera"
             : "Referensi Gerak") +
             " · " +
-            job.model,
+            (state.catalog.models.find(m=>m.id===job.model)?.label||"Video"),
         ),
         internalNode(
           "p",
@@ -211,13 +211,14 @@
             (job.errorCode ? " · " + studioError(job.errorCode) : ""),
         ),
       );
+      if(state.live.managed)card.replaceChildren(card.firstElementChild,videoProgress(job));
       if (job.status === "ready")
         card.append(internalButton("Lihat hasil", () => show(job)));
-      else if (job.providerTaskId)
+      else if (job.canCheck||job.providerTaskId)
         card.append(
           internalButton("Periksa task yang sama", async () => {
             try {
-              await api("/api/aiide-video/jobs/" + job.id + "/check", {
+              await api("/api/video/jobs/" + job.id + "/check", {
                 method: "POST",
                 body: {},
               });
@@ -249,7 +250,7 @@
       if (
         location.hash === "#motion-studio" &&
         state.live.jobs.some((j) =>
-          ["submitted", "queued", "running", "download_pending"].includes(
+          ["waiting","sending","submitted", "queued", "running", "download_pending"].includes(
             j.status,
           ),
         )
@@ -273,7 +274,7 @@
               ? "MOTION_CHARACTER_IMAGE_REQUIRED"
               : "MOTION_REFERENCE_VIDEO_REQUIRED",
           );
-        await api("/api/seedance/assets/" + id + "/reference", {
+        await api("/api/media/assets/" + id + "/reference", {
           method: "POST",
           body: { reference: $("motion-" + kind + "-url").value },
         });
@@ -304,7 +305,7 @@
         const r = await fetch(
             kind === "image"
               ? "/api/image-studio/import"
-              : "/api/seedance/assets",
+              : "/api/media/assets",
             {
               method: "POST",
               headers: {
@@ -319,7 +320,7 @@
           result = await r.json();
         if (!r.ok) throw Error(result.error);
         if (result.asset.kind !== kind) throw Error("ASSET_ROLE_MISMATCH");
-        await api("/api/seedance/assets/" + result.asset.id + "/inspect", {
+        await api("/api/media/assets/" + result.asset.id + "/inspect", {
           method: "POST",
           body: {},
         });
@@ -328,7 +329,7 @@
         $("motion-" + kind).value = result.asset.id;
         paintFiles();
         $("motion-status").textContent =
-          "File tersimpan lokal. Untuk AIIDE, pasangkan URL publik atau asset ID file yang sama.";
+          "File tersimpan lokal. Pasangkan URL publik atau asset ID file yang sama.";
       } catch (error) {
         $("motion-status").textContent = message(error);
       } finally {
@@ -398,13 +399,12 @@
           method: "POST",
           body: request,
         });
+      window.aragiCredits?.quoted("motion-generate",preview.quote);
       if (preview.missingReferences.length)
         throw Error("MOTION_PUBLIC_REFERENCES_REQUIRED");
       if (
         !confirm(
-          "Hasilkan SATU video gerak melalui " +
-            request.settings.model +
-            "? AIIDE mengenakan biaya sesuai akun.",
+          "Hasilkan satu klip gerak · tahan hingga Rp"+Number(preview.quote).toLocaleString("id-ID")+"?",
         )
       )
         return;
@@ -413,12 +413,13 @@
         body: {
           ...request,
           expectedRequestHash: preview.requestHash,
+          expectedQuote: preview.quote,
           consent: "I_ACCEPT_PROVIDER_CHARGES",
         },
       });
       $("motion-status").textContent =
         job.status === "submission_unknown"
-          ? "Pengiriman belum pasti; periksa task AIIDE, jangan kirim ulang."
+          ? "Pengiriman belum pasti; cek riwayat, jangan kirim ulang."
           : "Task gerak dikirim. Hasil akan muncul di Studio Gerak.";
       await load();
     } catch (e) {
