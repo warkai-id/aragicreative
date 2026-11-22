@@ -515,12 +515,16 @@ const mobileLayout=window.matchMedia('(max-width: 640px)');
 const mobileStudios=$('mobile-studios');
 const studioMenu=$('studio-menu');
 const interfaceLanguage=$('interface-language');
+const pageTitle=$('page-title');
 
 function setMobileMenu(open){
  mobileStudios.setAttribute('aria-expanded',String(open));
 }
 function syncMobileNavigation(){
- const host=mobileLayout.matches&&csrf?$('mobile-language'):document.querySelector('.top');
+ const mobile=mobileLayout.matches&&Boolean(csrf);
+ const titleAnchor=mobile?mobileStudios:$('page-subtitle');
+ if(pageTitle.nextElementSibling!==titleAnchor)titleAnchor.before(pageTitle);
+ const host=mobile?$('mobile-language'):document.querySelector('.top');
  if(interfaceLanguage.parentElement!==host)host.append(interfaceLanguage);
  setMobileMenu(false);
 }
@@ -532,7 +536,7 @@ studioMenu.addEventListener('click',event=>{
  event.preventDefault();
  setMobileMenu(false);
  openView(link.dataset.view);
- $('page-title').focus({preventScroll:true});
+ pageTitle.focus({preventScroll:true});
 });
 document.querySelector('.sidebar').addEventListener('keydown',event=>{
  if(event.key!=='Escape'||mobileStudios.getAttribute('aria-expanded')!=='true')return;

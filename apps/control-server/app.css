@@ -315,13 +315,14 @@ body.signed-out :is(#page-title,#page-subtitle){display:none}
     border-right:0;
     border-bottom:1px solid var(--line);
   }
-  .sidebar-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+  .sidebar-head{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:9px}
   .sidebar .aragi-mark{width:auto;padding:0;border:0}
-  .sidebar .aragi-mark .brand-image{width:58px;height:46px}
-  #mobile-studios{display:inline-flex;align-items:center;gap:9px;min-height:44px}
-  #mobile-studios::after{content:"";width:7px;height:7px;border:solid currentColor;border-width:0 1px 1px 0;transform:rotate(45deg);margin-bottom:4px}
+  .sidebar .aragi-mark .brand-image{width:clamp(34px,10vw,42px);height:auto}
+  .sidebar-head #page-title{margin:0;font-size:clamp(18px,4.7vw,21px);line-height:1.15;overflow-wrap:anywhere}
+  #mobile-studios{grid-column:3;justify-self:end;display:inline-flex;align-items:center;gap:7px;min-height:44px;max-width:100%;padding-inline:9px}
+  #mobile-studios::after{content:"";width:7px;height:7px;flex:none;border:solid currentColor;border-width:0 1px 1px 0;transform:rotate(45deg);margin-bottom:4px}
   #mobile-studios[aria-expanded="true"]::after{transform:rotate(225deg);margin:4px 0 0}
-  #studio-menu{display:block;max-height:calc(100dvh - 62px);overflow:auto;overscroll-behavior:contain}
+  #studio-menu{display:block;max-height:calc(100dvh - 68px);overflow:auto;overscroll-behavior:contain}
   .sidebar:has(#mobile-studios[aria-expanded="false"]) #studio-menu{display:none}
   .sidebar nav{display:grid;overflow:visible;padding:4px 0 8px}
   .sidebar nav a{min-height:44px;white-space:normal}
