@@ -56,3 +56,31 @@ test('verified meter uses purchase principal only, retains tariff snapshot and r
  assert.equal(l.statement('u').spent,12000);assert.equal(l.statement('u').available,88000);
  }finally{l.close();}
 });
+
+test('Sync Deposit Hubmodel: ACC Rp50.000 potong lot, ACC kedua ditolak',()=>{
+ const l=openCredits(':memory:');
+ try{
+  l.lot({provider:'hubmodel',unit:'CNY',units:30,principal:82260,fee:0,reference:'HUBMODEL-2026-11-25-30CNY'});
+  const [lot]=l.lotBalances();
+  assert.equal(lot.remainingCny,30);
+  assert.equal(lot.remainingRp,82260);
+  assert.equal(lot.rate,2742);
+  l.request('one',{id:'saldo-request-1',amount:50000});
+  l.fund({owner:'one',kind:'topup',amount:50000,reference:'ACC saldo-request-1',related:'saldo-request-1',lot:lot.id});
+  assert.equal(l.balance('one').available,50000);
+  const [after]=l.lotBalances();
+  assert.ok(Math.abs(after.remainingCny-11.765135)<1e-9);
+  assert.equal(after.remainingRp,32260);
+  assert.equal(l.admin().draws.length,1);
+  assert.equal(l.admin().draws[0].rupiah,50000);
+  assert.equal(l.admin().draws[0].cny,18234865);
+  l.request('one',{id:'saldo-request-2',amount:50000});
+  assert.throws(()=>l.fund({owner:'one',kind:'topup',amount:50000,reference:'ACC saldo-request-2',related:'saldo-request-2',lot:lot.id}),{code:'CREDIT_INSUFFICIENT'});
+  assert.equal(l.lotBalances()[0].remainingRp,32260);
+  assert.equal(l.balance('one').available,50000);
+  l.request('one',{id:'saldo-request-3',amount:10000});
+  l.fund({owner:'one',kind:'topup',amount:10000,reference:'ACC saldo-request-3',related:'saldo-request-3'});
+  assert.equal(l.balance('one').available,60000);
+  assert.equal(l.lotBalances()[0].remainingRp,32260);
+ }finally{l.close();}
+});
