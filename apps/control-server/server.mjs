@@ -121,7 +121,7 @@ export function createLocalConsole({googleAuth=createGoogleAuth(),host='127.0.0.
     const automaticFormat=variants.length?{...variants[0],id:'aragi-seedance-2.5',label:'Seedance 2.5 · Admin routing',
       resolutions:[...new Set(variants.flatMap(m=>m.resolutions))],variants}:null;
     if(automaticFormat)availableModels.push(automaticFormat.id);
-    return {...data,...visibility,availableModels,automaticFormat,enabled:Boolean((aiideAutoActivate||aiideVideoEnabled)&&availableModels.length),credentialVerified:availableModels.length>0,configured:availableModels.length>0,maxDaily:null,serverPolling:true};
+    return {...data,...visibility,availableModels,automaticFormat,activeProvider:routes[0]?.id??policy.manual,enabled:Boolean((aiideAutoActivate||aiideVideoEnabled)&&availableModels.length),credentialVerified:availableModels.length>0,configured:availableModels.length>0,maxDaily:null,serverPolling:true};
  }
  const localTools=()=>Promise.all(['ffmpeg','ffprobe'].map(async command=>{
   try{
@@ -153,9 +153,10 @@ export function createLocalConsole({googleAuth=createGoogleAuth(),host='127.0.0.
  // Harga docs Hubmodel (https://huatianli.cc/docs/, dibaca 25 Nov 2026), kurs ¥1=Rp2.742.
  // Flat per-submit; konflik flat vs per-detik katalog ditampilkan sebagai catatan.
  const hubmodelDocsPrice={
-  'seedance-2-5-301010线路3':{cny:6,note:'Docs: ¥6/submit · Katalog: ¥0,468/dtk (30 dtk ¥14,04)'},
-  'seedance_2.5_720p(稳定)':{cny:8},
-  'Seedance2.5 · 720P（全参考 ¥9）':{cny:6,note:'Docs: ¥6/submit · Profil: ¥9'},
+  // ID katalog live /v1/models (Periksa Koneksi 26 Nov 2026); tarif per-detik.
+  'Seedance2.5 · 720P（全参考）':{cny:0.468,perSecond:true,note:'Katalog live: ¥0,468/dtk · 30 dtk ¥14,04 ≈ Rp38.498 (melebihi batas Rp30.000/klip)'},
+  'Seedance2.5 · 720P稳定（301按秒）':{cny:0.43,perSecond:true,note:'Katalog live: ¥0,43/dtk · 30 dtk ¥12,90 ≈ Rp35.372 (melebihi batas Rp30.000/klip)'},
+  'seedance2.5-S（全参考）':{cny:0.35,perSecond:true,note:'Katalog live: ¥0,35/dtk · 30 dtk ¥10,50 ≈ Rp28.791'},
  };
  async function studioPrices(owner,images,project,admin){
   const live=await videoStatus(owner,true),policy=aiideVideo.control(),rates=credits.rates();
@@ -166,7 +167,7 @@ export function createLocalConsole({googleAuth=createGoogleAuth(),host='127.0.0.
    const route=policy.routes.find(r=>r.id===m.provider);
    for(const resolution of m.resolutions){
     const hub=hubmodelDocsPrice[m.id];
-    const info={model:m.id,resolution,ratios:m.ratioOptions,audioSeconds:m.maxAudios&&m.family!=='external'?30:null,cap:route.quote,estimate:researchPrice(m.id,resolution),...(hub?{estimateCny:hub.cny,priceBasis:'docs-flat',...(hub.note?{priceNote:hub.note}:{})}:{}),maxImages:m.maxImages,maxVideos:m.maxVideos,maxAudios:m.maxAudios,minSeconds:Math.max(4,m.minDuration),maxSeconds:m.maxDuration,referenceSeconds:['seedance','sora'].includes(m.family)?15:null};
+    const info={model:m.id,resolution,ratios:m.ratioOptions,audioSeconds:m.maxAudios&&m.family!=='external'?30:null,cap:route.quote,estimate:researchPrice(m.id,resolution),...(hub?{estimateCny:hub.cny,priceBasis:hub.perSecond?'per-second':'docs-flat',...(hub.note?{priceNote:hub.note}:{})}:{}),maxImages:m.maxImages,maxVideos:m.maxVideos,maxAudios:m.maxAudios,minSeconds:Math.max(4,m.minDuration),maxSeconds:m.maxDuration,referenceSeconds:['seedance','sora'].includes(m.family)?15:null};
     list.push({studio:'video',...info});
     if(m.provider==='aiide'&&(m.modes.includes('image_to_video')||m.modes.includes('reference')&&m.maxVideos))list.push({studio:'motion',...info,maxImages:1,maxVideos:m.maxVideos&&m.modes.includes('reference')?1:0,maxAudios:0});
    }

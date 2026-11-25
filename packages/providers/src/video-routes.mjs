@@ -20,8 +20,12 @@ const base = {
   supportsAudio: false,
   supportsWatermark: false,
 };
-const hubRoute3Id = "seedance-2-5-301010线路3";
-const hubStableId = "seedance_2.5_720p(稳定)";
+// ID model Hubmodel = nama persis dari katalog live GET /v1/models
+// (terverifikasi via Periksa Koneksi, 26 Nov 2026), BUKAN ID dari docs
+// (docs memakai seedance-2-5-301010线路3 / seedance_2.5_720p(稳定) —
+// nama itu tidak ada di katalog live, sehingga pencocokan key selalu 0).
+const hubRoute3Id = "Seedance2.5 · 720P（全参考）";
+const hubStableId = "Seedance2.5 · 720P稳定（301按秒）";
 export const profiles = [
   {
     ...base,
@@ -58,14 +62,14 @@ export const profiles = [
     label: "Hubmodel · Seedance 2.5 Stable 720p",
     provider: "hubmodel",
     promptMaxChars: 5000,
-    minDuration: 4,
+    minDuration: 5,
     resolutions: ["720p"],
     ratioOptions: ["9:16", "16:9", "1:1", "4:3", "3:4", "21:9"],
     referenceAudioFormats: ["audio/mpeg"],
   },
   {
     ...base,
-    id: "Seedance2.5 · 720P（全参考 ¥9）",
+    id: "seedance2.5-S（全参考）",
     label: "Hubmodel · Seedance 2.5 Full Reference 720p",
     provider: "hubmodel",
     promptMaxChars: 5000,

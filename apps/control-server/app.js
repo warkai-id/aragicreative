@@ -285,12 +285,13 @@ function videoLiveHelp(live){
 }
 function showEngineState(live){
  if(!adminView())return;
+ const providerName={aiide:'AIIDE',hubmodel:'Hubmodel',yunhui:'Yunhui',gway:'Gway'}[live?.activeProvider]||'AIIDE';
  const states={
-  no_available_key:'Key video AIIDE belum tersedia',catalog_not_supported:'AIIDE terhubung tanpa model video yang cocok',
-  rejected:'Key ditolak AIIDE',rate_limited:'Pemeriksaan katalog dibatasi AIIDE',unavailable:'Status AIIDE belum dapat diperiksa'
+  no_available_key:'Key video '+providerName+' belum tersedia',catalog_not_supported:providerName+' terhubung tanpa model video yang cocok',
+  rejected:'Key ditolak '+providerName,rate_limited:'Pemeriksaan katalog dibatasi '+providerName,unavailable:'Status '+providerName+' belum dapat diperiksa'
  };
  const connected=live?.enabled&&live.configured&&(live.credentialVerified||live.capabilityVerified);
- const label=connected?'Engine AIIDE terhubung':states[live?.activationState]||(live?.autoActivation===false?'Mode video offline':'Status AIIDE belum dapat diperiksa');
+ const label=connected?'Engine '+providerName+' terhubung':states[live?.activationState]||(live?.autoActivation===false?'Mode video offline':'Status '+providerName+' belum dapat diperiksa');
  sdText('engine-state',label);
  const count=live?.availableModels?.length||0;
  sdText('engine-model-count',String(count));
