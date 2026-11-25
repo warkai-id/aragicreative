@@ -102,7 +102,8 @@
   }
   async function management(){
     if(!active||!admin)return;
-    const [d,lots]=await Promise.all([api('/api/credits/admin'),api('/api/credits/lots').catch(()=>null)]);
+    const [d,lotsRes]=await Promise.all([api('/api/credits/admin'),api('/api/credits/lots').catch(()=>null)]);
+    const lots=lotsRes?.lots||null;
     const user=id=>d.users.find(x=>x.id===id)?.label||id;
     const lotLabel=l=>{const b=lots?.find(x=>x.id===l.id);return b?l.provider+' · '+l.reference+' · sisa '+b.remainingCny.toLocaleString('id-ID')+' '+l.unit+' (Rp'+Number(b.remainingRp).toLocaleString('id-ID')+')':l.provider+' · '+l.reference+' · '+l.unit;};
     const lotEnough=(amount)=>lots?.find(x=>x.remainingRp>=amount);
