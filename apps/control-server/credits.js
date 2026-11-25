@@ -48,6 +48,7 @@
         const line=cost+' '+limits;
         if(lines.has(line))continue;lines.add(line);
         const value=document.createElement('span');value.textContent=cost;card.append(value);
+        if(o.estimateCny!=null){const cny=document.createElement('small');cny.textContent='¥'+o.estimateCny+' ≈ '+fmt(o.estimate)+' / submit'+(o.priceNote?' · '+o.priceNote:'');card.append(cny);}
         if(limits){const detail=document.createElement('small');detail.textContent=limits;card.append(detail);}
       }
       if(!rows.length){const detail=document.createElement('small');detail.textContent=unavailable?words('Harga belum dapat dimuat','Could not load prices'):inactive();card.append(detail);}

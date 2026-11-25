@@ -76,5 +76,10 @@ export function operatorView(secret){
 export function researchPrice(id,resolution){
  if(id==='wt-seedance-2.5-720'&&resolution==='720p')return 15152;
  if(id==='seedance-2.5-g5-v2')return { '480p':13774,'720p':19284 }[resolution]??null;
+ // Harga docs Hubmodel (https://huatianli.cc/docs/, dibaca 25 Nov 2026), kurs ¥1=Rp2.742.
+ // Flat per-submit; harga per-detik katalog ditampilkan sebagai catatan di panel harga.
+ if(id==='seedance-2-5-301010线路3')return 16452; // Route 3 Full Reference: 6 CNY/submit
+ if(id==='seedance_2.5_720p(稳定)')return 21936; // Stable: 8 CNY/submit
+ if(id==='Seedance2.5 · 720P（全参考 ¥9）')return 16452; // Full Reference: docs 6 CNY/submit (nama profil menyebut ¥9)
  return null;
 }

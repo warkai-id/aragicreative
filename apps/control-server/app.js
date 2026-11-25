@@ -112,7 +112,7 @@ function sdSyncFormats(data){
 }
 function sdMode(){return $('sd-mode').value;}
 function sdRevise(){const model=sdCurrent();if(!model)return;
- $('sd-prompt').maxLength=model.family==='external'?15000:4000;updatePromptCount('sd-prompt');
+ $('sd-prompt').maxLength=model.promptMaxChars??(model.family==='external'?15000:4000);updatePromptCount('sd-prompt');
  sdOptions('sd-mode',sdCatalog.modes.map(m=>({...m,disabled:!model.modes.includes(m.id)})),sdMode());
  const mode=sdMode();
  // Keep all references when the operator changes models or modes.

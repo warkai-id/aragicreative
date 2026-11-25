@@ -150,6 +150,13 @@ export function createLocalConsole({googleAuth=createGoogleAuth(),host='127.0.0.
   const state=await tts.list();
   return (state.providers.find(p=>p.liveAvailable&&p.configured)||state.providers.find(p=>p.configured)||state.providers[0]).id;
  }
+ // Harga docs Hubmodel (https://huatianli.cc/docs/, dibaca 25 Nov 2026), kurs ¥1=Rp2.742.
+ // Flat per-submit; konflik flat vs per-detik katalog ditampilkan sebagai catatan.
+ const hubmodelDocsPrice={
+  'seedance-2-5-301010线路3':{cny:6,note:'Docs: ¥6/submit · Katalog: ¥0,468/dtk (30 dtk ¥14,04)'},
+  'seedance_2.5_720p(稳定)':{cny:8},
+  'Seedance2.5 · 720P（全参考 ¥9）':{cny:6,note:'Docs: ¥6/submit · Profil: ¥9'},
+ };
  async function studioPrices(owner,images,project,admin){
   const live=await videoStatus(owner,true),policy=aiideVideo.control(),rates=credits.rates();
   const quote=(studio,provider,model)=>rates.find(r=>r.studio===studio&&r.provider===provider&&r.model===model);
@@ -158,7 +165,8 @@ export function createLocalConsole({googleAuth=createGoogleAuth(),host='127.0.0.
    if(!live.enabled||!live.availableModels.includes(m.id))continue;
    const route=policy.routes.find(r=>r.id===m.provider);
    for(const resolution of m.resolutions){
-    const info={model:m.id,resolution,ratios:m.ratioOptions,audioSeconds:m.maxAudios&&m.family!=='external'?30:null,cap:route.quote,estimate:researchPrice(m.id,resolution),maxImages:m.maxImages,maxVideos:m.maxVideos,maxAudios:m.maxAudios,minSeconds:Math.max(4,m.minDuration),maxSeconds:m.maxDuration,referenceSeconds:['seedance','sora'].includes(m.family)?15:null};
+    const hub=hubmodelDocsPrice[m.id];
+    const info={model:m.id,resolution,ratios:m.ratioOptions,audioSeconds:m.maxAudios&&m.family!=='external'?30:null,cap:route.quote,estimate:researchPrice(m.id,resolution),...(hub?{estimateCny:hub.cny,priceBasis:'docs-flat',...(hub.note?{priceNote:hub.note}:{})}:{}),maxImages:m.maxImages,maxVideos:m.maxVideos,maxAudios:m.maxAudios,minSeconds:Math.max(4,m.minDuration),maxSeconds:m.maxDuration,referenceSeconds:['seedance','sora'].includes(m.family)?15:null};
     list.push({studio:'video',...info});
     if(m.provider==='aiide'&&(m.modes.includes('image_to_video')||m.modes.includes('reference')&&m.maxVideos))list.push({studio:'motion',...info,maxImages:1,maxVideos:m.maxVideos&&m.modes.includes('reference')?1:0,maxAudios:0});
    }
