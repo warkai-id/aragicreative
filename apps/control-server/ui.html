@@ -53,7 +53,7 @@
 <form id="fund-form" class="credit-form"><label>Penerima<select required name="owner"></select></label>
 <label>Jenis transaksi<select name="kind"><option value="topup">Top-up pribadi</option><option value="allocation">Alokasi tim</option><option value="correction">Koreksi</option></select></label>
 <label>Jumlah (Rp)<input name="amount" type="number" step="1" required></label><label>Referensi transaksi unik<input name="reference" maxlength="160" required></label>
-<label>ID permintaan atau transaksi terkait<input name="related"></label><label>Alasan koreksi<input name="reason"></label><button>Catat kredit</button></form>
+<label>ID permintaan atau transaksi terkait<input name="related"></label><label>Alasan koreksi<input name="reason"></label><label>Sumber saldo provider<select name="lot"><option value="">Saldo manual (tanpa lot)</option></select></label><button>Catat kredit</button></form>
 <h3>Pemakaian dan rekonsiliasi</h3><div id="admin-usage"></div>
 <form class="credit-form" id="settle-form"><label>Job Aragi<select name="job" required></select></label><label>Sumber biaya<select name="method"><option value="invoice">Tagihan provider</option><option value="measured">Penggunaan terukur × tarif resmi</option></select></label>
 <label>Bukti unik per baris tagihan / laporan<input name="evidence" maxlength="160" required></label><label>Sumber konversi<select name="lot"></select></label>
