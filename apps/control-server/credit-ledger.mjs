@@ -25,6 +25,7 @@ export function openCredits(file) {
     CREATE TABLE IF NOT EXISTS requests(id TEXT PRIMARY KEY,owner TEXT NOT NULL,amount INTEGER NOT NULL,status TEXT NOT NULL,at TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS usage(job TEXT PRIMARY KEY,owner TEXT NOT NULL,studio TEXT NOT NULL,provider TEXT NOT NULL,model TEXT NOT NULL,cap INTEGER NOT NULL,state TEXT NOT NULL,actual INTEGER,charged INTEGER,method TEXT,evidence TEXT,lot TEXT,units INTEGER,measurement TEXT,observed TEXT,contract TEXT,policy TEXT NOT NULL,at TEXT NOT NULL, UNIQUE(provider,evidence));
     CREATE TABLE IF NOT EXISTS lots(id TEXT PRIMARY KEY,provider TEXT NOT NULL,unit TEXT NOT NULL,units INTEGER NOT NULL,principal INTEGER NOT NULL,fee INTEGER NOT NULL,reference TEXT UNIQUE NOT NULL);
+    CREATE TABLE IF NOT EXISTS lot_draws(id TEXT PRIMARY KEY,lot TEXT NOT NULL,request TEXT NOT NULL UNIQUE,owner TEXT NOT NULL,cny INTEGER NOT NULL,rupiah INTEGER NOT NULL,rate INTEGER NOT NULL,at TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS rates(studio TEXT NOT NULL,provider TEXT NOT NULL,model TEXT NOT NULL,basis TEXT NOT NULL,block INTEGER NOT NULL,cap INTEGER NOT NULL,contract TEXT,PRIMARY KEY(studio,provider,model));
     CREATE INDEX IF NOT EXISTS usage_owner ON usage(owner);CREATE INDEX IF NOT EXISTS funds_owner ON funds(owner);`);
   const all=(sql,...args)=>db.prepare(sql).all(...args), one=(sql,...args)=>db.prepare(sql).get(...args), run=(sql,...args)=>db.prepare(sql).run(...args);
@@ -56,7 +57,22 @@ export function openCredits(file) {
     if(balance(owner).available<cap)fail('CREDIT_INSUFFICIENT',409);
     return cap;
   }
-  function fund({owner,kind,amount,reference,related,reason}){
+  function lotRemaining(lotId){
+    const lot=one('SELECT * FROM lots WHERE id=?',lotId);
+    if(!lot)return null;
+    const usedVideo=one('SELECT COALESCE(SUM(units),0) n FROM usage WHERE lot=?',lotId).n;
+    const usedDraws=one('SELECT COALESCE(SUM(cny),0) n FROM lot_draws WHERE lot=?',lotId).n;
+    const remaining=lot.units-usedVideo-usedDraws;
+    const rate=Math.round(lot.principal*1000000/lot.units);
+    return {lot,used:usedVideo+usedDraws,remaining,remainingCny:remaining/1000000,remainingRp:Math.round(remaining*lot.principal/lot.units),rate};
+  }
+  function lotBalances(){
+    return all('SELECT * FROM lots ORDER BY rowid DESC').map(l=>{
+      const b=lotRemaining(l.id);
+      return {id:l.id,provider:l.provider,unit:l.unit,reference:l.reference,units:l.units,principal:l.principal,fee:l.fee,remainingCny:b.remainingCny,remainingRp:b.remainingRp,rate:b.rate};
+    });
+  }
+  function fund({owner,kind,amount,reference,related,reason,lot}){
     bounded(kind,['topup','allocation','correction']);reference=label(reference);
     if(kind==='correction'){money(Math.abs(amount));reason=label(reason);related=label(related);
       if(!one('SELECT id FROM funds WHERE id=? AND owner=? UNION ALL SELECT job FROM usage WHERE job=? AND owner=?',related,owner,related,owner))fail('CREDIT_UNKNOWN',404);
@@ -69,6 +85,16 @@ export function openCredits(file) {
     if(kind==='topup'&&related){
       const req=one('SELECT * FROM requests WHERE id=? AND owner=?',related,owner);
       if(!req||req.status!=='requested'||req.amount!==amount)fail('CREDIT_REQUEST_CHANGED',409);
+      if(lot){
+        const bal=lotRemaining(lot);
+        if(!bal)fail('CREDIT_LOT');
+        if(bal.lot.unit!=='CNY')fail('CREDIT_LOT');
+        const cny=Number((BigInt(amount)*BigInt(bal.lot.units)+BigInt(bal.lot.principal)/2n)/BigInt(bal.lot.principal));
+        if(!Number.isSafeInteger(cny)||cny<=0)fail('CREDIT_UNITS');
+        if(cny>bal.remaining)fail('CREDIT_INSUFFICIENT',409);
+        if(one('SELECT id FROM lot_draws WHERE request=?',related))fail('CREDIT_DUPLICATE',409);
+        run('INSERT INTO lot_draws VALUES(?,?,?,?,?,?,?,?)',randomUUID(),lot,related,owner,cny,amount,bal.rate,now());
+      }
       run("UPDATE requests SET status='confirmed' WHERE id=?",related);
     }
     const available=balance(owner).available+amount;
@@ -112,7 +138,7 @@ export function openCredits(file) {
     close:()=>db.close(), balance, statement, estimate, checkHold,
     canSend:job=>one('SELECT state FROM usage WHERE job=?',job)?.state==='pending',
     pendingVideo:()=>all("SELECT job FROM usage WHERE studio IN ('video','motion') AND state='pending'"),
-    admin:()=>({funds:all('SELECT * FROM funds ORDER BY rowid DESC'),usage:all('SELECT * FROM usage ORDER BY rowid DESC'),requests:all('SELECT * FROM requests ORDER BY rowid DESC'),rates:all('SELECT * FROM rates'),lots:all('SELECT * FROM lots ORDER BY rowid DESC')}),
+    admin:()=>({funds:all('SELECT * FROM funds ORDER BY rowid DESC'),usage:all('SELECT * FROM usage ORDER BY rowid DESC'),requests:all('SELECT * FROM requests ORDER BY rowid DESC'),rates:all('SELECT * FROM rates'),draws:all('SELECT * FROM lot_draws ORDER BY rowid DESC'),lots:all('SELECT * FROM lots ORDER BY rowid DESC')}),
     request(owner,{id,amount}){
       label(id,80);money(amount);
       transaction(()=>{const row=one('SELECT * FROM requests WHERE id=?',id);
@@ -138,6 +164,7 @@ export function openCredits(file) {
       if(one('SELECT id FROM lots WHERE reference=?',reference))fail('CREDIT_DUPLICATE',409);
       run('INSERT INTO lots VALUES(?,?,?,?,?,?,?)',randomUUID(),provider,unit,n,principal,fee,reference);
     },
+    lotBalances,
     hold(job,owner,spec,approved){
       transaction(()=>{
         const cap=checkHold(job,owner,spec,approved);

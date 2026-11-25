@@ -300,6 +300,7 @@ export function createLocalConsole({googleAuth=createGoogleAuth(),host='127.0.0.
        }
        return send(200,{...data,users});
      }
+     if(req.method==='GET'&&p==='/api/credits/lots')return send(200,{lots:credits.lotBalances()});
      if(req.method==='POST'){
        const body=await readJson(5000);
        if(p==='/api/credits/fund'){
