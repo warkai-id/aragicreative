@@ -51,12 +51,8 @@ export function settingsUpdate(current, input) {
       (!Number.isSafeInteger(credit) || credit < 0 || credit > 1e10))
   )
     throw videoError("VIDEO_ROUTE_INVALID");
-  if (enabled && (provider === "hubmodel" || !quote || credit === null))
-    throw videoError(
-      provider === "hubmodel"
-        ? "VIDEO_CONTRACT_PENDING"
-        : "VIDEO_BUDGET_REQUIRED",
-    );
+  if (enabled && (!quote || credit === null))
+    throw videoError("VIDEO_BUDGET_REQUIRED");
   if (
     input.shareCreative !== undefined &&
     typeof input.shareCreative !== "boolean"
@@ -77,12 +73,9 @@ export function routeSummary(control, jobs) {
   return Object.entries(control.routes).map(([id, route]) => ({
     id,
     label: routeNames[id],
-    catalogModel:
-      id === "hubmodel"
-        ? "临时渠道5 · Seedance 2.5 · 720P(¥8)"
-        : (profiles.find((m) => m.provider === id)?.id ?? null),
+    catalogModel: profiles.find((m) => m.provider === id)?.id ?? null,
     ...route,
-    contractReady: id !== "hubmodel",
+    contractReady: id === "aiide" || profiles.some((m) => m.provider === id),
     pending: jobs.filter((j) => providerOf(j) === id && j.status === "waiting")
       .length,
     running: jobs.filter((j) => providerOf(j) === id && usesSlot(j)).length,

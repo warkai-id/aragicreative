@@ -136,7 +136,7 @@ test("central HTTP queue with two operators, duplicate tabs, durable FIFO, scope
       revision: (await admin("/api/video-control")).data.revision,
     });
   assert.equal((await configure({})).status, 200);
-  assert.equal((await configure({ provider: "hubmodel" })).status, 422);
+  assert.equal((await configure({ provider: "hubmodel" })).data.error, "AIIDE_NO_ACTIVE_KEY");
   const autoFormat = async () => (await a("/api/video/status")).data.automaticFormat;
   assert.deepEqual((await autoFormat()).resolutions, ["720p"]);
   await app.keyPools.add({label:"Gway mock",provider:"gway",group:"video",secret:"only-a-second-mock"});

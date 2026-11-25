@@ -49,11 +49,12 @@ test("balances the tail and enforces each reference model contract", () => {
   assert.throws(() => plan({ model: "seedance-2.5-g5-v2", ratio: "21:9" }), {
     code: "PREVIZ_TARGET",
   });
-  assert.ok(
-    previzTargets().every(
-      (t) => t.maxVideoReferences >= 1 && t.provider !== "hubmodel",
-    ),
-  );
+  const targets = previzTargets();
+  assert.ok(targets.every((t) => t.maxVideoReferences >= 1));
+  const hubmodel = targets.find((t) => t.id === "seedance_2.5_720p(稳定)");
+  assert.equal(hubmodel.maxVideoReferences, 10);
+  assert.equal(hubmodel.maxSeconds, 30);
+  assert.equal(hubmodel.referenceSeconds, null);
   for (const seconds of [0, 3601, 5.1])
     assert.throws(() => plan({ seconds }), { code: "PREVIZ_DURATION" });
   for (const story of ["", null, "x".repeat(24001)])

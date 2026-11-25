@@ -77,7 +77,8 @@ export function createAiideVideoEngine({root,keyPool,creditLedger=null,fetchImpl
  async function download(j,url){
   try{
    const rawHost=new URL(url).hostname.toLowerCase();j.resultHost=rawHost;
-   const provider=providerOf(j),hosts=provider==='aiide'?mediaHosts:(channelMediaHosts[provider]??[]);
+   const provider=providerOf(j);
+   const hosts=provider==='aiide'?mediaHosts:[...(provider==='hubmodel'?[new URL(origins.hubmodel).hostname]:[]),...(channelMediaHosts[provider]??[])];
    const transport=provider==='aiide'?fetchImpl:channelFetch;
    let r;
    if(provider==='yunhui'&&url===origins.yunhui+'/v1/videos/'+encodeURIComponent(j.providerTaskId)+'/content'){

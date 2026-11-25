@@ -20,6 +20,8 @@ const base = {
   supportsAudio: false,
   supportsWatermark: false,
 };
+const hubRoute3Id = "seedance-2-5-301010线路3";
+const hubStableId = "seedance_2.5_720p(稳定)";
 export const profiles = [
   {
     ...base,
@@ -39,6 +41,36 @@ export const profiles = [
     resolutions: ["480p", "720p"],
     ratioOptions: ["9:16", "16:9", "1:1"],
   },
+  {
+    ...base,
+    id: hubRoute3Id,
+    label: "Hubmodel · Seedance 2.5 Route 3",
+    provider: "hubmodel",
+    minDuration: 4,
+    resolutions: ["720p"],
+    ratioOptions: ["9:16", "16:9", "1:1"],
+    referenceAudioFormats: ["audio/mpeg"],
+  },
+  {
+    ...base,
+    id: hubStableId,
+    label: "Hubmodel · Seedance 2.5 Stable 720p",
+    provider: "hubmodel",
+    minDuration: 4,
+    resolutions: ["720p"],
+    ratioOptions: ["9:16", "16:9", "1:1", "4:3", "3:4", "21:9"],
+    referenceAudioFormats: ["audio/mpeg"],
+  },
+  {
+    ...base,
+    id: "Seedance2.5 · 720P（全参考 ¥9）",
+    label: "Hubmodel · Seedance 2.5 Full Reference 720p",
+    provider: "hubmodel",
+    minDuration: 5,
+    resolutions: ["720p"],
+    ratioOptions: ["9:16", "16:9", "1:1", "4:3", "3:4", "21:9"],
+    referenceAudioFormats: ["audio/mpeg"],
+  },
 ];
 export function routedModelId(provider) {
   if (provider === "aiide") return "dreamina-seedance-2-5-hc";
@@ -52,7 +84,7 @@ export const origins = {
 export const routeNames = {
   yunhui: "Yunhui WT",
   gway: "Gway G5-v2",
-  hubmodel: "Hubmodel · Channel 5",
+  hubmodel: "Hubmodel",
   aiide: "AIIDE",
 };
 export function videoError(code, status = 422) {
@@ -101,7 +133,7 @@ export function compileVideo(input, resolveAsset, options = {}) {
     input.seed != null
   )
     throw videoError("VIDEO_SETTINGS_UNSUPPORTED");
-  if (counts.image > 30 || counts.video > 10 || counts.audio > 10)
+  if (counts.image > model.maxImages || counts.video > model.maxVideos || counts.audio > model.maxAudios)
     throw videoError("REF_LIMIT");
   const seen = new Set(),
     bindings = [],
@@ -111,6 +143,8 @@ export function compileVideo(input, resolveAsset, options = {}) {
     const a = resolveAsset(ref.assetId);
     if (!a || ref.role !== "reference_" + a.kind || seen.has(a.id))
       throw videoError("ASSET_ROLE_MISMATCH");
+    if (a.kind === "audio" && model.referenceAudioFormats && !model.referenceAudioFormats.includes(a.mime))
+      throw videoError("REFERENCE_AUDIO_MP3_REQUIRED");
     seen.add(a.id);
     const key = a.kind + "s",
       name =
@@ -142,12 +176,18 @@ export function compileVideo(input, resolveAsset, options = {}) {
   const payload = {
     model: model.id,
     prompt,
-    resolution: input.resolution,
-    ...(model.provider === "yunhui"
-      ? { seconds: input.duration, aspect_ratio: input.ratio }
-      : { duration: input.duration, ratio: input.ratio }),
+    ...(model.id === hubRoute3Id ? {} : { resolution: input.resolution }),
+    [model.provider === "yunhui" ? "seconds" : "duration"]: input.duration,
+    [model.provider === "gway" ? "ratio" : "aspect_ratio"]: input.ratio,
   };
-  for (const [k, v] of Object.entries(media)) if (v.length) payload[k] = v;
+  const hubFields = {
+    images: model.id === hubRoute3Id ? "images" : "image_refs",
+    videos: "video_refs",
+    audios: "audio_refs",
+  };
+  for (const [kind, values] of Object.entries(media)) {
+    if (values.length) payload[model.provider === "hubmodel" ? hubFields[kind] : kind] = values;
+  }
   const requestHash = createHash("sha256")
     .update(
       JSON.stringify([
@@ -187,7 +227,7 @@ export function compileVideo(input, resolveAsset, options = {}) {
 
 export function channelAdapter(provider, secret, fetchImpl) {
   const origin = origins[provider];
-  if (!["yunhui", "gway"].includes(provider))
+  if (!profiles.some((model) => model.provider === provider))
     throw videoError("VIDEO_CONTRACT_PENDING");
   const path = provider === "yunhui" ? "/v1/videos" : "/v1/video/generations";
   const endpoint = origin + path;
@@ -217,7 +257,7 @@ export function channelAdapter(provider, secret, fetchImpl) {
         data = await responseJson(res);
       const id = data.task_id || data.id || data.data?.task_id || data.data?.id;
       if (!res.ok || !id) {
-        const e = videoError("AIIDE_SUBMISSION_UNKNOWN");
+        const e = videoError("AIIDE_SUBMISSION_UNKNOWN", res.ok ? 502 : res.status);
         e.feedback = feedbackCode(data, res.status);
         throw e;
       }
@@ -231,8 +271,8 @@ export function channelAdapter(provider, secret, fetchImpl) {
         throw Object.assign(videoError(feedbackCode(d, res.status), 502), {
           retryMs: retryDelay(res.headers),
         });
-      const body = d.data ?? d,
-        state = String(body.status ?? "").toLowerCase();
+      const body = Array.isArray(d.data) ? d : (d.data ?? d),
+        state = String(body.status ?? d.status ?? "").toLowerCase();
       const progress = providerProgress(body.progress);
       if (["completed", "succeeded", "success"].includes(state))
         return {
@@ -240,6 +280,8 @@ export function channelAdapter(provider, secret, fetchImpl) {
           videoUrl:
             provider === "yunhui"
               ? taskPath(id) + "/content"
+              : provider === "hubmodel"
+                ? (body.url ?? d.url ?? body.data?.[0]?.url ?? d.data?.[0]?.url)
               : (body.result_url ??
                 body.video_url ??
                 body.data?.video_url ??

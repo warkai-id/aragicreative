@@ -43,7 +43,7 @@
         const cost=(amount==null||studio==='previz'?'':o.estimate!=null?'Est. ':words('Maks. ','Max. '))+priceText(amount)+(amount==null?'':' / '+unit);
         const limits=[o.size,o.resolution==='provider_default'?null:o.resolution,
           o.maxSeconds>0?(o.minSeconds===o.maxSeconds?o.maxSeconds:o.minSeconds+'–'+o.maxSeconds)+' s':null,
-          o.maxImages?o.maxImages+' '+words('gambar','images'):null,o.maxVideos?o.maxVideos+' video'+(o.referenceSeconds?' ('+o.referenceSeconds+' s)':''):null,
+          o.maxImages?words('Maks. studio ','Studio max. ')+o.maxImages+' '+words('gambar','images'):null,o.maxVideos?o.maxVideos+' video'+(o.referenceSeconds?' ('+o.referenceSeconds+' s)':''):null,
           o.maxAudios?o.maxAudios+' audio'+(o.audioSeconds?' ('+o.audioSeconds+' s)':''):null,o.ratios?.join(' / ')].filter(Boolean).join(' · ');
         const line=cost+' '+limits;
         if(lines.has(line))continue;lines.add(line);

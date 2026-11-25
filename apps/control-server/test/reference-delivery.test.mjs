@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomBytes} from 'node:crypto';
-import {mkdtemp,rm} from 'node:fs/promises';
+import {execFileSync} from 'node:child_process';
+import {mkdtemp,readFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {request} from 'node:http';
@@ -50,4 +51,85 @@ test('production media handoff serves only the signed asset until expiry or remo
  await app.aiideVideo.pump();assert.equal(posted.length,1);assert.equal(posted[0].prompt,'Frame @Image 1');
  assert.deepEqual((await get(new URL(posted[0].images[0]).pathname)).data,bytes);
  await app.seedance.removeAsset(a.id,null);assert.equal((await get(path)).status,404);
+});
+
+for(const [model,imageField,extra] of [
+ ['seedance-2-5-301010线路3','images',{}],
+ ['seedance_2.5_720p(稳定)','image_refs',{resolution:'720p'}],
+ ['Seedance2.5 · 720P（全参考 ¥9）','image_refs',{resolution:'720p'}],
+])test(`local Hubmodel pilot (${model}) submits all three references once and saves the returned MP4`,async t=>{
+ const root=await mkdtemp(join(tmpdir(),'aragi-hubmodel-'));
+ const port=43000+Math.floor(Math.random()*3000);
+ const endpoint='https://huatianli.cc/v1/video/generations';
+ const taskId='task_fixture_hubmodel';
+ const resultUrl='https://cdn.example.org/output.mp4';
+ const video=await readFile(new URL('../../../fixtures/fixture-video.mp4',import.meta.url));
+ const posts=[];
+ let polls=0;
+ const mock=async(url,opts)=>{
+  if(url===resultUrl){
+   assert.ok(!new Headers(opts.headers).has('authorization'));
+   return new Response(video,{headers:{'content-type':'video/mp4'}});
+  }
+  assert.equal(opts.headers.authorization,'Bearer test-only-hubmodel-key');
+  if(url==='https://huatianli.cc/v1/models'&&opts.method==='GET')return Response.json({data:[{id:model}]});
+  if(url===endpoint&&opts.method==='POST'){
+   posts.push(JSON.parse(opts.body));
+   return Response.json({task_id:taskId,status:'pending'},{status:202});
+  }
+  assert.equal(opts.method,'GET');
+  assert.equal(url,endpoint+'/'+taskId);
+  return Response.json(++polls===1
+   ?{status:'processing',progress:40}
+   :imageField==='images'?{status:'completed',data:[{url:resultUrl}]}:{status:'completed',url:resultUrl});
+ };
+ const app=createLocalConsole({
+  port,managedVideo:true,keyTestFetchImpl:mock,channelFetch:mock,aiideAutoActivate:true,
+  channelMediaHosts:{hubmodel:['cdn.example.org']},
+  vaultKey:randomBytes(32),vaultFile:join(root,'vault'),adminToken:'test-local-admin-token-only',
+ });
+ await app.listen();
+ t.after(async()=>{
+  await new Promise(resolve=>app.server.close(resolve));
+  await app.aiideVideo.close();
+  await rm(root,{recursive:true,force:true});
+ });
+ const frame=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAE/wIVQRMJtwAAAABJRU5ErkJggg==','base64');
+ const audio=execFileSync('ffmpeg',['-v','error','-f','lavfi','-i','anullsrc','-t','1','-f','mp3','pipe:1']);
+ const assets=await Promise.all([
+  app.seedance.addAsset(frame,'frame.png'),
+  app.seedance.addAsset(audio,'dialogue.mp3'),
+  app.seedance.addAsset(video,'movement.mp4'),
+ ]);
+ const refs=assets.map(asset=>({assetId:asset.id,role:'reference_'+asset.kind}));
+ const input={model,resolution:'720p',mode:'reference',ratio:'9:16',duration:10,
+  prompt:'Character @image1 follows @video1 and speaks to @audio1.',assets:refs};
+ assert.equal((await app.aiideVideo.prepare(input)).missingReferences.length,3);
+ await assert.rejects(app.aiideVideo.submit({input,consent:'I_ACCEPT_PROVIDER_CHARGES'}),{code:'AIIDE_LOCAL_ASSETS_NEED_PUBLIC_REFERENCE'});
+ const links=assets.map(asset=>'https://media.example.org/'+asset.name);
+ for(const [index,asset] of assets.entries())await app.seedance.bindReference(asset.id,links[index]);
+ await app.keyPools.add({label:'Test Hubmodel',group:'video',provider:'hubmodel',secret:'test-only-hubmodel-key'});
+ await app.aiideVideo.configure({provider:'hubmodel',mode:'manual',manual:'hubmodel',limit:1,priority:1,enabled:true,quote:25000,credit:25000,revision:0});
+ const ledger=openCredits(join(root,'internal-credit.sqlite'));
+ try{ledger.fund({kind:'allocation',owner:'operator',amount:25000,reference:'one local simulation'});}finally{ledger.close();}
+ const plan=await app.aiideVideo.prepare(input);
+ assert.deepEqual(plan.missingReferences,[]);
+ await assert.rejects(app.aiideVideo.submit({input}),{code:'AIIDE_COST_CONSENT_REQUIRED'});
+ assert.equal(posts.length,0);
+ const request={input,consent:'I_ACCEPT_PROVIDER_CHARGES',expectedRequestHash:plan.requestHash,expectedQuote:25000,actionId:'one-hubmodel-test'};
+ const job=await app.aiideVideo.submit(request,null,'local_generation','operator');
+ await app.aiideVideo.pump();
+ assert.equal(app.aiideVideo.job(job.id).status,'submitted');
+ assert.equal(app.aiideVideo.job(job.id).providerTaskId,taskId);
+ assert.equal((await app.aiideVideo.check(job.id)).progress,40);
+ const finished=await app.aiideVideo.check(job.id);
+ assert.equal(finished.status,'ready');
+ assert.ok(finished.assetId);
+ assert.deepEqual((await app.seedance.readAsset(finished.assetId)).bytes,video);
+ const media=await app.aiideVideo.mediaPath(job.id,{preview:true});
+ assert.ok(media.size>0);
+ media.stream.destroy();
+ assert.equal((await app.aiideVideo.submit(request,null,'local_generation','operator')).id,job.id);
+ assert.deepEqual(posts,[{model,prompt:'Character @Image 1 follows @Video 1 and speaks to @Audio 1.',
+  duration:10,aspect_ratio:'9:16',...extra,[imageField]:[links[0]],audio_refs:[links[1]],video_refs:[links[2]]}]);
 });
