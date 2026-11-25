@@ -278,7 +278,18 @@ export function createLocalConsole({googleAuth=createGoogleAuth(),host='127.0.0.
      if(!req.headers['x-dramasaku-csrf']||denyKey(req.headers['x-dramasaku-csrf'],s.csrf))return fail(403,'CSRF_DENIED');
    }
    if(s.interfaceMode==='user'&&/^\/api\/(keys|key-pools|video-control|team|studio|demo|project-package|aiide-video\/import)(?:\/|$)/.test(p))return fail(403,'ADMIN_REQUIRED');
-   if(p.startsWith('/api/credits/')){
+   async function syncRouteCredit(provider){
+    try{
+      const balances=credits.lotBalances().filter(l=>l.provider===provider);
+      if(!balances.length)return;
+      const remainingRp=balances.reduce((n,l)=>n+l.remainingRp,0);
+      const control=aiideVideo.control();
+      const route=control.routes.find(r=>r.id===provider);
+      if(!route)return;
+      await aiideVideo.configure({provider,enabled:route.enabled,limit:route.limit,priority:route.priority,quote:route.quote,credit:remainingRp,mode:control.mode,manual:control.manual,shareCreative:control.shareCreative});
+    }catch(e){console.error('syncRouteCredit failed',provider,e?.message);}
+  }
+  if(p.startsWith('/api/credits/')){
      if(!credits)return fail(409,'CREDIT_UNAVAILABLE');
      if(req.method==='GET'&&p==='/api/credits/prices')return send(200,{offers:await studioPrices(s.ownerId,images,await currentProject(),!operator)});
      if(req.method==='GET'&&p==='/api/credits/me')return send(200,credits.statement(s.ownerId));
@@ -306,11 +317,12 @@ export function createLocalConsole({googleAuth=createGoogleAuth(),host='127.0.0.
        if(p==='/api/credits/fund'){
          if(body.owner!=='local-admin'&&!(await accounts.list()).some(a=>a.id===body.owner))return fail(404,'ACCOUNT_NOT_FOUND');
          credits.fund(body);
+        if(body.lot){const lot=credits.lotBalances().find(l=>l.id===body.lot);if(lot)await syncRouteCredit(lot.provider);}
        }else if(p==='/api/credits/settle'){
          if(['waiting','sending'].includes(aiideVideo.creditJob(body.job)?.state))return fail(409,'CREDIT_NOT_SENT');
          credits.settle(body);
        }
-       else if(p==='/api/credits/lot')credits.lot(body);
+       else if(p==='/api/credits/lot'){credits.lot(body);await syncRouteCredit(body.provider);}
        else if(p==='/api/credits/rate')credits.rate(body);
        else return fail(404,'UNKNOWN_ACTION');
        return send(200,{ok:true});
