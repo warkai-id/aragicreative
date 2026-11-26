@@ -162,7 +162,7 @@ function videoProgress(job) {
   const group = document.createElement("div");
   group.className = "job-progress";
   const label = document.createElement("span");
-  label.textContent = (stages[id] || id) + (adminView()&&job.provider?" · "+job.provider:"");
+  label.textContent = stages[id] || id;
   group.append(label);
   if (
     [

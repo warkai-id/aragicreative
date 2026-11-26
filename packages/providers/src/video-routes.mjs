@@ -30,7 +30,7 @@ export const profiles = [
   {
     ...base,
     id: "wt-seedance-2.5-720",
-    label: "Yunhui WT · Seedance 2.5",
+    label: "Seedance 2.5",
     provider: "yunhui",
     minDuration: 4,
     resolutions: ["720p"],
@@ -39,7 +39,7 @@ export const profiles = [
   {
     ...base,
     id: "seedance-2.5-g5-v2",
-    label: "Gway G5-v2 · Seedance 2.5",
+    label: "Seedance 2.5 G5-v2",
     provider: "gway",
     minDuration: 10,
     resolutions: ["480p", "720p"],
@@ -48,7 +48,7 @@ export const profiles = [
   {
     ...base,
     id: hubRoute3Id,
-    label: "Hubmodel · Seedance 2.5 Route 3",
+    label: "Seedance 2.5 Route 3",
     provider: "hubmodel",
     promptMaxChars: 5000,
     minDuration: 4,
@@ -59,7 +59,7 @@ export const profiles = [
   {
     ...base,
     id: hubStableId,
-    label: "Hubmodel · Seedance 2.5 Stable 720p",
+    label: "Seedance 2.5 Stable 720p",
     provider: "hubmodel",
     promptMaxChars: 5000,
     minDuration: 5,
@@ -70,7 +70,7 @@ export const profiles = [
   {
     ...base,
     id: "seedance2.5-S（全参考）",
-    label: "Hubmodel · Seedance 2.5 Full Reference 720p",
+    label: "Seedance 2.5 Full Reference 720p",
     provider: "hubmodel",
     promptMaxChars: 5000,
     minDuration: 5,
@@ -89,10 +89,10 @@ export const origins = {
   hubmodel: "https://huatianli.cc",
 };
 export const routeNames = {
-  yunhui: "Yunhui WT",
-  gway: "Gway G5-v2",
-  hubmodel: "Hubmodel",
-  aiide: "AIIDE",
+  yunhui: "Seedance 2.5",
+  gway: "Seedance 2.5 G5-v2",
+  hubmodel: "Seedance 2.5 Route 3",
+  aiide: "Dreamina Seedance 2.5",
 };
 export function videoError(code, status = 422) {
   return Object.assign(new Error(code), { code, status });

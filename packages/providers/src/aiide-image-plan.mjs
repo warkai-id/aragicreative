@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 export const AIIDE_IMAGE_MODELS = Object.freeze([
   {
     id: "gpt-image-2",
-    label: "GPT Image 2 · AIIDE",
+    label: "GPT Image 2",
     sizes: ["1024x1024"],
     maxReferences: 10,
     maxReferenceBytes: 20 * 1024 * 1024,

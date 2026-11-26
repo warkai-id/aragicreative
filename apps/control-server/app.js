@@ -274,24 +274,23 @@ function videoLiveHelp(live){
   return live.enabled?videoText('Siap · ','Ready · ')+live.occupied+'/2 '+videoText('slot dipakai','slots occupied'):videoText('Periksa provider, key, dan anggaran di Provider & Kredit.','Check the route, key and budget in Providers & Credit.');
  }
  if(live?.activationState==='catalog_not_supported')return 'Key terhubung, tetapi model akun belum memiliki profil request yang didukung engine. Generate tetap terkunci; lihat daftar model melalui Periksa Koneksi.';
- if(!live?.enabled)return live?.autoActivation?'Engine belum siap ('+live.activationState+'). Tambahkan key Video / AIIDE yang valid dan memiliki model video.':'Mode offline: generate berbayar OFF.';
- if(!live?.configured)return 'Akun AIIDE belum terhubung. Periksa Kunci API sebelum membuat video.';
+ if(!live?.enabled)return live?.autoActivation?'Engine belum siap ('+live.activationState+'). Tambahkan key video yang valid dan memiliki model video.':'Mode offline: generate berbayar OFF.';
+ if(!live?.configured)return 'Akun penyedia video belum terhubung. Periksa Kunci API sebelum membuat video.';
  if(!live.enabled)return 'Video baru belum diaktifkan. Video lama tetap bisa diambil tanpa membuat ulang.';
- if(!(live.capabilityVerified||live.credentialVerified))return 'Izin uji model belum diaktifkan. Konfirmasi model dan biaya pada akun AIIDE dahulu.';
+ if(!(live.capabilityVerified||live.credentialVerified))return 'Izin uji model belum diaktifkan. Konfirmasi model dan biaya pada akun penyedia dahulu.';
  if(live.maxDaily!==null&&live.usedToday>=live.maxDaily)return 'Batas 1 generate per hari tercapai. Buka hasil yang sudah ada, jangan mengulang.';
  if(live.autoActivation&&!live.availableModels.includes($('sd-model').value))return 'Model ini tidak tersedia pada katalog key terpilih. Pilih model yang tersedia.';
- if(live.maxDaily===null)return 'Engine siap. AIIDE menentukan saldo dan kuota saat permintaan dikirim. Konfirmasi biaya diperlukan setiap kali Generate.';
+ if(live.maxDaily===null)return 'Engine siap. Saldo dan kuota ditentukan penyedia saat permintaan dikirim. Konfirmasi biaya diperlukan setiap kali Generate.';
  return 'Key dan katalog siap. Saldo serta keberhasilan generate belum diverifikasi. Konfirmasi biaya diperlukan sebelum mengirim.';
 }
 function showEngineState(live){
  if(!adminView())return;
- const providerName={aiide:'AIIDE',hubmodel:'Hubmodel',yunhui:'Yunhui',gway:'Gway'}[live?.activeProvider]||'AIIDE';
  const states={
-  no_available_key:'Key video '+providerName+' belum tersedia',catalog_not_supported:providerName+' terhubung tanpa model video yang cocok',
-  rejected:'Key ditolak '+providerName,rate_limited:'Pemeriksaan katalog dibatasi '+providerName,unavailable:'Status '+providerName+' belum dapat diperiksa'
+  no_available_key:'Key video belum tersedia',catalog_not_supported:'Penyedia terhubung tanpa model video yang cocok',
+  rejected:'Key ditolak',rate_limited:'Pemeriksaan katalog dibatasi',unavailable:'Status belum dapat diperiksa'
  };
  const connected=live?.enabled&&live.configured&&(live.credentialVerified||live.capabilityVerified);
- const label=connected?'Engine '+providerName+' terhubung':states[live?.activationState]||(live?.autoActivation===false?'Mode video offline':'Status '+providerName+' belum dapat diperiksa');
+ const label=connected?'Engine terhubung':states[live?.activationState]||(live?.autoActivation===false?'Mode video offline':'Status belum dapat diperiksa');
  sdText('engine-state',label);
  const count=live?.availableModels?.length||0;
  sdText('engine-model-count',String(count));
@@ -339,7 +338,7 @@ function sdQueuePoll(data){
 }
 function sdLiveError(error){
  if(videoMessage(error)!==error)return videoMessage(error);
- const codes={AIIDE_NO_ACTIVE_KEY:'Tidak ada kunci AIIDE yang aktif.',AIIDE_VIDEO_DISABLED:'Aktifkan izin AIIDE Live di PowerShell.',AIIDE_MODEL_PROFILE_UNVERIFIED:'Model AIIDE belum dikonfirmasi.',AIIDE_ONE_JOB_PER_DAY:'Batas 1 generate hari ini sudah digunakan.',AIIDE_POLL_UNAVAILABLE:'Status AIIDE tidak dapat dibaca. Cek Task ID dan akses akun; jangan generate ulang.',AIIDE_RESULT_HOST_NOT_APPROVED:'Hasil AIIDE tersedia, tetapi alamat unduhan belum disetujui.'};
+ const codes={AIIDE_NO_ACTIVE_KEY:'Tidak ada kunci video yang aktif.',AIIDE_VIDEO_DISABLED:'Aktifkan izin live di PowerShell.',AIIDE_MODEL_PROFILE_UNVERIFIED:'Model belum dikonfirmasi.',AIIDE_ONE_JOB_PER_DAY:'Batas 1 generate hari ini sudah digunakan.',AIIDE_POLL_UNAVAILABLE:'Status tidak dapat dibaca. Cek Task ID dan akses akun; jangan generate ulang.',AIIDE_RESULT_HOST_NOT_APPROVED:'Hasil tersedia, tetapi alamat unduhan belum disetujui.'};
  return codes[error]||error;
 }
 async function sdLoad(){
@@ -481,17 +480,17 @@ async function sdRenderLiveJobs({selectAvailableModel=false}={}){
  const ready=jobs.find(j=>j.status==='ready'&&j.id===sdSelectedResult)||jobs.find(j=>j.status==='ready');sdShowPlayer(ready);
  const current=jobs.find(j=>sdPollable.has(j.status)&&(data.managed||!j.errorCode));
  if(current){sdText('sd-viewer-tag',current.status==='download_pending'?'Mengunduh hasil...':'Membuat video...');if(!ready)sdText('sd-viewer-note','Sedang diproses. Hasil muncul otomatis.');}
- if(current&&data.managed){sdText('sd-viewer-tag',current.provider||videoText('Sedang diproses','Processing'));if(!ready)sdText('sd-viewer-note',videoText('Progres tersedia di bawah.','See job progress below.'));}
+ if(current&&data.managed){sdText('sd-viewer-tag',videoText('Sedang diproses','Processing'));if(!ready)sdText('sd-viewer-note',videoText('Progres tersedia di bawah.','See job progress below.'));}
  if(!ready&&!current){
   sdText('sd-viewer-tag',jobs.length?'Periksa riwayat tugas':'Belum ada video');
   if(jobs[0]?.status==='failed'){
-   sdText('sd-viewer-note',jobs[0].errorCode==='AIIDE_INVALID_PARAMETER'?'AIIDE menolak parameter permintaan. Tidak ada video yang dapat diunduh.':'Task gagal di AIIDE. Tidak ada video yang dapat diunduh.');
+   sdText('sd-viewer-note',jobs[0].errorCode==='AIIDE_INVALID_PARAMETER'?'Penyedia menolak parameter permintaan. Tidak ada video yang dapat diunduh.':'Task gagal di penyedia. Tidak ada video yang dapat diunduh.');
   }else sdText('sd-viewer-note',jobs.length?'Status tugas tersedia di riwayat video.':'Belum ada permintaan video. Hasil muncul setelah tugas selesai.');
  }
  if(!jobs.length){const p=document.createElement('p');p.className='hint';p.textContent='Belum ada hasil video.';list.append(p);}
  for(const j of jobs.slice(0,6)){
   const row=document.createElement('div');row.className='simple-job-row';const text=document.createElement('span');
-  text.textContent=j.status==='ready'?'✓ Video selesai':j.status==='submission_unknown'?'⚠ Cek tugas di AIIDE':j.status==='download_pending'?'Unduhan belum tersedia':j.status==='running'?'Sedang membuat video':j.status==='submitted'||j.status==='queued'?'Dalam antrean':j.status;
+  text.textContent=j.status==='ready'?'✓ Video selesai':j.status==='submission_unknown'?'⚠ Cek tugas di penyedia':j.status==='download_pending'?'Unduhan belum tersedia':j.status==='running'?'Sedang membuat video':j.status==='submitted'||j.status==='queued'?'Dalam antrean':j.status;
   row.append(text);
   if(j.status==='ready'){const btn=document.createElement('button');btn.type='button';btn.className='ghost';btn.textContent='Lihat hasil';btn.onclick=()=>{sdSelectedResult=j.id;sdShowPlayer(j);};row.append(btn);
    const download=document.createElement('a');download.href=sdLiveBase()+'/jobs/'+j.id+'/media?download=1';download.download='aragi-'+j.id+'.mp4';download.textContent='Unduh MP4';row.append(download);
@@ -499,7 +498,7 @@ async function sdRenderLiveJobs({selectAvailableModel=false}={}){
    if(j.assetError)row.append(document.createTextNode('MP4 siap diunduh. Penyimpanan ke pustaka belum berhasil.'));
    const attach=document.createElement('button');attach.dataset.admin='1';attach.type='button';attach.className='ghost';attach.textContent='Simpan ke Aset proyek aktif';attach.onclick=async()=>{attach.disabled=true;try{await api(`/api/video/jobs/${j.id}/attach`,{method:'POST',body:{}});await sdRefresh();await internalReload();await sdRenderLiveJobs();sdText('sd-live-status','Video tersimpan di Aset.');}catch(e){sdText('sd-live-status',studioError(e));}finally{attach.disabled=false;}};row.append(attach);}
   else if(j.status==='download_pending'&&j.errorCode){const desc=document.createElement('small');desc.textContent=j.errorCode==='AIIDE_RESULT_HOST_NOT_APPROVED'?`Alamat hasil ${j.resultHost||''} belum diizinkan; verifikasi domain CDN sebelum mengaktifkan unduhan.`:sdLiveError(j.errorCode);row.append(desc);}
-  else if(j.status==='failed'){text.textContent=j.errorCode==='AIIDE_INVALID_PARAMETER'?'Gagal · AIIDE menolak parameter permintaan':'Gagal di AIIDE';}
+  else if(j.status==='failed'){text.textContent=j.errorCode==='AIIDE_INVALID_PARAMETER'?'Gagal · Penyedia menolak parameter permintaan':'Gagal di penyedia';}
   else if(j.status==='submission_unknown'){const desc=document.createElement('small');desc.textContent='Cek riwayat sebelum mengirim lagi.';row.append(desc);}
   if(data.managed){text.replaceWith(videoProgress(j));if(!['ready','waiting'].includes(j.status))for(const child of [...row.children].slice(1))child.remove();}
   list.append(row);
@@ -819,7 +818,7 @@ $('tts-attach').addEventListener('click',async()=>{
  catch(e){ttsMessage(`Gagal menambahkan audio: ${e.message}`);}
 });
 
-$('sd-test').addEventListener('click',async()=>{const b=$('sd-test');b.disabled=true;try{const result=await api('/api/video/test',{method:'POST',body:sdInput()});$('sd-request').textContent=JSON.stringify({checks:result.checks,mode:result.plan.mode,model:result.plan.model,missingPublicReferences:result.plan.missingReferences.length,outboundRequests:0,paidCalls:0,liveVerified:false},null,2);sdText('sd-plan-status','LULUS TES LOKAL · 0 request provider · belum menghasilkan video AI.'+(result.plan.missingReferences.length?' Referensi dapat dipakai lokal; jalur live kelak membutuhkan alamat publik/aset AIIDE.':''));}catch(e){sdText('sd-plan-status',studioError(e));}finally{b.disabled=false;}});
+$('sd-test').addEventListener('click',async()=>{const b=$('sd-test');b.disabled=true;try{const result=await api('/api/video/test',{method:'POST',body:sdInput()});$('sd-request').textContent=JSON.stringify({checks:result.checks,mode:result.plan.mode,model:result.plan.model,missingPublicReferences:result.plan.missingReferences.length,outboundRequests:0,paidCalls:0,liveVerified:false},null,2);sdText('sd-plan-status','LULUS TES LOKAL · 0 request provider · belum menghasilkan video AI.'+(result.plan.missingReferences.length?' Referensi dapat dipakai lokal; jalur live kelak membutuhkan alamat publik/aset penyedia.':''));}catch(e){sdText('sd-plan-status',studioError(e));}finally{b.disabled=false;}});
 
 $('change-password').addEventListener('submit',async event=>{
  event.preventDefault();

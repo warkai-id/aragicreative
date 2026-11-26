@@ -329,7 +329,7 @@
     sdText(
       "engine-state",
       live?.availableModels?.length
-        ? "Engine Gambar AIIDE aktif"
+        ? "Engine Gambar aktif"
         : "Studio Gambar · API belum siap",
     );
     $("engine-matches").hidden = true;
@@ -445,7 +445,7 @@
         : live.enabled
           ? live.configured
             ? "Key terbaca, tetapi GPT Image 2 belum tersedia atau katalog belum berhasil diperiksa."
-            : "Tambahkan key AIIDE di Kunci API untuk mengaktifkan generator gambar."
+            : "Tambahkan key gambar di Kunci API untuk mengaktifkan generator gambar."
           : "Pembuatan gambar sedang nonaktif.";
       paintJobs();
       paint();

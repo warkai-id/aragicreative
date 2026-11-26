@@ -12,7 +12,7 @@ export const AIIDE_MODES=Object.freeze([
  {id:'first_last',label:'First & Last Frame'},
  {id:'reference',label:'Multimodal Reference'},
  {id:'edit',label:'Video Edit'},
- {id:'extend',label:'Video Extend — belum didokumentasikan AIIDE',disabled:true}
+ {id:'extend',label:'Video Extend',disabled:true}
 ]);
 const ratios=['16:9','9:16','1:1','4:3','3:4'];
 const entry=(id,label,family,modes,extra={})=>Object.freeze({id,label,family,modes,provider:'aiide',minDuration:3,maxDuration:15,durationStep:1,supportsAutoDuration:false,resolutions:['720p','1080p'],ratioOptions:ratios,maxImages:0,maxVideos:0,maxAudios:0,supportsAudio:false,supportsWatermark:true,supportsSeed:false,supportsDraft:false,...extra});

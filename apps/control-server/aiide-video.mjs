@@ -235,7 +235,7 @@ export function createAiideVideoEngine({root,keyPool,creditLedger=null,fetchImpl
     const a=createAiideVideoAdapter({apiKey:secret,fetchImpl,networkAllowed:true});
     // Verify visibility with the selected account before registering this task.
     const result=await a.getStatus(providerTaskId);
-    const now=new Date().toISOString();const j={id:randomBytes(12).toString('hex'),model:'AIIDE existing task',source:'imported',projectId,providerTaskId,keyId:selected.id,createdAt:now,updatedAt:now,status:result.state==='succeeded'?'download_pending':result.state,errorCode:result.errorCode||null};
+    const now=new Date().toISOString();const j={id:randomBytes(12).toString('hex'),model:'Video yang sudah ada',source:'imported',projectId,providerTaskId,keyId:selected.id,createdAt:now,updatedAt:now,status:result.state==='succeeded'?'download_pending':result.state,errorCode:result.errorCode||null};
     jobs.push(j);await save();
     if(result.state==='succeeded'){if(result.videoUrl)return download(j,result.videoUrl);j.errorCode='AIIDE_NO_VIDEO_URL';await save();}
     return pub(j);

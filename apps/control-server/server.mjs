@@ -435,7 +435,7 @@ export function createLocalConsole({googleAuth=createGoogleAuth(),host='127.0.0.
      data=validateWorkflow(reconcileWorkflowReferences(data,{...data,assets:result.assets,scenes:result.scenes,shots:result.shots,hardGoals:result.hardGoals,scores:[],hardChecks:[],qcSource:null}));
     }else data=validateWorkflow(localWorkflowPlan(data));
     if(!workflowTimeline(data).valid)return fail(422,'WORKFLOW_DURATION_MISMATCH');
-    return send(200,await edit(()=>workflow.save({...body,data,note:body.operation==='qc'?'Review QC AIIDE':['aiide','studio'].includes(body.mode)?'Mapping AIIDE':'Kerangka mapping lokal'})));
+    return send(200,await edit(()=>workflow.save({...body,data,note:body.operation==='qc'?'Review QC':['aiide','studio'].includes(body.mode)?'Mapping':'Kerangka mapping lokal'})));
     }finally{workflowOperations.delete(operationKey);}
 
    }

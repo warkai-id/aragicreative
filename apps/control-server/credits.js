@@ -106,13 +106,13 @@
     const [d,lotsRes]=await Promise.all([api('/api/credits/admin'),api('/api/credits/lots').catch(()=>null)]);
     const lots=lotsRes?.lots||null;
     const user=id=>d.users.find(x=>x.id===id)?.label||id;
-    const lotLabel=l=>{const b=lots?.find(x=>x.id===l.id);return b?l.provider+' · '+l.reference+' · sisa '+b.remainingCny.toLocaleString('id-ID')+' '+l.unit+' (Rp'+Number(b.remainingRp).toLocaleString('id-ID')+')':l.provider+' · '+l.reference+' · '+l.unit;};
+    const lotLabel=l=>{const b=lots?.find(x=>x.id===l.id);return b?l.reference+' · sisa '+b.remainingCny.toLocaleString('id-ID')+' '+l.unit+' (Rp'+Number(b.remainingRp).toLocaleString('id-ID')+')':l.reference+' · '+l.unit;};
     const lotEnough=(amount)=>lots?.find(x=>x.remainingRp>=amount);
     options(sel('fund-form','owner'),d.users.map(u=>[u.id,u.label]));
     options(sel('fund-form','lot'),[['','Saldo manual (tanpa lot)'],...d.lots.map(l=>[l.id,lotLabel(l)])]);
     options(sel('settle-form','job'),d.usage.filter(u=>['pending','overrun'].includes(u.state)).map(u=>[u.job,user(u.owner)+' · '+studios[u.studio]+' · '+(u.taskId||u.job)]));
-    options(sel('settle-form','lot'),[['','Tagihan berdenominasi IDR'],...d.lots.map(l=>[l.id,l.provider+' · '+l.reference+' · '+l.unit])]);
-    options(sel('rate-form','meterLot'),d.lots.map(l=>[l.id,l.provider+' · '+l.reference+' · '+l.unit]));
+    options(sel('settle-form','lot'),[['','Tagihan berdenominasi IDR'],...d.lots.map(l=>[l.id,l.reference+' · '+l.unit])]);
+    options(sel('rate-form','meterLot'),d.lots.map(l=>[l.id,l.reference+' · '+l.unit]));
     table('admin-requests',['Pengguna','Nominal','Status',''],d.requests.map(r=>{
       if(r.status!=='requested')return [user(r.owner),fmt(r.amount),types[r.status],'—'];
       const enough=lots&&lots.length?!!lotEnough(r.amount):true;
@@ -123,8 +123,8 @@
       return [user(r.owner),fmt(r.amount),types[r.status],b];
     }));
     table('admin-usage',['Pengguna / studio','Job Aragi / task provider','Batas','Biaya provider','Biaya pengguna','Bukti biaya','Status'],d.usage.map(r=>[user(r.owner)+' · '+studios[r.studio],r.job+(r.taskId?' / '+r.taskId:'')+(r.observed?' · '+r.observed:''),fmt(r.cap),r.actual==null?'—':fmt(r.actual),r.charged==null?'—':fmt(r.charged),r.evidence||'—',r.state==='overrun'?action('Review selisih',()=>{const f=el('settle-form').elements;f.job.value=r.job;f.namedItem('method').value=r.method;f.evidence.value=r.evidence;f.lot.value=r.lot||'';f.rupiah.value=r.actual;f.units.value=r.units/1e6;if(r.measurement){const m=JSON.parse(r.measurement);for(const k of Object.keys(m))f.namedItem(k).value=m[k];}settleFields();f.approveOverrun.focus();}):types[r.state]]));
-    table('admin-lots',['Referensi','Provider','Unit dibeli','Pokok','Biaya transfer admin','Sisa'],d.lots.map(l=>{const b=lots?.find(x=>x.id===l.id);return [l.reference,l.provider,l.units/1e6+' '+l.unit,fmt(l.principal),fmt(l.fee),b?b.remainingCny.toLocaleString('id-ID')+' '+l.unit+' ('+fmt(b.remainingRp)+')':'—'];}));
-    table('admin-rates',['Studio','Provider / model','Estimasi','Tarif otomatis'],d.rates.map(r=>[studios[r.studio],r.provider+' / '+r.model,fmt(r.cap)+' / '+(r.basis==='request'?'job':r.block+' karakter'),r.contract?JSON.parse(r.contract).source:'Manual']));
+    table('admin-lots',['Referensi','Unit dibeli','Pokok','Biaya transfer admin','Sisa'],d.lots.map(l=>{const b=lots?.find(x=>x.id===l.id);return [l.reference,l.units/1e6+' '+l.unit,fmt(l.principal),fmt(l.fee),b?b.remainingCny.toLocaleString('id-ID')+' '+l.unit+' ('+fmt(b.remainingRp)+')':'—'];}));
+    table('admin-rates',['Studio','Model','Estimasi','Tarif otomatis'],d.rates.map(r=>[studios[r.studio],r.model,fmt(r.cap)+' / '+(r.basis==='request'?'job':r.block+' karakter'),r.contract?JSON.parse(r.contract).source:'Manual']));
     table('admin-funds',['ID','Tanggal','Pengguna','Jenis','Jumlah','Referensi','Koreksi terkait / alasan'],d.funds.map(r=>[r.id,date(r.at),user(r.owner),types[r.kind],fmt(r.amount),r.reference,[r.related,r.reason].filter(Boolean).join(' · ')]));
     settleFields();contractFields();
   }
