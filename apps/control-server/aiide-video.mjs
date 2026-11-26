@@ -156,7 +156,14 @@ export function createAiideVideoEngine({root,keyPool,creditLedger=null,fetchImpl
   // Only known provider task IDs are polled. A restart must never resubmit a job.
   async close(){closing=true;await chain;await Promise.allSettled([...outbound,...polling.values()]);ledger?.close();ledger=null;},
   usesAsset(id){return jobs.some(j=>j.status==='waiting'&&j.input?.assets?.some(ref=>ref.assetId===id));},
-  removeKey(id){return serial(async()=>{if(jobs.some(j=>j.keyId===id&&!terminal.has(j.status)))throw bad('VIDEO_KEY_IN_USE',409);return keyPool.remove(id);});},
+  removeKey(id){return serial(async()=>{
+   const blocker=jobs.find(j=>j.keyId===id&&!terminal.has(j.status));
+   if(blocker)return {deleted:false,reason:'KEY_IN_USE_BY_JOB',jobId:blocker.id};
+   try{await keyPool.remove(id);}catch(e){return {deleted:false,reason:e?.code==='KEY_NOT_FOUND'||e?.code==='INVALID_KEY_ID'?'KEY_NOT_FOUND':'VAULT_WRITE_FAILED'};}
+   const after=await keyPool.list();
+   if(after.pools.some(p=>p.keys.some(k=>k.id===id)))return {deleted:false,reason:'VAULT_WRITE_FAILED'};
+   return {deleted:true,id};
+  });},
   job(id){ready();return pub(find(id));},
   byAction(actionId,projectId){const j=jobs.find(x=>x.actionId===actionId&&x.projectId===projectId&&x.source==='workflow');return j?pub(j):null;},
   async channelModelIds(provider){

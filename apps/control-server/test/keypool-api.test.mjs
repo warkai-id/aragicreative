@@ -45,6 +45,8 @@ test('unified bilingual UI and key management API: auth, provider routing, maske
   assert.equal((await req('/api/key-pools/paid-submit',{method:'POST',body:{}})).status,404);
   const disk=await readFile(join(root,'key-pools.enc.json'),'utf8');assert(!disk.includes('SENSITIVE'));assert.equal((await stat(join(root,'key-pools.enc.json'))).mode&0o077,0);
   assert.equal((await req('/api/key-pools',{method:'POST',body:{group:'video',provider:'aiide',label:'Evil',secret:'x'.repeat(20)},origin:'https://evil.example'})).status,403);
-  assert.equal((await req(`/api/key-pools/${id}`,{method:'DELETE'})).status,200);
+  const del=await req(`/api/key-pools/${id}`,{method:'DELETE'});assert.equal(del.status,200);assert.deepEqual(del.data,{deleted:true,id});
+  const gone=await req(`/api/key-pools/${id}`,{method:'DELETE'});assert.equal(gone.status,200);assert.equal(gone.data.deleted,false);assert.equal(gone.data.reason,'KEY_NOT_FOUND');
+  const listed=await req('/api/key-pools');assert.equal(listed.data.pools.flatMap(p=>p.keys).some(k=>k.id===id),false);
  }finally{await new Promise(r=>app.server.close(r));await rm(root,{recursive:true,force:true});}
 });
