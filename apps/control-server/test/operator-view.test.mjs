@@ -22,3 +22,22 @@ test('researchPrice: harga live Hubmodel (per-detik, estimasi 5 dtk) + harga lam
  assert.equal(researchPrice('seedance-2.5-g5-v2','720p'),19284);
  assert.equal(researchPrice('seedance-2.5-g5-v2','1080p'),null);
 });
+test('researchPrice: estimasi mengikuti durasi yang dipilih (30 dtk)',()=>{
+ // 30 detik — S TERBUKTI tagihan Tes 02 (¥10,50); Route 3 dari tarif
+ // terbukti Tes 01 (¥0,468/dtk); Stable katalog live (belum job live).
+ assert.equal(researchPrice('Seedance2.5 · 720P（全参考）','720p',30),38498); // ¥0,468 x 30 = ¥14,04
+ assert.equal(researchPrice('Seedance2.5 · 720P稳定（301按秒）','720p',30),35372); // ¥0,43 x 30 = ¥12,90
+ assert.equal(researchPrice('seedance2.5-S（全参考）','720p',30),28791); // ¥0,35 x 30 = ¥10,50
+ // 5 detik eksplisit = default.
+ assert.equal(researchPrice('Seedance2.5 · 720P（全参考）','720p',5),6416);
+ assert.equal(researchPrice('seedance2.5-S（全参考）','720p',5),4799);
+ // Tarif flat tidak bergantung durasi.
+ assert.equal(researchPrice('wt-seedance-2.5-720','720p',30),15152);
+ assert.equal(researchPrice('seedance-2.5-g5-v2','720p',30),19284);
+ // Durasi di luar rentang: 0 / tidak valid -> default 5; 99 -> clamp 30.
+ assert.equal(researchPrice('seedance2.5-S（全参考）','720p',0),4799);
+ assert.equal(researchPrice('seedance2.5-S（全参考）','720p',99),28791);
+ assert.equal(researchPrice('seedance2.5-S（全参考）','720p','abc'),4799);
+ // ID tak dikenal tetap null walau durasi diisi.
+ assert.equal(researchPrice('tidak-ada','720p',30),null);
+});

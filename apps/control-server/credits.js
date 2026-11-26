@@ -28,6 +28,17 @@
   let active=false,admin=false,requestId=null,refreshSerial=0;
   function action(label,fn){const b=document.createElement('button');b.type='button';b.className='ghost';b.textContent=label;b.onclick=fn;return b;}
   let offers=[];
+  let pricesUnavailable=false;
+  // Durasi yang dipilih operator di Buat Video (#sd-duration, slider 4-30).
+  // Dipakai supaya estimasi harga per-detik mengikuti durasi klip, bukan
+  // hardcode 5 detik. Fallback 5 detik bila slider tidak ada / tidak valid.
+  function selectedVideoSeconds(o){
+    const slider=el('sd-duration');
+    const v=slider?Math.floor(Number(slider.value)):NaN;
+    if(!Number.isFinite(v))return 5;
+    const min=Math.max(1,o?.minSeconds??1),max=Math.min(30,o?.maxSeconds??30);
+    return Math.min(max,Math.max(min,v));
+  }
   const words=(id,en)=>document.documentElement.lang==='en'?en:id;
   const inactive=()=>words('Belum aktif','Currently unavailable');
   const priceText=(price)=>price==null?words('Tarif belum tersedia','Price unavailable'):fmt(price);
@@ -39,8 +50,10 @@
       const lines=new Set();
       for(const o of rows){
         const unit=o.block?o.block+' '+words('karakter','characters'):studio==='video'||studio==='motion'?words('klip','clip'):'job';
-        const amount=o.estimate??o.cap;
-        const cost=(amount==null||studio==='previz'?'':o.estimate!=null?'Est. ':words('Maks. ','Max. '))+priceText(amount)+(amount==null?'':' / '+unit);
+        const perSecond=o.priceBasis==='per-second'&&o.estimateCny!=null&&o.idrPerCny!=null;
+        const seconds=selectedVideoSeconds(o);
+        const amount=perSecond?Math.round(o.estimateCny*seconds*o.idrPerCny):o.estimate??o.cap;
+        const cost=(amount==null||studio==='previz'?'':(perSecond||o.estimate!=null)?'Est. ':words('Maks. ','Max. '))+priceText(amount)+(amount==null?'':' / '+unit);
         const limits=[o.size,o.resolution==='provider_default'?null:o.resolution,
           o.maxSeconds>0?(o.minSeconds===o.maxSeconds?o.maxSeconds:o.minSeconds+'–'+o.maxSeconds)+' s':null,
           o.maxImages?words('Maks. studio ','Studio max. ')+o.maxImages+' '+words('gambar','images'):null,o.maxVideos?o.maxVideos+' video'+(o.referenceSeconds?' ('+o.referenceSeconds+' s)':''):null,
@@ -48,7 +61,7 @@
         const line=cost+' '+limits;
         if(lines.has(line))continue;lines.add(line);
         const value=document.createElement('span');value.textContent=cost;card.append(value);
-        if(o.estimateCny!=null){const cny=document.createElement('small');const rate=String(o.estimateCny).replace('.',',');cny.textContent=o.priceBasis==='per-second'?'¥'+rate+' / detik · 5 detik ≈ '+fmt(o.estimate)+(o.priceNote?' · '+o.priceNote:''):'¥'+rate+' ≈ '+fmt(o.estimate)+' / submit'+(o.priceNote?' · '+o.priceNote:'');card.append(cny);}
+        if(o.estimateCny!=null){const cny=document.createElement('small');const rate=String(o.estimateCny).replace('.',',');cny.textContent=o.priceBasis==='per-second'?'¥'+rate+' / detik · '+(perSecond?seconds:5)+' detik ≈ '+fmt(perSecond?amount:o.estimate)+(o.priceNote?' · '+o.priceNote:''):'¥'+rate+' ≈ '+fmt(o.estimate)+' / submit'+(o.priceNote?' · '+o.priceNote:'');card.append(cny);}
         if(limits){const detail=document.createElement('small');detail.textContent=limits;card.append(detail);}
       }
       if(!rows.length){const detail=document.createElement('small');detail.textContent=unavailable?words('Harga belum dapat dimuat','Could not load prices'):inactive();card.append(detail);}
@@ -74,13 +87,21 @@
   }
   document.addEventListener('input',buttons);
   document.addEventListener('change',buttons);
+  function refreshPrices(e){
+    if(!offers.length)return;
+    const id=e?.target?.id;
+    if(id!=='sd-duration'&&id!=='sd-model'&&id!=='sd-resolution')return;
+    priceCards(pricesUnavailable);
+  }
+  document.addEventListener('input',refreshPrices);
+  document.addEventListener('change',refreshPrices);
   const workflow=el('workflow');
   if(workflow)new MutationObserver(changes=>{if(changes.some(c=>[...c.addedNodes].some(n=>n.nodeType===1)))buttons();}).observe(workflow,{childList:true,subtree:true});
   async function wallet(){
     if(!active)return;
     const serial=++refreshSerial,[data,prices]=await Promise.all([api('/api/credits/me'),api('/api/credits/prices').catch(()=>null)]);
     if(serial!==refreshSerial)return;
-    offers=prices?.offers||[];priceCards(!prices);buttons();
+    offers=prices?.offers||[];pricesUnavailable=!prices;priceCards(pricesUnavailable);buttons();
     text('credit-balance-link',(document.documentElement.lang==='en'?'Balance ':'Saldo ')+fmt(data.available));text('credit-available',fmt(data.available));text('credit-held',fmt(data.held));text('credit-spent',fmt(data.spent));
     const current={'image-studio':'image','voice-studio':'voice','video-studio':'video','motion-studio':'motion','workflow':'workflow','previz-studio':'previz'}[location.hash.slice(1)];
     const summary=el('studio-credit-summary');summary.hidden=!current;

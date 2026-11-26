@@ -1,5 +1,5 @@
 import {referenceDelivery} from './reference-delivery.mjs';
-import {operatorView,researchPrice} from './operator-view.mjs';
+import {operatorView,researchPrice,IDR_PER_CNY} from './operator-view.mjs';
 import {warkaiBridge} from './warkai-previz.mjs';
 import {previzTargets,planPreviz} from './previz-plan.mjs';
 import {productionAccounts} from './production-accounts.mjs';
@@ -159,9 +159,12 @@ export function createLocalConsole({googleAuth=createGoogleAuth(),host='127.0.0.
  // Flat per-submit; konflik flat vs per-detik katalog ditampilkan sebagai catatan.
  const hubmodelDocsPrice={
   // ID katalog live /v1/models (Periksa Koneksi 26 Nov 2026); tarif per-detik.
-  'Seedance2.5 · 720P（全参考）':{cny:0.468,perSecond:true,note:'Katalog live: ¥0,468/dtk · 30 dtk ¥14,04 ≈ Rp38.498 (melebihi batas Rp30.000/klip)'},
-  'Seedance2.5 · 720P稳定（301按秒）':{cny:0.43,perSecond:true,note:'Katalog live: ¥0,43/dtk · 30 dtk ¥12,90 ≈ Rp35.372 (melebihi batas Rp30.000/klip)'},
-  'seedance2.5-S（全参考）':{cny:0.35,perSecond:true,note:'Katalog live: ¥0,35/dtk · 30 dtk ¥10,50 ≈ Rp28.791'},
+  // Total 30 dtk: S TERBUKTI tagihan Tes 02 (¥10,5, 26 Nov 2026); Route 3
+  // tarif/dtk TERBUKTI Tes 01 (5 dtk = ¥2,34); Stable katalog live, BELUM
+  // terbukti lewat job live.
+  'Seedance2.5 · 720P（全参考）':{cny:0.468,perSecond:true,note:'Katalog live: ¥0,468/dtk · 30 dtk ¥14,04 ≈ Rp38.498 (melebihi batas Rp30.000/klip; tarif/dtk terbukti Tes 01)'},
+  'Seedance2.5 · 720P稳定（301按秒）':{cny:0.43,perSecond:true,note:'Katalog live: ¥0,43/dtk · 30 dtk ¥12,90 ≈ Rp35.372 (melebihi batas Rp30.000/klip; belum terbukti job live)'},
+  'seedance2.5-S（全参考）':{cny:0.35,perSecond:true,note:'Katalog live: ¥0,35/dtk · 30 dtk ¥10,50 ≈ Rp28.791 (terbukti Tes 02)'},
  };
  async function studioPrices(owner,images,project,admin){
   const live=await videoStatus(owner,true),policy=aiideVideo.control(),rates=credits.rates();
@@ -172,7 +175,7 @@ export function createLocalConsole({googleAuth=createGoogleAuth(),host='127.0.0.
    const route=policy.routes.find(r=>r.id===m.provider);
    for(const resolution of m.resolutions){
     const hub=hubmodelDocsPrice[m.id];
-    const info={model:m.id,resolution,ratios:m.ratioOptions,audioSeconds:m.maxAudios&&m.family!=='external'?30:null,cap:route.quote,estimate:researchPrice(m.id,resolution),...(hub?{estimateCny:hub.cny,priceBasis:hub.perSecond?'per-second':'docs-flat',...(hub.note?{priceNote:hub.note}:{})}:{}),maxImages:m.maxImages,maxVideos:m.maxVideos,maxAudios:m.maxAudios,minSeconds:Math.max(4,m.minDuration),maxSeconds:m.maxDuration,referenceSeconds:['seedance','sora'].includes(m.family)?15:null};
+    const info={model:m.id,resolution,ratios:m.ratioOptions,audioSeconds:m.maxAudios&&m.family!=='external'?30:null,cap:route.quote,estimate:researchPrice(m.id,resolution),...(hub?{estimateCny:hub.cny,idrPerCny:IDR_PER_CNY,priceBasis:hub.perSecond?'per-second':'docs-flat',...(hub.note?{priceNote:hub.note}:{})}:{}),maxImages:m.maxImages,maxVideos:m.maxVideos,maxAudios:m.maxAudios,minSeconds:Math.max(4,m.minDuration),maxSeconds:m.maxDuration,referenceSeconds:['seedance','sora'].includes(m.family)?15:null};
     list.push({studio:'video',...info});
     if(m.provider==='aiide'&&(m.modes.includes('image_to_video')||m.modes.includes('reference')&&m.maxVideos))list.push({studio:'motion',...info,maxImages:1,maxVideos:m.maxVideos&&m.modes.includes('reference')?1:0,maxAudios:0});
    }

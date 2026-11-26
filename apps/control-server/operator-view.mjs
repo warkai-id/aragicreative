@@ -72,15 +72,28 @@ export function operatorView(secret){
  return {serialize,input,token,label};
 }
 
-// Internal comparison snapshot, 20 Nov 2026. The active route's booking cap is separate.
-export function researchPrice(id,resolution){
+// Harga live Hubmodel per-detik (katalog /v1/models, kurs ¥1=Rp2.742).
+// Estimasi = tarif per-detik x durasi yang dipilih (default 5 detik,
+// durasi Tes 01). Total 30 detik:
+// - S: 30 dtk = ¥10,50 ≈ Rp28.791 — TERBUKTI tagihan Tes 02 (Hubmodel
+//   Common Logs, 26 Nov 2026 14:06:59; Task Logs Success 1134 dtk).
+// - Route 3: 30 dtk = ¥14,04 ≈ Rp38.498 — tarif per-detik TERBUKTI Tes 01
+//   (5 dtk = ¥2,34); total 30 dtk = tarif x 30.
+// - Stable: 30 dtk = ¥12,90 ≈ Rp35.372 — katalog live, BELUM terbukti
+//   lewat job live (jangan klaim terbukti).
+// Tarif flat Yunhui/Gway (Doc 1, 22 Nov 2026) tidak bergantung durasi.
+// The active route's booking cap is separate (clipLimit, video-control.mjs).
+export const IDR_PER_CNY=2742;
+const hubmodelPerSecond={
+ 'Seedance2.5 · 720P（全参考）':0.468,
+ 'Seedance2.5 · 720P稳定（301按秒）':0.43,
+ 'seedance2.5-S（全参考）':0.35,
+};
+export function researchPrice(id,resolution,seconds=5){
  if(id==='wt-seedance-2.5-720'&&resolution==='720p')return 15152;
  if(id==='seedance-2.5-g5-v2')return { '480p':13774,'720p':19284 }[resolution]??null;
- // Harga live Hubmodel per-detik (katalog /v1/models, kurs ¥1=Rp2.742).
- // Estimasi = klip 5 detik (durasi Tes 01); tarif per-detik + biaya 30 detik
- // ada di catatan panel harga (server.mjs: hubmodelDocsPrice).
- if(id==='Seedance2.5 · 720P（全参考）')return 6416; // Full Reference: ¥0,468/dtk x 5 dtk = ¥2,34
- if(id==='Seedance2.5 · 720P稳定（301按秒）')return 5895; // Stable: ¥0,43/dtk x 5 dtk = ¥2,15
- if(id==='seedance2.5-S（全参考）')return 4799; // Full Reference S: ¥0,35/dtk x 5 dtk = ¥1,75
- return null;
+ const rate=hubmodelPerSecond[id];
+ if(rate==null)return null;
+ const s=Math.min(30,Math.max(1,Math.floor(Number(seconds)||5)));
+ return Math.round(rate*s*IDR_PER_CNY);
 }
