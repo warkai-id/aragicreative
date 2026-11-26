@@ -51,7 +51,12 @@ export function createLocalConsole({googleAuth=createGoogleAuth(),host='127.0.0.
  let external=null;
  if(publicOrigin){
   external=new URL(publicOrigin);
-  if(external.protocol!=='https:'||external.origin!==publicOrigin||!teamLogin||!managedVideo)throw Error('PUBLIC_ORIGIN_INVALID');
+  const originProblems=[];
+  if(external.protocol!=='https:')originProblems.push('origin harus https');
+  if(external.origin!==publicOrigin)originProblems.push('origin harus sama persis dengan ARAGI_PUBLIC_ORIGIN (tanpa path atau / di akhir)');
+  if(!teamLogin)originProblems.push('teamLogin mati (aktifkan login tim)');
+  if(!managedVideo)originProblems.push('managedVideo mati');
+  if(originProblems.length)throw Error('PUBLIC_ORIGIN_INVALID: '+originProblems.join('; '));
  }
  const password=teamLogin?teamPassword(join(dirname(vaultFile),'team-password.json')):null;
  const warkai=warkaiBridge(join(dirname(vaultFile),"previz-batches"),warkaiPort);

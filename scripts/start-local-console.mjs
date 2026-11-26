@@ -47,6 +47,7 @@ console.log('Masuk dengan password tim. Password awal 654321 berlaku sampai diga
 console.log('Never share the token or API keys in chat, screenshots, or GitHub.');
 if(process.platform==='win32')console.warn('Windows: review NTFS permissions on .local-private (this console only binds to localhost).');
 console.log('Managed video: '+(offline?'OFFLINE':'valid key, model catalog, enabled route, and consent required'));
+if(process.env.ARAGI_PUBLIC_ORIGIN)console.log(`Reference delivery aktif: ${process.env.ARAGI_PUBLIC_ORIGIN} (URL referensi bertanda tangan, berlaku 1 jam)`);
 console.log('AIIDE: check readiness in Video Studio; no generation occurs at startup.');
 console.log('Voice TTS: DISABLED — local release lock');
 console.log('Publishing remains disabled. Use Ctrl+C to stop.\n');
