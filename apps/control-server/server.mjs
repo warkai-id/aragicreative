@@ -310,9 +310,14 @@ export function createLocalConsole({googleAuth=createGoogleAuth(),host='127.0.0.
       const remainingRp=balances.reduce((n,l)=>n+l.remainingRp,0);
       const control=aiideVideo.control();
       const route=control.routes.find(r=>r.id===provider);
-      if(!route)return;
-      await aiideVideo.configure({provider,enabled:route.enabled,limit:route.limit,priority:route.priority,quote:route.quote,credit:remainingRp,mode:control.mode,manual:control.manual});
-    }catch(e){console.error('syncRouteCredit failed',provider,e?.message);}
+      if(!route)return false;
+      // Tanpa perubahan angka, jangan panggil configure(): tiap configure()
+      // menaikkan revision + menulis ulang — sinkron di tiap buka halaman
+      // tidak boleh membuat tab lain gagal simpan karena revision basi.
+      if(route.credit===remainingRp)return true;
+      await aiideVideo.configure({provider,enabled:route.enabled,limit:route.limit,priority:route.priority,quote:route.quote,credit:remainingRp,mode:control.mode,manual:control.manual,revision:control.revision});
+      return true;
+    }catch(e){console.error('syncRouteCredit failed',provider,e?.message);return false;}
   }
   if(p.startsWith('/api/credits/')){
      if(!credits)return fail(409,'CREDIT_UNAVAILABLE');
@@ -348,6 +353,7 @@ export function createLocalConsole({googleAuth=createGoogleAuth(),host='127.0.0.
          credits.settle(body);
        }
        else if(p==='/api/credits/lot'){credits.lot(body);await syncRouteCredit(body.provider);}
+      else if(p==='/api/credits/sync-route-credit'){const providers=body.provider?[body.provider]:[...new Set(credits.lotBalances().map(l=>l.provider))];const synced=[],failed=[];for(const provider of providers){if(await syncRouteCredit(provider))synced.push(provider);else failed.push(provider);}return send(200,{ok:true,synced,failed});}
        else if(p==='/api/credits/rate')credits.rate(body);
        else return fail(404,'UNKNOWN_ACTION');
        return send(200,{ok:true});
@@ -626,10 +632,6 @@ export function createLocalConsole({googleAuth=createGoogleAuth(),host='127.0.0.
    if(req.method==='POST'&&p==='/api/key-pools/test'){
      const body=await readJson(1000);if(!body||typeof body!=='object'||Array.isArray(body)||Object.keys(body).join(',')!=='keyId')return fail(422,'KEY_CHECK_INPUT_INVALID');
      const key=(await keyPools.list()).pools.find(p=>p.id==='video')?.keys.find(k=>k.id===body.keyId);return send(200,activation&&key?.provider==='aiide'?await activation.check(body.keyId,{fresh:true}):await keyConnection.test(body));
-   }
-   if(req.method==='POST'&&p==='/api/key-pools/move-to-video'){
-     const body=await readJson(1000);if(!body||Object.keys(body).join(',')!=='keyId')return fail(422,'KEY_CHECK_INPUT_INVALID');
-     const key=await keyPools.moveToVideo(body.keyId);return send(200,{key,connection:activation?await activation.check(key.id,{fresh:true}):null});
    }
    if(req.method==='POST'&&p==='/api/key-pools/policy'){
       const {group,strategy}=await readJson();return send(200,await keyPools.setPolicy(group,strategy));

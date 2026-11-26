@@ -124,7 +124,17 @@
   }
   async function management(){
     if(!active||!admin)return;
-    const [d,lotsRes]=await Promise.all([api('/api/credits/admin'),api('/api/credits/lots').catch(()=>null)]);
+    const [d,lotsRes,videoControl]=await Promise.all([api('/api/credits/admin'),api('/api/credits/lots').catch(()=>null),api('/api/video-control').catch(()=>null)]);
+    // Router B Fase 1 (B2): banner "butuh rekonsiliasi" di atas tabel pemakaian.
+    // Aksi tetap di #route-recovery (Kunci API → Provider & Kredit); banner ini
+    // hanya mengantar ke sana — bukan verifikasi biaya.
+    const reconcileBanner=el('admin-reconcile-banner');
+    const unknown=videoControl?.unknown||[];
+    if(reconcileBanner){reconcileBanner.hidden=!unknown.length;reconcileBanner.replaceChildren();
+      if(unknown.length){const note=document.createElement('span');note.textContent=unknown.length+' job pengirimannya belum jelas — rekonsiliasi di Kunci API → Provider & Kredit, bukan verifikasi biaya di tabel ini.';reconcileBanner.append(note,action('Buka rekonsiliasi',()=>{location.hash='#credentials';setTimeout(()=>el('route-recovery')?.scrollIntoView(),300);}));}}
+    // Router B Fase 1 (butir 3): provider yang dibawa tombol "Tambah saldo
+    // provider" dari kartu provider — isi lot-form lalu buka lipatannya.
+    if(window.aragiPendingLotProvider){const lotProvider=sel('lot-form','provider');if([...lotProvider.options].some(o=>o.value===window.aragiPendingLotProvider)){lotProvider.value=window.aragiPendingLotProvider;const details=el('lot-details');if(details){details.open=true;details.scrollIntoView();}}window.aragiPendingLotProvider=null;}
     const lots=lotsRes?.lots||null;
     const user=id=>d.users.find(x=>x.id===id)?.label||id;
     const lotLabel=l=>{const b=lots?.find(x=>x.id===l.id);return b?l.reference+' · sisa '+b.remainingCny.toLocaleString('id-ID')+' '+l.unit+' (Rp'+Number(b.remainingRp).toLocaleString('id-ID')+')':l.reference+' · '+l.unit;};
@@ -143,7 +153,10 @@
       b.disabled=!enough;
       return [user(r.owner),fmt(r.amount),types[r.status],b];
     }));
-    table('admin-usage',['Pengguna / studio','Job Aragi / task provider','Batas','Biaya provider','Biaya pengguna','Bukti biaya','Status'],d.usage.map(r=>[user(r.owner)+' · '+studios[r.studio],r.job+(r.taskId?' / '+r.taskId:'')+(r.observed?' · '+r.observed:''),fmt(r.cap),r.actual==null?'—':fmt(r.actual),r.charged==null?'—':fmt(r.charged),r.evidence||'—',r.state==='overrun'?action('Review selisih',()=>{const f=el('settle-form').elements;f.job.value=r.job;f.namedItem('method').value=r.method;f.evidence.value=r.evidence;f.lot.value=r.lot||'';f.rupiah.value=r.actual;f.units.value=r.units/1e6;if(r.measurement){const m=JSON.parse(r.measurement);for(const k of Object.keys(m))f.namedItem(k).value=m[k];}settleFields();f.approveOverrun.focus();}):types[r.state]]));
+    // Router B Fase 1 (butir 4): isi-otomatis settle-form untuk setiap baris
+    // pending maupun overrun — pola yang sama dengan "Review selisih".
+    function fillSettle(r,focusOverrun){const f=el('settle-form').elements;f.job.value=r.job;if(r.method)f.namedItem('method').value=r.method;f.evidence.value=r.evidence||'';f.lot.value=r.lot||'';f.rupiah.value=r.actual??'';f.units.value=r.units==null?'':r.units/1e6;if(r.measurement){try{const m=JSON.parse(r.measurement);for(const k of Object.keys(m))if(f.namedItem(k))f.namedItem(k).value=m[k];}catch{}}settleFields();el('settle-form').scrollIntoView();if(focusOverrun)f.approveOverrun.focus();else f.evidence.focus();}
+    table('admin-usage',['Pengguna / studio','Job Aragi / task provider','Batas','Biaya provider','Biaya pengguna','Bukti biaya','Status'],d.usage.map(r=>[user(r.owner)+' · '+studios[r.studio],r.job+(r.taskId?' / '+r.taskId:'')+(r.observed?' · '+r.observed:''),fmt(r.cap),r.actual==null?'—':fmt(r.actual),r.charged==null?'—':fmt(r.charged),r.evidence||'—',r.state==='overrun'?action('Review selisih',()=>fillSettle(r,true)):r.state==='pending'?action('Verifikasi biaya',()=>fillSettle(r,false)):types[r.state]]));
     table('admin-lots',['Referensi','Unit dibeli','Pokok','Biaya transfer admin','Sisa'],d.lots.map(l=>{const b=lots?.find(x=>x.id===l.id);return [l.reference,l.units/1e6+' '+l.unit,fmt(l.principal),fmt(l.fee),b?b.remainingCny.toLocaleString('id-ID')+' '+l.unit+' ('+fmt(b.remainingRp)+')':'—'];}));
     table('admin-rates',['Studio','Model','Estimasi','Tarif otomatis'],d.rates.map(r=>[studios[r.studio],r.model,fmt(r.cap)+' / '+(r.basis==='request'?'job':r.block+' karakter'),r.contract?JSON.parse(r.contract).source:'Manual']));
     table('admin-funds',['ID','Tanggal','Pengguna','Jenis','Jumlah','Referensi','Koreksi terkait / alasan'],d.funds.map(r=>[r.id,date(r.at),user(r.owner),types[r.kind],fmt(r.amount),r.reference,[r.related,r.reason].filter(Boolean).join(' · ')]));

@@ -1,5 +1,22 @@
 // CP-012: Two independent encrypted key groups, with provider-aware dry-run routing.
 let keyPoolData=null;
+// Router B Fase 1 (B.3 butir 1): hasil Periksa Koneksi tampil di kartu key.
+// #pool-message tetap sebagai ringkasan singkat; daftar model lengkap pindah
+// ke <details> di kartu itu supaya tidak memenuhi layar.
+function keyCheckNote(card,result,key){
+ card.querySelector('.key-check-note')?.remove();card.querySelector('.key-check-details')?.remove();
+ const note=document.createElement('small');note.className='key-check-note';
+ if(result.state==='connected'){
+  const matched=(result.matchingVideoModels||[]).length;
+  note.textContent=`Periksa Koneksi: terhubung \u00b7 ${result.modelCount} model \u00b7 Cocok profil video: ${matched}`;
+  card.append(note);
+  const ids=result.modelIds||[];
+  if(ids.length){const d=document.createElement('details');d.className='key-check-details';const s=document.createElement('summary');s.textContent=`Lihat semua model (${ids.length})`;const list=document.createElement('small');list.textContent=ids.join(', ');d.append(s,list);card.append(d);}
+ }else{
+  note.textContent='Periksa Koneksi: '+(result.message||'belum berhasil. Tidak ada generate yang dijalankan.');
+  card.append(note);
+ }
+}
 async function keyPoolsLoad(){
  await loadVideoControl();
  keyPoolData=await api('/api/key-pools');
@@ -23,13 +40,15 @@ async function keyPoolsLoad(){
     card.querySelector('.key-delete-note')?.remove();const note=document.createElement('small');note.className='key-delete-note';note.textContent=reason;card.append(note);$('pool-message').textContent=reason;return;}
    $('pool-message').textContent=videoText('Kunci terhapus.','Key deleted.');await keyPoolsLoad();await sdRenderLiveJobs();}catch(e){$('pool-message').textContent=e.message;}});
   if(['aiide','google','openai','yunhui','gway','hubmodel'].includes(key.provider)){
-   if(key.provider==='aiide'&&key.group==='creative'){const move=document.createElement('button');move.type='button';move.className='ghost';move.textContent='Pindahkan ke Video';move.onclick=async()=>{move.disabled=true;try{await api('/api/key-pools/move-to-video',{method:'POST',body:{keyId:key.id}});await keyPoolsLoad();await sdRenderLiveJobs();$('pool-message').textContent=videoLiveHelp(sdLiveConfiguration);}catch(e){$('pool-message').textContent=e.message;move.disabled=false;}};actions.append(move);}
+
    const check=document.createElement('button');check.className='ghost';check.type='button';check.textContent='Periksa Koneksi';check.disabled=!key.enabled;
    check.addEventListener('click',async()=>{
     check.disabled=true;$('pool-message').textContent='Memeriksa katalog provider...';
     try{const result=await api('/api/key-pools/test',{method:'POST',body:{keyId:key.id}});
-     $('pool-message').textContent=result.state==='connected'&&key.provider!=='aiide'?'Terhubung. Model terbaca: '+result.modelCount+' \u00b7 Cocok profil video: '+((result.matchingVideoModels||[]).length)+' ('+((result.matchingVideoModels||[]).join(', ')||'tidak ada')+'). Daftar model: '+((result.modelIds||[]).join(', ')||'\u2014'):result.state==='connected'?`Koneksi terbaca. ${result.modelCount} model tersedia; ${result.matchingVideoModels.length} cocok dengan katalog video engine. Model akun: ${(result.modelIds||[]).join(', ')}. ${key.group==='creative'?'Key ini berada di Teks & Gambar; layanan kreatif memakai provider aktif.':''} ${result.matchingVideoModels.length?'Profil video cocok; kesiapan mengikuti kelompok dan kuota.':'Profil video belum cocok; generate video tetap terkunci.'} Studio Gambar: ${(result.modelIds||[]).includes('gpt-image-2')?'GPT Image 2 tersedia; periksa API di Studio Gambar.':'Belum ada profil gambar yang didukung.'} Saldo dan keberhasilan generate belum diverifikasi.`:result.state==='rejected'?'Key ditolak atau tidak memiliki izin membaca katalog. Generate tetap nonaktif.':'Penyedia membatasi request. Tunggu sebelum memeriksa lagi; tidak ada generate baru.';
-    }catch(e){const message={KEY_CHECK_COOLDOWN:'Tunggu 30 detik sebelum memeriksa key yang sama.',KEY_CHECK_UNAVAILABLE:'Koneksi provider belum dapat diperiksa. Key tidak dinyatakan valid atau gagal.',KEY_CHECK_REDIRECT_REFUSED:'Penyedia mengalihkan alamat. Pemeriksaan dihentikan agar key tidak dikirim ke host lain.'};$('pool-message').textContent=message[e.message]||'Pemeriksaan belum berhasil. Tidak ada generate yang dijalankan.';}
+     const matched=(result.matchingVideoModels||[]).length;
+     const summary=result.state==='connected'?`Terhubung. ${result.modelCount} model terbaca \u00b7 Cocok profil video: ${matched}.`+(matched?' Profil video cocok; kesiapan mengikuti kelompok dan kuota.':' Profil video belum cocok; generate video tetap terkunci.')+(key.group==='creative'?' Layanan kreatif memakai provider aktif.':'')+' Rincian ada di kartu kunci ini.':result.state==='rejected'?'Key ditolak atau tidak memiliki izin membaca katalog. Generate tetap nonaktif.':'Penyedia membatasi request. Tunggu sebelum memeriksa lagi; tidak ada generate baru.';
+     $('pool-message').textContent=summary;keyCheckNote(card,{...result,message:summary},key);
+    }catch(e){const message={KEY_CHECK_COOLDOWN:'Tunggu 30 detik sebelum memeriksa key yang sama.',KEY_CHECK_UNAVAILABLE:'Koneksi provider belum dapat diperiksa. Key tidak dinyatakan valid atau gagal.',KEY_CHECK_REDIRECT_REFUSED:'Penyedia mengalihkan alamat. Pemeriksaan dihentikan agar key tidak dikirim ke host lain.'};const text=message[e.message]||'Pemeriksaan belum berhasil. Tidak ada generate yang dijalankan.';$('pool-message').textContent=text;keyCheckNote(card,{state:'error',message:text},key);}
     finally{check.disabled=!key.enabled;await sdRenderLiveJobs();}
    });actions.append(check);
   }
@@ -113,6 +132,10 @@ function renderRecovery(data){
 }
 let controlSnapshot;
 async function loadVideoControl() {
+  // Router B Fase 1 (B1): sisa anggaran tampil-saja dari lot — sinkronkan dulu
+  // supaya angka yang tampil tidak basi. Best-effort: kalau sinkron gagal,
+  // tampilkan nilai tersimpan seperti sebelumnya.
+  try{await api("/api/credits/sync-route-credit",{method:"POST",body:{}});}catch{}
   controlSnapshot = await api("/api/video-control");
   $("video-central").hidden = !controlSnapshot.managed;
   if (!controlSnapshot.managed) return;
@@ -226,12 +249,58 @@ function paintRoute() {
       ? videoText("Aktif", "Enabled")
       : videoText("Nonaktif", "Disabled")
     : videoMessage("VIDEO_CONTRACT_PENDING") + " · " + r.catalogModel;
+  // Router B Fase 1 (B2): banner "butuh rekonsiliasi" di kartu provider yang
+  // bersangkutan. Aksi tetap di #route-recovery (di bawah, di halaman ini).
+  const banner = $("route-reconcile-banner");
+  const stuck = (controlSnapshot.unknown || []).filter((j) => j.provider === r.id);
+  banner.hidden = !stuck.length;
+  if (stuck.length) {
+    banner.replaceChildren();
+    const text = document.createElement("small");
+    text.textContent = videoText(
+      `${stuck.length} job provider ini pengirimannya belum jelas \u2014 rekonsiliasi di bawah, bukan verifikasi biaya.`,
+      `${stuck.length} job(s) from this provider have unclear submission \u2014 reconcile below, not cost verification.`,
+    );
+    const open = document.createElement("button");
+    open.type = "button";open.className = "ghost";
+    open.textContent = videoText("Buka rekonsiliasi", "Open reconciliation");
+    open.onclick = () => { $("route-recovery").scrollIntoView(); };
+    banner.append(text, open);
+  }
 }
 $("route-id").onchange = paintRoute;
 $("route-refresh").onclick = () =>
   loadVideoControl().catch((e) =>
     sdText("route-message", videoMessage(e.message)),
   );
+$("route-sync").onclick = async () => {
+  try {
+    const res = await api("/api/credits/sync-route-credit", { method: "POST", body: {} });
+    await loadVideoControl();
+    sdText(
+      "route-message",
+      res.failed && res.failed.length
+        ? videoText(
+            "Sinkronisasi sebagian gagal (" + res.failed.join(", ") + ") \u2014 cek log konsol.",
+            "Sync partially failed (" + res.failed.join(", ") + ") \u2014 check console log.",
+          )
+        : videoText("Sisa anggaran disinkronkan dari lot.", "Remaining budget synced from lots."),
+    );
+  } catch (e) {
+    sdText("route-message", videoMessage(e.message));
+  }
+};
+$("route-add-lot").onclick = () => {
+  // Router B Fase 1 (butir 3): buka form Sync Deposit di Pengelolaan Kredit
+  // dengan provider rute ini sudah terisi (form yang sama, bukan form baru).
+  window.aragiPendingLotProvider = $("route-id").value;
+  location.hash = "#credit-admin";
+  const details = document.getElementById("lot-details");
+  if (details) details.open = true;
+  const provider = document.querySelector('#lot-form [name="provider"]');
+  if (provider && [...provider.options].some((o) => o.value === window.aragiPendingLotProvider))
+    provider.value = window.aragiPendingLotProvider;
+};
 $("route-form").onsubmit = async (event) => {
   event.preventDefault();
   const numeric = (id) => ($(id).value === "" ? null : Number($(id).value));
@@ -242,8 +311,11 @@ $("route-form").onsubmit = async (event) => {
     manual: $("route-manual").value,
     enabled: $("route-enabled").checked,
   };
-  for (const key of ["limit", "priority", "quote", "credit"])
+  for (const key of ["limit", "priority", "quote"])
     body[key] = numeric("route-" + key);
+  // Router B Fase 1 (B1): sisa anggaran tampil-saja — nilainya tidak dibaca
+  // dari input (readonly) dan tidak bisa diubah dari form ini.
+  body.credit = controlSnapshot.routes.find((x) => x.id === $("route-id").value)?.credit ?? null;
   try {
     await api("/api/video-control", { method: "POST", body });
     await loadVideoControl();
