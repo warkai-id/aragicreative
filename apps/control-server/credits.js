@@ -4,6 +4,10 @@
   const types={topup:'Top-up pribadi',allocation:'Alokasi tim',correction:'Koreksi',pending:'Menunggu verifikasi biaya',overrun:'Review selisih',settled:'Terverifikasi',released:'Dana dilepas',confirmed:'Dikonfirmasi',requested:'Menunggu admin',invoice:'Biaya terverifikasi',measured:'Dihitung dari penggunaan',not_sent:'Tidak terkirim'};
   const errors={CREDIT_UNITS:'Periksa jumlah unit dan presisi desimal.',CREDIT_AMOUNT:'Periksa nominal rupiah.',CREDIT_REFERENCE:'Isi referensi dan alasan yang diperlukan.',CREDIT_DUPLICATE:'Referensi transaksi sudah digunakan.',CREDIT_INSUFFICIENT:'Saldo tersedia belum mencukupi.',CREDIT_RATE_MISSING:'Admin belum mengisi estimasi model ini.',CREDIT_NOT_SENT:'Job masih mengantre.',CREDIT_UNKNOWN:'Transaksi terkait tidak ditemukan.',CREDIT_LOT:'Pilih pembelian dengan provider yang sesuai.',CREDIT_LOT_EXHAUSTED:'Unit pembelian ini tidak mencukupi.',CREDIT_ALREADY_RECORDED:'Bukti biaya sudah tercatat. Gunakan koreksi untuk perubahan.',CREDIT_QUOTE_CHANGED:'Estimasi biaya berubah. Periksa lagi.',CREDIT_REQUEST_CHANGED:'Permintaan sudah diproses atau nominal berbeda.',CREDIT_INVALID:'Periksa pilihan studio, metode dan satuan.'};
   const msg=e=>errors[e.message]||e.message;
+  // Auto-approve (Mode Go-Live): hasil evaluasi dari POST /api/credits/request
+  // — alasan pending harus terlihat user saat request dibuat (tabel requests
+  // tidak punya kolom alasan persisten, jadi alasan tampil di pesan ini).
+  const requestMessage=res=>res?.autoApproved?'Saldo langsung aktif (persetujuan otomatis).':res?.reasonText?`Request tersimpan \u2014 menunggu admin: ${res.reasonText}`:'Transaksi tersimpan.';
   const el=id=>document.getElementById(id);
   const text=(id,value)=>{el(id).textContent=value};
   const date=s=>new Date(s).toLocaleString('id-ID');
@@ -181,7 +185,7 @@
       }
       if(path==='request')v.id=requestId??=crypto.randomUUID();
       b.disabled=true;
-      try{await api('/api/credits/'+path,{method:'POST',body:v});f.reset();requestId=null;text(target,'Transaksi tersimpan.');await wallet();if(admin)await management();}
+      try{const res=await api('/api/credits/'+path,{method:'POST',body:v});f.reset();requestId=null;text(target,path==='request'?requestMessage(res):'Transaksi tersimpan.');await wallet();if(admin)await management();}
       catch(err){text(target,msg(err));}finally{b.disabled=false;}
     };
   }

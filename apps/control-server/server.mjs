@@ -35,6 +35,7 @@ import {aiideVideoCatalog,compileAiideRequest} from '../../packages/providers/sr
 import {testAiideLocally} from './aiide-local-test.mjs';
 import {createGoogleAuth} from './google-auth.mjs';
 import {openCredits} from './credit-ledger.mjs';
+import {evaluateAutoApprove,autoApproveReasonText,autoApproveFundReason} from './auto-approve.mjs';
 import {operatorAssets} from './operator-assets.mjs';
 import {createProductionStore} from './production.mjs';
 import {createProjectPackages} from './project-package.mjs';
@@ -319,11 +320,28 @@ export function createLocalConsole({googleAuth=createGoogleAuth(),host='127.0.0.
       return true;
     }catch(e){console.error('syncRouteCredit failed',provider,e?.message);return false;}
   }
+  // Auto-approve (Mode Go-Live): setelah request tercatat sebagai
+  // 'requested', coba konfirmasi otomatis. fund() yang dipakai SAMA dengan
+  // ACC manual (kind 'topup', related = id request, lot draw, ledger identik)
+  // ditambah penanda otomatis di reason. Gagal apa pun -> request tetap
+  // pending untuk ACC manual; kegagalan di sini TIDAK BOLEH menggagalkan
+  // pembuatan request (request sudah tercatat di atas).
+  async function tryAutoApprove(owner,body){
+    try{
+      const control=aiideVideo.control();
+      const routes=creativeRouteProviders().map(id=>control.routes.find(r=>r.id===id)).filter(Boolean);
+      const decision=evaluateAutoApprove({amount:body.amount,routes,lots:credits.lotBalances()});
+      if(!decision.approved)return {autoApproved:false,reason:decision.reason,reasonText:autoApproveReasonText(decision.reason)};
+      credits.fund({owner,kind:'topup',amount:body.amount,reference:`auto-approve:${body.id}`,related:body.id,reason:autoApproveFundReason(decision.provider),lot:decision.lotId});
+      await syncRouteCredit(decision.provider);
+      return {autoApproved:true,provider:decision.provider};
+    }catch(e){console.error('auto-approve failed',e?.message);return {autoApproved:false,reason:'AUTO_APPROVE_FUND_FAILED',reasonText:autoApproveReasonText('AUTO_APPROVE_FUND_FAILED')};}
+  }
   if(p.startsWith('/api/credits/')){
      if(!credits)return fail(409,'CREDIT_UNAVAILABLE');
      if(req.method==='GET'&&p==='/api/credits/prices')return send(200,{offers:await studioPrices(s.ownerId,images,await currentProject(),!operator)});
      if(req.method==='GET'&&p==='/api/credits/me')return send(200,credits.statement(s.ownerId));
-     if(req.method==='POST'&&p==='/api/credits/request'){credits.request(s.ownerId,await readJson(1024));return send(201,{ok:true});}
+     if(req.method==='POST'&&p==='/api/credits/request'){const body=await readJson(1024);credits.request(s.ownerId,body);return send(201,{ok:true,...await tryAutoApprove(s.ownerId,body)});}
      if(req.method==='POST'&&p==='/api/credits/estimate'){
        const body=await readJson(16000);
        let spec;

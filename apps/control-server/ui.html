@@ -236,6 +236,7 @@ Rani berjalan menjauh.</textarea>
 <div class="work-row"><label>Routing<select id="route-mode"><option value="manual">Manual</option><option value="auto">Otomatis</option></select></label><label>Provider manual<select id="route-manual"></select></label></div>
 <label>Pengaturan provider<select id="route-id"></select></label>
 <label><input type="checkbox" id="route-enabled"> Aktif untuk job baru</label>
+<label><input type="checkbox" id="route-auto-approve"> Persetujuan otomatis (saldo langsung aktif, maks. Rp50.000 per request)</label>
 <div class="work-row"><label>Slot provider<input type="number" id="route-limit" min="1" max="10" required></label><label>Prioritas<input id="route-priority" type="number" min="1" max="10" required></label></div>
 <div class="work-row"><label>Batas biaya per klip (Rp)<input type="number" id="route-quote" min="1" max="30000"></label><label>Sisa anggaran lokal (Rp)<input type="number" id="route-credit" min="0" readonly></label></div>
 <p class="hint">Sisa anggaran dihitung otomatis dari pembelian saldo provider (lot). Ubah lot di Pengelolaan Kredit bila angkanya perlu berubah. Reservasi mengurangi anggaran lokal ketika job masuk.</p>

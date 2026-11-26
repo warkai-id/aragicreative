@@ -24,6 +24,8 @@ export function initialControl() {
           priority: index + 1,
           quote: null,
           credit: null,
+          // Auto-approve (Mode Go-Live): sakelar per-route, default MATI.
+          autoApprove: false,
         },
       ]),
     ),
@@ -32,8 +34,19 @@ export function initialControl() {
 export function settingsUpdate(current, input) {
   if (!input || !Object.hasOwn(routeNames, input.provider))
     throw videoError("VIDEO_ROUTE_INVALID");
-  const { provider, enabled, limit, priority, quote, credit, mode, manual } =
-    input;
+  const {
+    provider,
+    enabled,
+    limit,
+    priority,
+    quote,
+    credit,
+    mode,
+    manual,
+    autoApprove,
+  } = input;
+  if (autoApprove !== undefined && typeof autoApprove !== "boolean")
+    throw videoError("VIDEO_ROUTE_INVALID");
   if (
     !["auto", "manual"].includes(mode) ||
     !Object.hasOwn(routeNames, manual) ||
@@ -60,7 +73,17 @@ export function settingsUpdate(current, input) {
     manual,
     routes: {
       ...current.routes,
-      [provider]: { enabled, limit, priority, quote, credit },
+      // Klien lama yang tidak mengirim autoApprove tidak boleh mematikan
+      // sakelar yang sudah dinyalakan admin: pertahankan nilai sekarang.
+      [provider]: {
+        enabled,
+        limit,
+        priority,
+        quote,
+        credit,
+        autoApprove:
+          autoApprove ?? current.routes[provider]?.autoApprove ?? false,
+      },
     },
   };
 }

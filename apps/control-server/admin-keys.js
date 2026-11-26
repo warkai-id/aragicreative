@@ -242,6 +242,8 @@ function paintRoute() {
   const r = controlSnapshot.routes.find((x) => x.id === $("route-id").value);
   $("route-enabled").checked = r.enabled;
   $("route-enabled").disabled = !r.contractReady;
+  // Auto-approve (Mode Go-Live): sakelar per-route, default MATI.
+  $("route-auto-approve").checked = r.autoApprove === true;
   for (const key of ["limit", "priority", "quote", "credit"])
     $("route-" + key).value = r[key] ?? "";
   $("route-message").textContent = r.contractReady
@@ -310,6 +312,7 @@ $("route-form").onsubmit = async (event) => {
     mode: $("route-mode").value,
     manual: $("route-manual").value,
     enabled: $("route-enabled").checked,
+    autoApprove: $("route-auto-approve").checked,
   };
   for (const key of ["limit", "priority", "quote"])
     body[key] = numeric("route-" + key);
