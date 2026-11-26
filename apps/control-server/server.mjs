@@ -238,6 +238,11 @@ export function createLocalConsole({googleAuth=createGoogleAuth(),host='127.0.0.
      if(currentSession?.role!=='admin')return fail(403,'ADMIN_REQUIRED');
      res.writeHead(200,{'content-type':'text/javascript; charset=utf-8',...security});res.end(await readFile(join(dir,'admin-keys.js')));return;
    }
+   // Router B Fase 2: kartu per provider (ESM). Admin-only seperti admin-keys.js.
+   if(req.method==='GET'&&p==='/provider-cards.mjs'){
+     if(currentSession?.role!=='admin')return fail(403,'ADMIN_REQUIRED');
+     res.writeHead(200,{'content-type':'text/javascript; charset=utf-8',...security});res.end(await readFile(join(dir,'provider-cards.mjs')));return;
+   }
    if(req.method==='GET'&&p==='/aragi-logo.png'){res.writeHead(200,{'content-type':'image/png',...security});res.end(await readFile(resolve(dir,'../web/public/aragi-logo.png')));return;}
    if(req.method==='GET'&&p==='/app.css'){res.writeHead(200,{'content-type':'text/css; charset=utf-8',...security});res.end(await readFile(join(dir,'app.css')));return;}
    if(req.method==='GET'&&p==='/i18n.js'){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8',...security});res.end(await readFile(join(dir,'i18n.js')));return;}

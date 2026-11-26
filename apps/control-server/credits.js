@@ -139,6 +139,17 @@
     // Router B Fase 1 (butir 3): provider yang dibawa tombol "Tambah saldo
     // provider" dari kartu provider — isi lot-form lalu buka lipatannya.
     if(window.aragiPendingLotProvider){const lotProvider=sel('lot-form','provider');if([...lotProvider.options].some(o=>o.value===window.aragiPendingLotProvider)){lotProvider.value=window.aragiPendingLotProvider;const details=el('lot-details');if(details){details.open=true;details.scrollIntoView();}}window.aragiPendingLotProvider=null;}
+    // Router B Fase 2: aksi dari kartu provider / strip Tugas admin.
+    // ACC dan Settle hanya MENGISI form yang sudah ada (fund-form /
+    // settle-form) lalu admin mengirimnya manual seperti biasa; tidak ada
+    // submit otomatis. Reconcile TIDAK lewat sini — aksinya tetap di
+    // #route-recovery (Kunci API → Provider & Kredit).
+    if(window.aragiProviderCardAction){const act=window.aragiProviderCardAction;window.aragiProviderCardAction=null;
+      if(act.task==='acc'){const f=el('fund-form').elements;const req=d.requests.find(r=>r.status==='requested');const providerLots=(lots||[]).filter(l=>l.provider===act.provider);
+        if(req){f.kind.value='topup';f.owner.value=req.owner;f.amount.value=req.amount;f.related.value=req.id;f.reference.value='';const covering=providerLots.find(l=>l.remainingRp>=req.amount);if(covering)f.lot.value=covering.id;f.reference.focus();}
+        else if(providerLots.length)f.lot.value=providerLots[0].id;
+        el('fund-form').scrollIntoView();}
+      else if(act.task==='settle'){const r=d.usage.find(u=>u.provider===act.provider&&['pending','overrun'].includes(u.state));if(r)fillSettle(r,r.state==='overrun');else text('credit-admin-msg','Tidak ada pemakaian provider ini yang menunggu verifikasi biaya.');}}
     const lots=lotsRes?.lots||null;
     const user=id=>d.users.find(x=>x.id===id)?.label||id;
     const lotLabel=l=>{const b=lots?.find(x=>x.id===l.id);return b?l.reference+' · sisa '+b.remainingCny.toLocaleString('id-ID')+' '+l.unit+' (Rp'+Number(b.remainingRp).toLocaleString('id-ID')+')':l.reference+' · '+l.unit;};

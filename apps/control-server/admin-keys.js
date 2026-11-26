@@ -47,8 +47,8 @@ async function keyPoolsLoad(){
     try{const result=await api('/api/key-pools/test',{method:'POST',body:{keyId:key.id}});
      const matched=(result.matchingVideoModels||[]).length;
      const summary=result.state==='connected'?`Terhubung. ${result.modelCount} model terbaca \u00b7 Cocok profil video: ${matched}.`+(matched?' Profil video cocok; kesiapan mengikuti kelompok dan kuota.':' Profil video belum cocok; generate video tetap terkunci.')+(key.group==='creative'?' Layanan kreatif memakai provider aktif.':'')+' Rincian ada di kartu kunci ini.':result.state==='rejected'?'Key ditolak atau tidak memiliki izin membaca katalog. Generate tetap nonaktif.':'Penyedia membatasi request. Tunggu sebelum memeriksa lagi; tidak ada generate baru.';
-     $('pool-message').textContent=summary;keyCheckNote(card,{...result,message:summary},key);
-    }catch(e){const message={KEY_CHECK_COOLDOWN:'Tunggu 30 detik sebelum memeriksa key yang sama.',KEY_CHECK_UNAVAILABLE:'Koneksi provider belum dapat diperiksa. Key tidak dinyatakan valid atau gagal.',KEY_CHECK_REDIRECT_REFUSED:'Penyedia mengalihkan alamat. Pemeriksaan dihentikan agar key tidak dikirim ke host lain.'};const text=message[e.message]||'Pemeriksaan belum berhasil. Tidak ada generate yang dijalankan.';$('pool-message').textContent=text;keyCheckNote(card,{state:'error',message:text},key);}
+     $('pool-message').textContent=summary;keyCheckNote(card,{...result,message:summary},key);noteProviderCheck(key.provider,result);
+    }catch(e){const message={KEY_CHECK_COOLDOWN:'Tunggu 30 detik sebelum memeriksa key yang sama.',KEY_CHECK_UNAVAILABLE:'Koneksi provider belum dapat diperiksa. Key tidak dinyatakan valid atau gagal.',KEY_CHECK_REDIRECT_REFUSED:'Penyedia mengalihkan alamat. Pemeriksaan dihentikan agar key tidak dikirim ke host lain.'};const text=message[e.message]||'Pemeriksaan belum berhasil. Tidak ada generate yang dijalankan.';$('pool-message').textContent=text;keyCheckNote(card,{state:'error',message:text},key);noteProviderCheck(key.provider,{state:'error'});}
     finally{check.disabled=!key.enabled;await sdRenderLiveJobs();}
    });actions.append(check);
   }
@@ -65,6 +65,7 @@ async function keyPoolsLoad(){
  }
  if(entries.length===0&&Object.values(voiceSlots).some(Boolean))target.querySelector('p')?.remove();
  keyFormState();window.AragiLang?.apply();
+ refreshProviderCards().catch(()=>{});
 }
 let voiceSlots={};
 function keyFormState(){
@@ -131,6 +132,18 @@ function renderRecovery(data){
  sdText('sd-import-status',!options.length?'Tidak ada akun video aktif. Cek Pengaturan Kunci API.':!data.readOnlyEnabled?'Pengambilan video lama belum diaktifkan oleh pengelola Studio.':'Masukkan Task ID jika videonya sudah pernah dibuat.');
 }
 let controlSnapshot;
+// Router B Fase 2: kartu per provider (di dalam #video-central, bukan halaman
+// baru — keputusan B3). Hasil Periksa Koneksi terakhir per provider disimpan
+// di window (hanya ringkasan katalog: state/jumlah/model — tanpa nilai key)
+// supaya kartu bisa menampilkan model yang cocok tanpa memanggil ulang
+// endpoint test (ada cooldown 30 detik per key).
+let providerCardsModule=null;
+let providerCardCache=[];
+window.aragiProviderChecks=window.aragiProviderChecks||{};
+function noteProviderCheck(provider,result){
+ if(!provider||!result)return;
+ window.aragiProviderChecks[provider]={state:result.state,modelCount:result.modelCount,matchingVideoModels:result.matchingVideoModels,modelIds:result.modelIds};
+}
 async function loadVideoControl() {
   // Router B Fase 1 (B1): sisa anggaran tampil-saja dari lot — sinkronkan dulu
   // supaya angka yang tampil tidak basi. Best-effort: kalau sinkron gagal,
@@ -230,6 +243,7 @@ async function loadVideoControl() {
               body: { id: j.id, outcome, providerTaskId: task.value.trim() },
             });
             await loadVideoControl();
+            await refreshProviderCards();
           } catch (e) {
             $("route-message").textContent = videoMessage(e.message);
           }
@@ -237,6 +251,67 @@ async function loadVideoControl() {
       );
     }
   }
+}
+// Router B Fase 2 — glue kartu provider.
+function openLotFormFor(provider){
+ // Dipakai tombol "Tambah saldo provider" (Fase 1) dan kartu/strip Fase 2:
+ // membuka form Sync Deposit yang SAMA dengan provider sudah terisi.
+ window.aragiPendingLotProvider=provider;
+ location.hash="#credit-admin";
+ const details=document.getElementById("lot-details");
+ if(details)details.open=true;
+ const sel=document.querySelector('#lot-form [name="provider"]');
+ if(sel&&[...sel.options].some((o)=>o.value===provider))sel.value=provider;
+}
+function goCreditAdmin(){
+ // credits.js management() mengonsumsi window.aragiProviderCardAction saat
+ // Pengelolaan Kredit dimuat; bila sudah di sana, muat ulang langsung.
+ if(location.hash==="#credit-admin")window.aragiCredits?.refresh?.();
+ else location.hash="#credit-admin";
+}
+async function checkProviderConnection(provider){
+ // Periksa Koneksi dari kartu/strip: memakai endpoint test yang sama dengan
+ // tombol di kartu key (Fase 1), hasilnya dicatat untuk kartu provider.
+ const card=providerCardCache.find((c)=>c.id===provider);
+ const keyId=card?.checkKeyId??keyPoolData?.pools.flatMap((x)=>x.keys).find((k)=>k.provider===provider&&k.enabled)?.id;
+ if(!keyId){$("pool-message").textContent="Tidak ada kunci aktif untuk provider ini.";return;}
+ $("pool-message").textContent="Memeriksa katalog provider...";
+ try{
+  const result=await api("/api/key-pools/test",{method:"POST",body:{keyId}});
+  noteProviderCheck(provider,result);
+  const matched=(result.matchingVideoModels||[]).length;
+  $("pool-message").textContent=result.state==="connected"?`Terhubung. ${result.modelCount} model terbaca \u00b7 Cocok profil video: ${matched}. Rincian ada di kartu provider.`:"Pemeriksaan belum berhasil. Tidak ada generate yang dijalankan.";
+ }catch(e){
+  const message={KEY_CHECK_COOLDOWN:"Tunggu 30 detik sebelum memeriksa key yang sama.",KEY_CHECK_UNAVAILABLE:"Koneksi provider belum dapat diperiksa. Key tidak dinyatakan valid atau gagal.",KEY_CHECK_REDIRECT_REFUSED:"Penyedia mengalihkan alamat. Pemeriksaan dihentikan agar key tidak dikirim ke host lain."};
+  $("pool-message").textContent=message[e.message]||"Pemeriksaan belum berhasil. Tidak ada generate yang dijalankan.";
+  noteProviderCheck(provider,{state:"error"});
+ }
+ await refreshProviderCards();
+}
+async function refreshProviderCards(){
+ const root=$("provider-cards");
+ if(!root||!controlSnapshot)return;
+ try{
+  if(!providerCardsModule)providerCardsModule=await import("/provider-cards.mjs");
+  const pools=keyPoolData??await api("/api/key-pools").catch(()=>null);
+  const [lotsRes,adminRes]=await Promise.all([api("/api/credits/lots").catch(()=>null),api("/api/credits/admin").catch(()=>null)]);
+  const keys=pools?pools.pools.flatMap((x)=>x.keys):[];
+  const cards=providerCardsModule.buildProviderCards({routes:controlSnapshot.routes,mode:controlSnapshot.mode,manual:controlSnapshot.manual,keys,lots:lotsRes?.lots||[],usage:adminRes?.usage||[],requests:adminRes?.requests||[],unknown:controlSnapshot.unknown||[],jobs:controlSnapshot.jobs||[],checks:window.aragiProviderChecks||{}});
+  providerCardCache=cards;
+  providerCardsModule.renderProviderCards(root,cards,{
+   onCheck:(card)=>checkProviderConnection(card.id),
+   onSelectRoute:(id)=>{$("route-id").value=id;paintRoute();},
+   onAddLot:(id)=>openLotFormFor(id),
+   onAcc:(id)=>{window.aragiProviderCardAction={provider:id,task:"acc"};goCreditAdmin();},
+   onSettle:(id)=>{window.aragiProviderCardAction={provider:id,task:"settle"};goCreditAdmin();},
+   onOpenRecovery:()=>{$("route-recovery").scrollIntoView();},
+  });
+  providerCardsModule.updateProviderTaskStrip($("provider-tasks"),cards.find((c)=>c.id===$("route-id").value)||null);
+  const msg=$("provider-cards-message");if(msg)msg.textContent="";
+ }catch(e){
+  const msg=$("provider-cards-message");
+  if(msg)msg.textContent="Kartu provider belum dapat dimuat: "+(e?.message||e);
+ }
 }
 function paintRoute() {
   const r = controlSnapshot.routes.find((x) => x.id === $("route-id").value);
@@ -269,12 +344,17 @@ function paintRoute() {
     open.onclick = () => { $("route-recovery").scrollIntoView(); };
     banner.append(text, open);
   }
+  // Router B Fase 2: strip Tugas admin mengikuti provider yang dipilih.
+  if(providerCardsModule){
+   const card=providerCardCache.find((c)=>c.id===r.id);
+   providerCardsModule.updateProviderTaskStrip($("provider-tasks"),card||null);
+  }
 }
 $("route-id").onchange = paintRoute;
 $("route-refresh").onclick = () =>
-  loadVideoControl().catch((e) =>
-    sdText("route-message", videoMessage(e.message)),
-  );
+  loadVideoControl()
+    .then(() => refreshProviderCards())
+    .catch((e) => sdText("route-message", videoMessage(e.message)));
 $("route-sync").onclick = async () => {
   try {
     const res = await api("/api/credits/sync-route-credit", { method: "POST", body: {} });
@@ -293,15 +373,7 @@ $("route-sync").onclick = async () => {
   }
 };
 $("route-add-lot").onclick = () => {
-  // Router B Fase 1 (butir 3): buka form Sync Deposit di Pengelolaan Kredit
-  // dengan provider rute ini sudah terisi (form yang sama, bukan form baru).
-  window.aragiPendingLotProvider = $("route-id").value;
-  location.hash = "#credit-admin";
-  const details = document.getElementById("lot-details");
-  if (details) details.open = true;
-  const provider = document.querySelector('#lot-form [name="provider"]');
-  if (provider && [...provider.options].some((o) => o.value === window.aragiPendingLotProvider))
-    provider.value = window.aragiPendingLotProvider;
+ openLotFormFor($("route-id").value);
 };
 $("route-form").onsubmit = async (event) => {
   event.preventDefault();
@@ -331,3 +403,25 @@ $("route-form").onsubmit = async (event) => {
     $("route-message").textContent = videoMessage(e.message);
   }
 };
+// Router B Fase 2 — strip "Tugas admin": 6 langkah terpandu untuk provider
+// yang dipilih di dropdown Pengaturan provider. Setiap langkah hanya membuka
+// form yang relevan dengan isian terisi dari konteks; tidak ada aksi yang
+// dieksekusi dari strip ini (ACC/settle tetap diisi lalu dikirim manual di
+// Pengelolaan Kredit; reconcile tetap di #route-recovery).
+for(const [id,task] of [["task-add-key","add-key"],["task-check","check"],["task-add-lot","add-lot"],["task-acc","acc"],["task-reconcile","reconcile"],["task-settle","settle"]]){
+ const b=$(id);if(!b)continue;
+ b.addEventListener("click",()=>{
+  const provider=$("route-id").value;
+  if(task==="add-key"){
+   location.hash="#credentials";
+   $("pool-group").value="video";
+   if([...$("pool-provider").options].some((o)=>o.value===provider))$("pool-provider").value=provider;
+   keyFormState();$("keypool-form").scrollIntoView();$("pool-secret").focus();
+  }
+  else if(task==="check")checkProviderConnection(provider);
+  else if(task==="add-lot")openLotFormFor(provider);
+  else if(task==="acc"){window.aragiProviderCardAction={provider,task:"acc"};goCreditAdmin();}
+  else if(task==="settle"){window.aragiProviderCardAction={provider,task:"settle"};goCreditAdmin();}
+  else if(task==="reconcile")$("route-recovery").scrollIntoView();
+ });
+}
