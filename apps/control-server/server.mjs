@@ -6,7 +6,7 @@ import {productionAccounts} from './production-accounts.mjs';
 import {profiles,compileVideo,routedModelId} from '../../packages/providers/src/video-routes.mjs';
 import {normalizeMotionSpec,compileMotion} from '../../packages/workflow/src/motion.mjs';
 import {createImageEngine} from './image-engine.mjs';
-import {createStudioCapabilities} from './studio-capabilities.mjs';
+import {createStudioCapabilities,isLlmModel} from './studio-capabilities.mjs';
 import {importImage} from './image-import.mjs';
 import {createWorkflowStore,localWorkflowPlan,validateWorkflow,workflowTimeline,reconcileWorkflowReferences} from './workflow-store.mjs';
 import {extractWorkflowDocument} from './workflow-documents.mjs';
@@ -75,7 +75,12 @@ export function createLocalConsole({googleAuth=createGoogleAuth(),host='127.0.0.
  const videoAsset=id=>delivery.resolve(seedance.resolveAsset(id));
  const live=createLocalLiveEngine({root:resolve(dirname(vaultFile),'live-video'),loadApiKey:()=>vault.getForServerOnly('volcengine_las'),fetchImpl:liveFetchImpl,enabled:liveEnabled,capabilityVerified,maxDaily:1});
  const aiideVideo=createAiideVideoEngine({creditLedger:billing,root:resolve(dirname(vaultFile),'aiide-video'),managed:managedVideo,catalogFetch:keyTestFetchImpl,channelFetch,channelMediaHosts,keyPool:keyPools,activation,fetchImpl:aiideVideoFetchImpl,enabled:aiideVideoEnabled,capabilityVerified:aiideVideoCapabilityVerified,readOnlyEnabled:aiideReadOnlyEnabled,allowedMediaHosts:aiideMediaHosts,archiveVideo:async(path,id,projectId)=>seedance.addAsset(await readFile(path),'aragi-'+id+'.mp4',{projectId,generatedJobId:id}),resolveAsset:videoAsset,dispatchAsset:external?id=>delivery.resolve(seedance.resolveAsset(id),true):null,maxDaily:1});
- const studioCapabilities=createStudioCapabilities({keyPools,fetchImpl:keyTestFetchImpl,allowVideoKey:()=>!managedVideo||aiideVideo.sharesCreativeKey()});
+ // Router A Fase 1: layanan kreatif mengikuti urutan route video yang aktif
+ // (Aktif + contractReady + mode auto/manual, urut prioritas) — tanpa gerbang
+ // kredit per klip video (gambar/LLM punya tarif sendiri). Kalau tidak ada
+ // route aktif, dipakai provider manual yang dipilih admin.
+ const creativeRouteProviders=()=>{const policy=aiideVideo.control();const ordered=policy.routes.filter(r=>r.enabled&&r.contractReady&&(policy.mode==='auto'||r.id===policy.manual)).sort((a,b)=>a.priority-b.priority).map(r=>r.id);return ordered.length?ordered:[policy.manual??'aiide'];};
+ const studioCapabilities=createStudioCapabilities({keyPools,fetchImpl:keyTestFetchImpl,routeProviders:creativeRouteProviders});
  const tts=createLocalTtsEngine({root:resolve(dirname(vaultFile),'tts-audio'),loadApiKey:slot=>vault.getForServerOnly(slot),fetchImpl:ttsFetchImpl,enabled:ttsEnabled,capabilityVerified:ttsCapabilityVerified,aiideCapabilityVerified:aiideTtsCapabilityVerified,maxDaily:1});
  function creativeWorkspace(root, assets, ownerId=null){
   const workspace=createWorkspaceStore({file:resolve(root,'creative-workspace.json')});
@@ -182,13 +187,16 @@ export function createLocalConsole({googleAuth=createGoogleAuth(),host='127.0.0.
   }
   const image=await images.status(project);
   for(const m of image.models.filter(m=>image.enabled&&image.availableModels.includes(m.id))){
-   list.push({studio:'image',model:m.id,cap:quote('image','aiide',m.id)?.cap??null,maxImages:m.maxReferences,size:m.sizes.join(' / ')});
+   list.push({studio:'image',model:m.id,cap:quote('image',image.provider??'aiide',m.id)?.cap??null,maxImages:m.maxReferences,size:m.sizes.join(' / ')});
   }
   const speech=await tts.list(),voices=speech.providers.filter(p=>p.liveAvailable&&p.configured);
   for(const voice of admin?voices:voices.slice(0,1)){const rate=quote('voice',voice.id,'gpt-4o-mini-tts');list.push({studio:'voice',...(admin?{provider:voice.id}:{}),cap:rate?.cap??null,block:rate?.basis==='characters'?rate.block:null});}
-  if(activation){
-   const available=(await studioCapabilities.status()).catalogModels??[];
-   for(const r of rates.filter(r=>r.studio==='workflow'&&r.provider==='aiide'&&available.includes(r.model)))list.push({studio:'workflow',model:r.model,cap:r.cap});
+  {
+   const creative=managedVideo?await studioCapabilities.status({service:'llm'}):activation?await activation.status():null;
+   if(creative){
+   const available=creative.catalogModels??[];
+   for(const r of rates.filter(r=>r.studio==='workflow'&&r.provider===(creative.provider??'aiide')&&available.includes(r.model)))list.push({studio:'workflow',model:r.model,cap:r.cap});
+   }
   }
   list.push({studio:'previz',cap:0});
   return list;
@@ -303,7 +311,7 @@ export function createLocalConsole({googleAuth=createGoogleAuth(),host='127.0.0.
       const control=aiideVideo.control();
       const route=control.routes.find(r=>r.id===provider);
       if(!route)return;
-      await aiideVideo.configure({provider,enabled:route.enabled,limit:route.limit,priority:route.priority,quote:route.quote,credit:remainingRp,mode:control.mode,manual:control.manual,shareCreative:control.shareCreative});
+      await aiideVideo.configure({provider,enabled:route.enabled,limit:route.limit,priority:route.priority,quote:route.quote,credit:remainingRp,mode:control.mode,manual:control.manual});
     }catch(e){console.error('syncRouteCredit failed',provider,e?.message);}
   }
   if(p.startsWith('/api/credits/')){
@@ -315,7 +323,7 @@ export function createLocalConsole({googleAuth=createGoogleAuth(),host='127.0.0.
        const body=await readJson(16000);
        let spec;
        if(body.studio==='voice'){if(operator)body.input={...body.input,provider:await voiceRoute()};const plan=tts.preview(body.input);spec={studio:'voice',provider:plan.provider,model:plan.model,quantity:plan.characters};}
-       else if(['image','workflow'].includes(body.studio)&&typeof body.model==='string')spec={studio:body.studio,provider:'aiide',model:body.model};
+       else if(['image','workflow'].includes(body.studio)&&typeof body.model==='string'){const creative=await studioCapabilities.status({service:body.studio});spec={studio:body.studio,provider:creative.provider??'aiide',model:body.model};}
        else return fail(422,'CREDIT_INVALID');
        return send(200,{cap:credits.estimate(spec),available:credits.balance(s.ownerId).available});
      }
@@ -389,8 +397,8 @@ export function createLocalConsole({googleAuth=createGoogleAuth(),host='127.0.0.
    if(req.method==='GET'&&p==='/api/workflow'){
     const state=await workflow.state(),live=await videoStatus(s.ownerId,s.interfaceMode==='user');
     state.dispatches=state.dispatches.map(d=>{if(!d.jobId)return d;try{return {...d,job:aiideVideo.job(d.jobId)};}catch{return d;}});
-    let llmModels=[];if(activation)llmModels=(managedVideo?await studioCapabilities.status():await activation.status()).catalogModels?.filter(m=>/(deepseek|claude|gpt-|gemini|kimi|glm)/i.test(m)&&!/(image|audio|video|veo|sora)/i.test(m))||[];
-    return send(200,{...state,live,llmModels});
+    let llmModels=[],llmProvider=null;if(managedVideo){const creative=await studioCapabilities.status({service:'llm'});llmProvider=creative.provider??null;llmModels=(creative.catalogModels||[]).filter(isLlmModel);}else if(activation){llmProvider='aiide';llmModels=(await activation.status()).catalogModels?.filter(isLlmModel)||[];}
+    return send(200,{...state,live,llmModels,llmProvider});
    }
    if(req.method==='GET'&&p==='/api/previz/targets')return send(200,{targets:previzTargets(),renderer:publicRequest?'local_only':'assisted_local'});
    if(req.method==='POST'&&p==='/api/previz/document'){
@@ -431,8 +439,8 @@ export function createLocalConsole({googleAuth=createGoogleAuth(),host='127.0.0.
     try{
     let data=before.data;
     const analysisId='llm-'+createHash('sha256').update(JSON.stringify([s.ownerId,before.projectId,before.revision,body.operation||'analyse',body.model])).digest('hex').slice(0,32);
-    const checkAnalysis=billing&&(model=>credits.checkHold(analysisId,s.ownerId,{studio:'workflow',provider:'aiide',model},body.approvedCap));
-    const reserveAnalysis=reserveCredit&&(model=>reserveCredit(analysisId,{studio:'workflow',provider:'aiide',model},body.approvedCap));
+    const checkAnalysis=billing&&((model,provider)=>credits.checkHold(analysisId,s.ownerId,{studio:'workflow',provider:provider??'aiide',model},body.approvedCap));
+    const reserveAnalysis=reserveCredit&&((model,provider)=>reserveCredit(analysisId,{studio:'workflow',provider:provider??'aiide',model},body.approvedCap));
     const observeAnalysis=billing&&(usage=>credits.observe(analysisId,usage));
     if(body.operation==='qc'){
      if(data.rubric.length!==10)return fail(422,'WORKFLOW_RUBRIC_REQUIRED');

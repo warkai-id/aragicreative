@@ -28,7 +28,7 @@ async function keyPoolsLoad(){
    check.addEventListener('click',async()=>{
     check.disabled=true;$('pool-message').textContent='Memeriksa katalog provider...';
     try{const result=await api('/api/key-pools/test',{method:'POST',body:{keyId:key.id}});
-     $('pool-message').textContent=result.state==='connected'&&key.provider!=='aiide'?'Terhubung. Model terbaca: '+result.modelCount+' \u00b7 Cocok profil video: '+((result.matchingVideoModels||[]).length)+' ('+((result.matchingVideoModels||[]).join(', ')||'tidak ada')+'). Daftar model: '+((result.modelIds||[]).join(', ')||'\u2014'):result.state==='connected'?`Koneksi terbaca. ${result.modelCount} model tersedia; ${result.matchingVideoModels.length} cocok dengan katalog video engine. Model akun: ${(result.modelIds||[]).join(', ')}. ${key.group==='creative'?'Key ini berada di Teks & Gambar; gunakan Pindahkan ke Video untuk routing video.':''} ${result.matchingVideoModels.length?'Profil video cocok; kesiapan mengikuti kelompok dan kuota.':'Profil video belum cocok; generate video tetap terkunci.'} Studio Gambar: ${(result.modelIds||[]).includes('gpt-image-2')?'GPT Image 2 tersedia; periksa API di Studio Gambar.':'Belum ada profil gambar yang didukung.'} Saldo dan keberhasilan generate belum diverifikasi.`:result.state==='rejected'?'Key ditolak atau tidak memiliki izin membaca katalog. Generate tetap nonaktif.':'Penyedia membatasi request. Tunggu sebelum memeriksa lagi; tidak ada generate baru.';
+     $('pool-message').textContent=result.state==='connected'&&key.provider!=='aiide'?'Terhubung. Model terbaca: '+result.modelCount+' \u00b7 Cocok profil video: '+((result.matchingVideoModels||[]).length)+' ('+((result.matchingVideoModels||[]).join(', ')||'tidak ada')+'). Daftar model: '+((result.modelIds||[]).join(', ')||'\u2014'):result.state==='connected'?`Koneksi terbaca. ${result.modelCount} model tersedia; ${result.matchingVideoModels.length} cocok dengan katalog video engine. Model akun: ${(result.modelIds||[]).join(', ')}. ${key.group==='creative'?'Key ini berada di Teks & Gambar; layanan kreatif memakai provider aktif.':''} ${result.matchingVideoModels.length?'Profil video cocok; kesiapan mengikuti kelompok dan kuota.':'Profil video belum cocok; generate video tetap terkunci.'} Studio Gambar: ${(result.modelIds||[]).includes('gpt-image-2')?'GPT Image 2 tersedia; periksa API di Studio Gambar.':'Belum ada profil gambar yang didukung.'} Saldo dan keberhasilan generate belum diverifikasi.`:result.state==='rejected'?'Key ditolak atau tidak memiliki izin membaca katalog. Generate tetap nonaktif.':'Penyedia membatasi request. Tunggu sebelum memeriksa lagi; tidak ada generate baru.';
     }catch(e){const message={KEY_CHECK_COOLDOWN:'Tunggu 30 detik sebelum memeriksa key yang sama.',KEY_CHECK_UNAVAILABLE:'Koneksi provider belum dapat diperiksa. Key tidak dinyatakan valid atau gagal.',KEY_CHECK_REDIRECT_REFUSED:'Penyedia mengalihkan alamat. Pemeriksaan dihentikan agar key tidak dikirim ke host lain.'};$('pool-message').textContent=message[e.message]||'Pemeriksaan belum berhasil. Tidak ada generate yang dijalankan.';}
     finally{check.disabled=!key.enabled;await sdRenderLiveJobs();}
    });actions.append(check);
@@ -123,7 +123,6 @@ async function loadVideoControl() {
   sdOptions("route-id", options);
   sdOptions("route-manual", options, controlSnapshot.manual);
   $("route-mode").value = controlSnapshot.mode;
-  $("route-share").checked = !!controlSnapshot.shareCreative;
   paintRoute();
   const accounts = controlSnapshot.accounts || [];
   const accountList = $("route-accounts");
@@ -237,7 +236,6 @@ $("route-form").onsubmit = async (event) => {
   event.preventDefault();
   const numeric = (id) => ($(id).value === "" ? null : Number($(id).value));
   const body = {
-    shareCreative: $("route-share").checked,
     revision: controlSnapshot.revision,
     provider: $("route-id").value,
     mode: $("route-mode").value,

@@ -47,3 +47,105 @@ test("image capability uses image-only catalog on Creative key, refuses revoked/
   await pools.update({ id: key.id, enabled: false });
   assert.equal((await cap.status()).configured, false);
 });
+
+// Router A Fase 1: kelompok Creative/Video digabung; pemilihan mengikuti
+// urutan route video; fallback hanya ke provider yang katalog live-nya
+// punya model untuk layanan itu; tanpa provider bermodel -> no_available_key.
+async function fixturePools(t) {
+  const root = await mkdtemp(join(tmpdir(), "studio-cap-router-a-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  return createEncryptedKeyPools({
+    file: join(root, "keys"),
+    key: randomBytes(32).toString("base64"),
+  });
+}
+function catalogFetch(catalogs) {
+  return async (url) => {
+    for (const [provider, ids] of Object.entries(catalogs)) {
+      if (url.includes(provider)) return Response.json({ data: ids.map((id) => ({ id })) });
+    }
+    return Response.json({ data: [] });
+  };
+}
+
+test("Router A: tanpa key Creative, memakai key Video provider aktif", async (t) => {
+  const pools = await fixturePools(t);
+  const key = await pools.add({
+    group: "video",
+    provider: "aiide",
+    label: "Video-only fixture",
+    secret: "router-a-video-only-fixture-not-real",
+    dailyLimit: 5,
+  });
+  const cap = createStudioCapabilities({
+    keyPools: pools,
+    fetchImpl: catalogFetch({ "www.aiide.com": ["gpt-image-2"] }),
+    routeProviders: () => ["aiide"],
+  });
+  const status = await cap.status();
+  assert.equal(status.provider, "aiide");
+  assert.equal(status.group, "video");
+  assert.deepEqual(status.models, ["gpt-image-2"]);
+  assert.equal((await cap.select({ service: "image" })).id, key.id);
+});
+
+test("Router A: provider aktif tanpa model gambar jatuh ke provider berikut yang punya", async (t) => {
+  const pools = await fixturePools(t);
+  const hubKey = await pools.add({
+    group: "video",
+    provider: "hubmodel",
+    label: "Hubmodel video fixture",
+    secret: "router-a-hubmodel-fixture-not-real",
+    dailyLimit: 5,
+  });
+  const aiideKey = await pools.add({
+    group: "creative",
+    provider: "aiide",
+    label: "AIIDE creative fixture",
+    secret: "router-a-aiide-fixture-not-real",
+    dailyLimit: 5,
+  });
+  const cap = createStudioCapabilities({
+    keyPools: pools,
+    fetchImpl: catalogFetch({
+      "huatianli.cc": ["deepseek-chat", "Seedance2.5 · 720P（全参考）"],
+      "www.aiide.com": ["gpt-image-2"],
+    }),
+    routeProviders: () => ["hubmodel", "aiide"],
+  });
+  // Gambar: Hubmodel tidak punya model gambar -> jatuh ke AIIDE.
+  const image = await cap.status();
+  assert.equal(image.provider, "aiide");
+  assert.deepEqual(image.models, ["gpt-image-2"]);
+  assert.equal((await cap.select({ service: "image" })).id, aiideKey.id);
+  // LLM: Hubmodel punya deepseek-chat -> tetap Hubmodel, bukan AIIDE.
+  const llm = await cap.status({ service: "llm" });
+  assert.equal(llm.provider, "hubmodel");
+  assert.deepEqual(llm.models, []);
+  assert.ok(llm.catalogModels.includes("deepseek-chat"));
+  assert.equal((await cap.select({ service: "llm" })).id, hubKey.id);
+  await cap.authorize(hubKey, "deepseek-chat", { service: "llm" });
+});
+
+test("Router A: tidak ada provider bermodel -> no_available_key, bukan diam-diam AIIDE", async (t) => {
+  const pools = await fixturePools(t);
+  await pools.add({
+    group: "video",
+    provider: "hubmodel",
+    label: "Hubmodel video fixture",
+    secret: "router-a-hubmodel-nomodel-not-real",
+    dailyLimit: 5,
+  });
+  const cap = createStudioCapabilities({
+    keyPools: pools,
+    fetchImpl: catalogFetch({
+      "huatianli.cc": ["Seedance2.5 · 720P（全参考）"],
+    }),
+    routeProviders: () => ["hubmodel", "aiide"],
+  });
+  const image = await cap.status();
+  assert.equal(image.configured, false);
+  assert.equal(image.state, "no_available_key");
+  assert.equal(image.provider, null);
+  assert.equal(await cap.select({ service: "image" }), null);
+});

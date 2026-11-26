@@ -13,7 +13,6 @@ export const usesSlot = (job) =>
 export const clipLimit = 30000;
 export function initialControl() {
   return {
-    shareCreative: false,
     mode: "manual",
     manual: "aiide",
     routes: Object.fromEntries(
@@ -53,16 +52,12 @@ export function settingsUpdate(current, input) {
     throw videoError("VIDEO_ROUTE_INVALID");
   if (enabled && (!quote || credit === null))
     throw videoError("VIDEO_BUDGET_REQUIRED");
-  if (
-    input.shareCreative !== undefined &&
-    typeof input.shareCreative !== "boolean"
-  )
-    throw videoError("VIDEO_ROUTE_INVALID");
+  // shareCreative dari klien lama diabaikan diam-diam (A4): field ini tidak
+  // lagi berpengaruh sejak Router A, dan tab lama tidak boleh gagal simpan.
   return {
     ...current,
     mode,
     manual,
-    shareCreative: input.shareCreative ?? current.shareCreative ?? false,
     routes: {
       ...current.routes,
       [provider]: { enabled, limit, priority, quote, credit },

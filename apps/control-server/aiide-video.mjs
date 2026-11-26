@@ -169,7 +169,6 @@ export function createAiideVideoEngine({root,keyPool,creditLedger=null,fetchImpl
   async channelModelIds(provider){
    const {selected}=await keyPool.preview('video',provider);return selected?channelModels(selected):[];
   },
-  sharesCreativeKey(){return control.shareCreative===true;},
   async prepare(input,resolver=resolveAsset,options={}){
    if(input?.model!=='aragi-seedance-2.5')return compileVideo(input,resolver,options);
    const eligible=routeSummary(control,jobs).filter(r=>r.enabled&&r.contractReady&&r.credit>=r.quote&&(control.mode==='auto'||r.id===control.manual))
@@ -184,7 +183,7 @@ export function createAiideVideoEngine({root,keyPool,creditLedger=null,fetchImpl
    }
    throw last??bad('VIDEO_NO_ROUTE',409);
   },
-  control(){return {shareCreative:control.shareCreative??false,mode:control.mode,manual:control.manual,revision,routes:routeSummary(control,jobs),managed,unknown:jobs.filter(j=>j.status==='submission_unknown'&&!sending.has(j.id)).map(pub)};},
+  control(){return {mode:control.mode,manual:control.manual,revision,routes:routeSummary(control,jobs),managed,unknown:jobs.filter(j=>j.status==='submission_unknown'&&!sending.has(j.id)).map(pub)};},
   async configure(input){return serial(async()=>{
    if(input.revision!==revision)throw bad('VIDEO_CONTROL_CHANGED',409);
    const next=settingsUpdate(control,input);

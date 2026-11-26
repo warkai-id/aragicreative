@@ -437,14 +437,18 @@
       $("image-engine-status").textContent = !adminView()
         ? (live.availableModels.length ? videoText("Siap untuk membuat gambar.","Ready to generate images.") : videoText("Pembuatan gambar sedang nonaktif.","Image generation is off."))
         : live.availableModels.length
-        ? "Key " +
+        ? "Dipakai: " +
+          (live.provider ?? "—") +
+          " · " +
+          live.availableModels.join(", ") +
+          ". Key " +
           live.keyLabel +
           " terhubung · " +
           live.availableModels.length +
           " profil gambar didukung. Saldo dan hasil nyata mengikuti provider."
         : live.enabled
           ? live.configured
-            ? "Key terbaca, tetapi GPT Image 2 belum tersedia atau katalog belum berhasil diperiksa."
+            ? "Key terbaca, tetapi belum ada profil gambar yang didukung dari provider aktif."
             : "Tambahkan key gambar di Kunci API untuk mengaktifkan generator gambar."
           : "Pembuatan gambar sedang nonaktif.";
       paintJobs();

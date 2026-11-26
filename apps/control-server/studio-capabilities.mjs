@@ -1,11 +1,31 @@
-/** Reuse an eligible AIIDE key from Creative or Video. Catalog reads never generate. */
+/** Reuse an eligible key from the merged Creative/Video pool, following the
+ * active video route order (Router A Fase 1). Catalog reads never generate.
+ * Image/LLM models are only ever taken from a provider's live /v1/models
+ * catalog (Periksa Koneksi); a provider with no known model for a service
+ * is skipped for that service, never silently replaced by another provider. */
 import { createProviderConnectionTester } from "./provider-connection.mjs";
 import { AIIDE_IMAGE_MODELS } from "../../packages/providers/src/aiide-image-plan.mjs";
+// Model gambar yang diketahui per provider — HANYA dari katalog live yang
+// sudah diverifikasi. Provider tanpa entri di sini dianggap tidak punya
+// model gambar sampai Fase 0 mencatat katalognya (lihat spec Router A).
+const IMAGE_MODELS_BY_PROVIDER = Object.freeze({ aiide: AIIDE_IMAGE_MODELS });
+const CREATIVE_GROUPS = ["creative", "video"];
+export function isLlmModel(model) {
+  return (
+    typeof model === "string" &&
+    /(deepseek|claude|gpt-|gemini|kimi|glm)/i.test(model) &&
+    !/(image|audio|video|veo|sora)/i.test(model)
+  );
+}
 export function createStudioCapabilities({
   keyPools,
   fetchImpl = fetch,
   clock = Date.now,
-  allowVideoKey = () => true,
+  // Urutan provider aktif, mengikuti route video (prioritas tertinggi dulu).
+  // Default ["aiide"] mempertahankan perilaku lama untuk pemakaian non-managed.
+  // allowVideoKey dihapus (Router A): kelompok Creative/Video tidak lagi
+  // menggerbang routing — parameter lama diabaikan bila masih dikirim.
+  routeProviders = () => ["aiide"],
 } = {}) {
   const tester = createProviderConnectionTester({
       keyPools,
@@ -14,10 +34,36 @@ export function createStudioCapabilities({
     }),
     cache = new Map(),
     pending = new Map();
-  async function select() {
-    for (const group of allowVideoKey()?["creative","video"]:["creative"]) {
-      const { selected } = await keyPools.preview(group, "aiide");
-      if (selected) return { ...selected, group };
+  async function candidates() {
+    let providers = routeProviders() || [];
+    providers = [...new Set(providers.filter((p) => typeof p === "string"))];
+    if (!providers.length) providers = ["aiide"];
+    const list = [];
+    for (const provider of providers)
+      for (const group of CREATIVE_GROUPS) {
+        const { selected } = await keyPools.preview(group, provider);
+        if (selected) list.push({ ...selected, group, provider });
+      }
+    return list;
+  }
+  // service: "image" | "llm" | undefined. Dengan service, hanya key yang
+  // katalog live-nya berisi model untuk layanan itu yang dikembalikan
+  // (fallback antar provider per A3); tanpa service, key pertama yang ada.
+  async function select({ service } = {}) {
+    const list = await candidates();
+    if (!service) return list[0] ?? null;
+    for (const key of list) {
+      const result = await check(key);
+      if (result.state !== "connected") continue;
+      const ids = result.modelIds || [];
+      if (
+        service === "image" &&
+        (IMAGE_MODELS_BY_PROVIDER[key.provider] || []).some((m) =>
+          ids.includes(m.id),
+        )
+      )
+        return key;
+      if (service === "llm" && ids.some(isLlmModel)) return key;
     }
     return null;
   }
@@ -46,32 +92,60 @@ export function createStudioCapabilities({
       pending.delete(key.id);
     }
   }
-  async function status() {
-    const key = await select();
+  async function status({ service = "image" } = {}) {
+    const key = await select({ service });
     if (!key)
-      return { configured: false, state: "no_available_key", models: [] };
+      return {
+        configured: false,
+        state: "no_available_key",
+        provider: null,
+        models: [],
+        catalogModels: [],
+      };
     const result = await check(key);
+    const known = IMAGE_MODELS_BY_PROVIDER[key.provider] || [];
     return {
       configured: true,
       state: result.state,
+      provider: key.provider,
       keyId: key.id,
       keyLabel: key.label,
       group: key.group,
       models:
         result.state === "connected"
-          ? AIIDE_IMAGE_MODELS.filter((m) =>
-              result.modelIds.includes(m.id),
-            ).map((m) => m.id)
+          ? known
+              .filter((m) => (result.modelIds || []).includes(m.id))
+              .map((m) => m.id)
           : [],
       catalogModels: result.modelIds || [],
     };
   }
-  async function authorize(key, model) {
+  async function authorize(key, model, { service = "image" } = {}) {
     const result = await check(key, { fresh: true });
-    if (result.state !== "connected" || !result.modelIds.includes(model))
+    const code =
+      service === "llm"
+        ? "WORKFLOW_LLM_MODEL_NOT_AVAILABLE"
+        : "IMAGE_MODEL_NOT_AVAILABLE";
+    if (
+      result.state !== "connected" ||
+      !(result.modelIds || []).includes(model)
+    )
+      throw Object.assign(Error(code), { code, status: 403 });
+    if (
+      service === "image" &&
+      (IMAGE_MODELS_BY_PROVIDER[key.provider] || []).length &&
+      !(IMAGE_MODELS_BY_PROVIDER[key.provider] || []).some(
+        (m) => m.id === model,
+      )
+    )
       throw Object.assign(Error("IMAGE_MODEL_NOT_AVAILABLE"), {
         code: "IMAGE_MODEL_NOT_AVAILABLE",
         status: 403,
+      });
+    if (service === "llm" && !isLlmModel(model))
+      throw Object.assign(Error("WORKFLOW_LLM_MODEL"), {
+        code: "WORKFLOW_LLM_MODEL",
+        status: 422,
       });
   }
   return { select, status, authorize };

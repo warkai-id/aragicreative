@@ -51,6 +51,7 @@
     media = [],
     live = null,
     llmModels = [],
+    llmProvider = null,
     dirty = false,
     change = 0,
     saveChain = Promise.resolve(),
@@ -173,6 +174,7 @@
       media = m.assets;
       live = r.live;
       llmModels = r.llmModels || [];
+      llmProvider = r.llmProvider || null;
       conflict = false;
       dirty = false;
       if (!selectedShot || !data.shots.some((s) => s.id === selectedShot))
@@ -301,7 +303,10 @@
         ],
         data.model,
       ) +
-      '</select><p class="helptext">Biaya analisis dan tinjauan ditampilkan sebelum dikirim.</p>'
+      '</select><p class="helptext">Dipakai: ' +
+      h(llmProvider || "—") +
+      (data.model ? " · " + h(data.model) : " · pilih model") +
+      ". Biaya analisis dan tinjauan ditampilkan sebelum dikirim.</p>"
     );
   }
   function render(resetMessage = true) {

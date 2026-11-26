@@ -327,6 +327,7 @@ export function createImageEngine({
         enabled,
         configured: connection.configured,
         state: connection.state,
+        provider: connection.provider || null,
         keyId: connection.keyId || null,
         keyLabel: connection.keyLabel || null,
         availableModels: connection.models,
@@ -406,16 +407,16 @@ export function createImageEngine({
         const request = await imageRequestBody(plan, (id) =>
           assets.readAsset(id),
         );
-        const key = await capabilities.select();
+        const key = await capabilities.select({ service: "image" });
         if (!key) throw bad("IMAGE_KEY_REQUIRED", 409);
         if (expectedKeyId !== key.id) throw bad("IMAGE_ACCOUNT_CHANGED", 409);
         const id = randomBytes(12).toString("hex");
         let reserved;
-        reserveCredit?.(id, {studio:'image', provider:'aiide',model:plan.input.model}, approvedCap);
+        reserveCredit?.(id, {studio:'image', provider:key.provider,model:plan.input.model}, approvedCap);
         try {
           reserved = await keyPools.reserveForInternalDispatch(
             key.group,
-            "aiide",
+            key.provider,
             {
               authorize: async (chosen) => {
                 if (chosen.id !== key.id) throw bad("IMAGE_ACCOUNT_CHANGED", 409);
