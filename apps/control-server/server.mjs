@@ -65,7 +65,8 @@ export function createLocalConsole({googleAuth=createGoogleAuth(),host='127.0.0.
  // The deployed central console uses the same private volume as the video scheduler.
  let credits;
  const billing=managedVideo?{
-   canSend:id=>credits.canSend(id),hold:(...args)=>credits.hold(...args),release:id=>credits.release(id)
+   canSend:id=>credits.canSend(id),hold:(...args)=>credits.hold(...args),release:id=>credits.release(id),
+   settle:input=>credits.settle(input),lotForOwner:(owner,provider)=>credits.lotForOwner(owner,provider)
  }:null;
  const vault=createEncryptedVault({file:vaultFile,key:vaultKey});
  const keyPools=createEncryptedKeyPools({file:resolve(dirname(vaultFile),'key-pools.enc.json'),key:vaultKey});
@@ -75,7 +76,16 @@ export function createLocalConsole({googleAuth=createGoogleAuth(),host='127.0.0.
  const delivery=referenceDelivery(external?.origin,vaultKey,seedance);
  const videoAsset=id=>delivery.resolve(seedance.resolveAsset(id));
  const live=createLocalLiveEngine({root:resolve(dirname(vaultFile),'live-video'),loadApiKey:()=>vault.getForServerOnly('volcengine_las'),fetchImpl:liveFetchImpl,enabled:liveEnabled,capabilityVerified,maxDaily:1});
- const aiideVideo=createAiideVideoEngine({creditLedger:billing,root:resolve(dirname(vaultFile),'aiide-video'),managed:managedVideo,catalogFetch:keyTestFetchImpl,channelFetch,channelMediaHosts,keyPool:keyPools,activation,fetchImpl:aiideVideoFetchImpl,enabled:aiideVideoEnabled,capabilityVerified:aiideVideoCapabilityVerified,readOnlyEnabled:aiideReadOnlyEnabled,allowedMediaHosts:aiideMediaHosts,archiveVideo:async(path,id,projectId)=>seedance.addAsset(await readFile(path),'aragi-'+id+'.mp4',{projectId,generatedJobId:id}),resolveAsset:videoAsset,dispatchAsset:external?id=>delivery.resolve(seedance.resolveAsset(id),true):null,maxDaily:1});
+ const aiideVideo=createAiideVideoEngine({creditLedger:billing,priceVideo:({provider,model})=>{
+  // Tarif per-detik Hubmodel dari hubmodelDocsPrice (didefinisikan di bawah
+  // dalam scope yang sama). Hanya dibaca saat submit/settle, setelah
+  // createLocalConsole selesai dieksekusi, jadi tidak kena TDZ. Provider
+  // tanpa tarif terbukti -> null -> job ditandai needs_settlement.
+  if(provider!=='hubmodel')return null;
+  const hub=hubmodelDocsPrice[model];
+  if(!hub)return null;
+  return {unitPrice:String(hub.cny),blockSize:1,basis:hub.perSecond?'per-second':'per-submit',source:hub.perSecond?'hubmodel-catalog-live':'hubmodel-docs-flat'};
+ },root:resolve(dirname(vaultFile),'aiide-video'),managed:managedVideo,catalogFetch:keyTestFetchImpl,channelFetch,channelMediaHosts,keyPool:keyPools,activation,fetchImpl:aiideVideoFetchImpl,enabled:aiideVideoEnabled,capabilityVerified:aiideVideoCapabilityVerified,readOnlyEnabled:aiideReadOnlyEnabled,allowedMediaHosts:aiideMediaHosts,archiveVideo:async(path,id,projectId)=>seedance.addAsset(await readFile(path),'aragi-'+id+'.mp4',{projectId,generatedJobId:id}),resolveAsset:videoAsset,dispatchAsset:external?id=>delivery.resolve(seedance.resolveAsset(id),true):null,maxDaily:1});
  // Router A Fase 1: layanan kreatif mengikuti urutan route video yang aktif
  // (Aktif + contractReady + mode auto/manual, urut prioritas) — tanpa gerbang
  // kredit per klip video (gambar/LLM punya tarif sendiri). Kalau tidak ada
@@ -360,7 +370,7 @@ export function createLocalConsole({googleAuth=createGoogleAuth(),host='127.0.0.
        const users=[{id:'local-admin',label:'Admin'},...await accounts.list()];
        const data=credits.admin();
        for(const u of data.usage)if(['video','motion'].includes(u.studio)){
-         try{const job=aiideVideo.job(u.job);u.taskId=job.providerTaskId;u.jobState=job.status;}catch{}
+         try{const job=aiideVideo.job(u.job);u.taskId=job.providerTaskId;u.jobState=job.status;u.needsSettlement=job.needsSettlement===true;u.settleError=job.settleError||null;}catch{}
        }
        return send(200,{...data,users});
      }
@@ -374,6 +384,8 @@ export function createLocalConsole({googleAuth=createGoogleAuth(),host='127.0.0.
        }else if(p==='/api/credits/settle'){
          if(['waiting','sending'].includes(aiideVideo.creditJob(body.job)?.state))return fail(409,'CREDIT_NOT_SENT');
          credits.settle(body);
+         const row=credits.admin().usage.find(u=>u.job===body.job);
+         return send(200,{ok:true,job:body.job,...(row?{state:row.state,actual:row.actual,charged:row.charged,balance:credits.balance(row.owner)}:{})});
        }
        else if(p==='/api/credits/lot'){credits.lot(body);await syncRouteCredit(body.provider);}
       else if(p==='/api/credits/sync-route-credit'){const providers=body.provider?[body.provider]:[...new Set(credits.lotBalances().map(l=>l.provider))];const synced=[],failed=[];for(const provider of providers){if(await syncRouteCredit(provider))synced.push(provider);else failed.push(provider);}return send(200,{ok:true,synced,failed});}

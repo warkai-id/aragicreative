@@ -66,6 +66,19 @@ export function openCredits(file) {
     const rate=Math.round(lot.principal*1000000/lot.units);
     return {lot,used:usedVideo+usedDraws,remaining,remainingCny:remaining/1000000,remainingRp:Math.round(remaining*lot.principal/lot.units),rate};
   }
+  function lotForOwner(owner,provider){
+    // Lot yang mendanai user ini (ACC top-up) didahulukan: pemakaian video
+    // harus mengurangi lot yang sama dengan sumber dananya. Kalau user tidak
+    // pernah didanai dari lot (mis. alokasi manual), pakai lot provider yang
+    // masih bersisa, yang terbaru dulu. Kembalikan id lot atau null.
+    const funded=one('SELECT lot FROM lot_draws WHERE owner=? AND lot IN (SELECT id FROM lots WHERE provider=?) ORDER BY rowid DESC LIMIT 1',owner,provider);
+    const candidates=funded?[funded.lot]:[];
+    for(const row of all('SELECT id FROM lots WHERE provider=? ORDER BY rowid DESC',provider)){
+      if(!candidates.includes(row.id))candidates.push(row.id);
+    }
+    for(const id of candidates){const bal=lotRemaining(id);if(bal&&bal.remaining>0)return id;}
+    return null;
+  }
   function lotBalances(){
     return all('SELECT * FROM lots ORDER BY rowid DESC').map(l=>{
       const b=lotRemaining(l.id);
@@ -164,7 +177,7 @@ export function openCredits(file) {
       if(one('SELECT id FROM lots WHERE reference=?',reference))fail('CREDIT_DUPLICATE',409);
       run('INSERT INTO lots VALUES(?,?,?,?,?,?,?)',randomUUID(),provider,unit,n,principal,fee,reference);
     },
-    lotBalances,
+    lotBalances,lotForOwner,
     hold(job,owner,spec,approved){
       transaction(()=>{
         const cap=checkHold(job,owner,spec,approved);

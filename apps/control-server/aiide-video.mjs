@@ -25,8 +25,9 @@ export function approvedAiideResultUrl(value,hosts=[]){
  if(u.protocol!=='https:'||u.username||u.password||u.port||u.hash||isIP(u.hostname)||u.hostname==='localhost'||u.hostname.endsWith('.local')||u.hostname.endsWith('.internal')||!known.includes(u.hostname.toLowerCase())||!/^\/[\w%/.,~+@!$&'()*;=:-]+$/i.test(u.pathname))throw bad('AIIDE_RESULT_HOST_NOT_APPROVED',409);
  return u;
 }
-export function createAiideVideoEngine({root,keyPool,creditLedger=null,fetchImpl=fetch,enabled=false,capabilityVerified=false,activation=null,readOnlyEnabled=false,allowedMediaHosts=[],archiveVideo=null,resolveAsset=()=>null,dispatchAsset=null,maxDaily=1,clock=today,managed=false,channelFetch=fetchImpl,channelMediaHosts={},catalogFetch=fetchImpl}={}){
+export function createAiideVideoEngine({root,keyPool,creditLedger=null,fetchImpl=fetch,enabled=false,capabilityVerified=false,activation=null,readOnlyEnabled=false,allowedMediaHosts=[],archiveVideo=null,resolveAsset=()=>null,dispatchAsset=null,maxDaily=1,clock=today,managed=false,channelFetch=fetchImpl,channelMediaHosts={},catalogFetch=fetchImpl,priceVideo=null}={}){
  if(typeof root!=='string'||!root||!keyPool||typeof fetchImpl!=='function')throw bad('AIIDE_ENGINE_CONFIG_INVALID');
+ if(priceVideo!==null&&typeof priceVideo!=='function')throw bad('AIIDE_ENGINE_CONFIG_INVALID');
  if(!Number.isInteger(maxDaily)||maxDaily<1||maxDaily>5)throw bad('AIIDE_DAILY_LIMIT_INVALID');
  const folder=resolve(root),index=join(folder,'aiide-video-jobs.json');let jobs=[],initialized=false,chain=Promise.resolve();
  const serial=fn=>{const r=chain.then(fn);chain=r.catch(()=>{});return r;};
@@ -51,7 +52,7 @@ export function createAiideVideoEngine({root,keyPool,creditLedger=null,fetchImpl
   catalogs.set(key.id,{pending});
   const models=await pending;catalogs.set(key.id,{models,checked:Date.now()});return models;
  }
- const pub=j=>({id:j.id,provider:providerOf(j),ownerId:ownerOf(j),progress:j.progress??null,httpStatus:j.httpStatus??null,feedback:j.feedback??j.pollError??null,sentAt:j.sentAt??null,...queueInfo(j,jobs,control.routes[providerOf(j)]),source:j.source||'local_generation',model:j.model,mode:j.mode||null,createdAt:j.createdAt,updatedAt:j.updatedAt,status:sending.has(j.id)?'sending':j.status,providerTaskId:j.providerTaskId||null,mediaSha256:j.mediaSha256||null,mediaBytes:j.mediaBytes||null,mediaDuration:j.mediaDuration||null,assetId:j.assetId&&resolveAsset(j.assetId)?j.assetId:null,assetError:j.assetError||null,previewError:j.previewError??null,errorCode:j.errorCode||null,resultHost:j.resultHost||null});
+ const pub=j=>({id:j.id,provider:providerOf(j),ownerId:ownerOf(j),progress:j.progress??null,httpStatus:j.httpStatus??null,feedback:j.feedback??j.pollError??null,sentAt:j.sentAt??null,...queueInfo(j,jobs,control.routes[providerOf(j)]),source:j.source||'local_generation',model:j.model,mode:j.mode||null,createdAt:j.createdAt,updatedAt:j.updatedAt,status:sending.has(j.id)?'sending':j.status,providerTaskId:j.providerTaskId||null,mediaSha256:j.mediaSha256||null,mediaBytes:j.mediaBytes||null,mediaDuration:j.mediaDuration||null,assetId:j.assetId&&resolveAsset(j.assetId)?j.assetId:null,assetError:j.assetError||null,previewError:j.previewError??null,errorCode:j.errorCode||null,resultHost:j.resultHost||null,needsSettlement:j.needsSettlement===true,settleError:j.settleError||null});
  const ready=()=>{if(!initialized)throw bad('AIIDE_NOT_INITIALIZED',503);};
  const find=id=>{if(!jobId.test(id||''))throw bad('AIIDE_JOB_NOT_FOUND',404);const j=jobs.find(x=>x.id===id);if(!j)throw bad('AIIDE_JOB_NOT_FOUND',404);return j;};
  async function save(){if(ledger){ledger.write(jobs,{control,revision});return;}const tmp=join(folder,`.aiide-${randomBytes(8).toString('hex')}.tmp`);await writeFile(tmp,JSON.stringify({version:1,jobs,control,revision}),{flag:'wx',mode:0o600});await rename(tmp,index);}
@@ -72,6 +73,47 @@ export function createAiideVideoEngine({root,keyPool,creditLedger=null,fetchImpl
    const asset=await archiveVideo(path,j.id,j.projectId??null);
    j.assetId=asset.id;j.assetError=null;
   }catch(e){j.assetError=e.code==='LOCAL_STORAGE_QUOTA'?e.code:'AIIDE_ASSET_SAVE_FAILED';}
+  await save();
+ }
+ function snapshotPrice(provider,model){
+  // Snapshot tarif yang dipakai saat hold: dicatat di job agar settle memakai
+  // versi harga yang sama, bukan harga katalog yang mungkin sudah berubah.
+  // Resolver yang rusak/tidak ada -> null (bukan gagal submit).
+  if(typeof priceVideo!=='function')return null;
+  try{
+   const price=priceVideo({provider,model});
+   if(!price||typeof price!=='object')return null;
+   const unitPrice=String(price.unitPrice||'');
+   if(!/^\d{1,9}(\.\d{1,6})?$/.test(unitPrice))return null;
+   if(!Number.isSafeInteger(price.blockSize)||price.blockSize<1)return null;
+   if(!['per-second','per-submit'].includes(price.basis))return null;
+   return {unitPrice,blockSize:price.blockSize,basis:price.basis,source:String(price.source||'provider-catalog')};
+  }catch{return null;}
+ }
+ async function autoSettle(j){
+  // Auto-settle hanya untuk job yang masih menahan dana user (usage 'pending').
+  // Job impor tidak pernah hold; baris settled/overrun/released adalah
+  // wilayah admin. MP4 yang sudah terverifikasi TIDAK PERNAH hilang hanya
+  // karena settle gagal: hold ditandai needs_settlement untuk settle manual.
+  if(!creditLedger?.settle)return;
+  if(typeof creditLedger.canSend==='function'&&!creditLedger.canSend(j.id))return;
+  const price=j.price||null;
+  const lot=typeof creditLedger.lotForOwner==='function'?creditLedger.lotForOwner(ownerOf(j),providerOf(j)):null;
+  const seconds=Number.isFinite(j.mediaDuration)?Math.max(0,Math.round(j.mediaDuration)):null;
+  const quantity=price?.basis==='per-submit'?1:seconds;
+  if(!price||!lot||quantity===null||!j.providerTaskId){
+   j.needsSettlement=true;
+   j.settleError=!price?'VIDEO_PRICE_UNAVAILABLE':!lot?'VIDEO_LOT_UNAVAILABLE':!j.providerTaskId?'VIDEO_TASK_ID_MISSING':'VIDEO_DURATION_UNKNOWN';
+   await save();return;
+  }
+  try{
+   // evidence = providerTaskId (unik per provider): settle idempotent,
+   // pemanggilan kedua dengan bukti yang sama adalah no-op di ledger.
+   creditLedger.settle({job:j.id,method:'measured',evidence:j.providerTaskId,lot,quantity,unitPrice:price.unitPrice,blockSize:price.blockSize});
+   j.needsSettlement=false;j.settleError=null;j.settledAt=new Date().toISOString();
+  }catch(e){
+   j.needsSettlement=true;j.settleError=e.code||'VIDEO_AUTO_SETTLE_FAILED';
+  }
   await save();
  }
  async function download(j,url){
@@ -98,7 +140,7 @@ export function createAiideVideoEngine({root,keyPool,creditLedger=null,fetchImpl
    catch{j.previewError='VIDEO_PREVIEW_CONVERSION_FAILED';}}
    j.status='ready';j.mediaSha256=media.sha256;j.mediaBytes=media.bytes;j.mediaDuration=media.durationSeconds;j.errorCode=null;
   }catch(e){j.status='download_pending';j.errorCode=e.code||'AIIDE_DOWNLOAD_FAILED';j.retryAt=Date.now()+(j.errorCode==='AIIDE_RESULT_HOST_NOT_APPROVED'?300000:60000);}
-  j.updatedAt=new Date().toISOString();await save();if(j.status==='ready')await archive(j);return pub(j);
+  j.updatedAt=new Date().toISOString();await save();if(j.status==='ready'){await archive(j);await autoSettle(j);}return pub(j);
  }
  function releaseWaiting(j){
   if(j.quote){control.routes[providerOf(j)].credit+=j.quote;j.released=true;revision++;}
@@ -284,6 +326,8 @@ export function createAiideVideoEngine({root,keyPool,creditLedger=null,fetchImpl
     const now=new Date().toISOString();
     const j={id:randomBytes(12).toString('hex'),ownerId,projectId,source,clipKey,intentHash,provider,model:plan.model,mode:plan.mode,actionId,requestHash:plan.requestHash,input:plan.input,quote:managed?route.quote:0,createdAt:now,updatedAt:now,status:'waiting'};
     creditLedger?.hold(j.id,ownerId,{studio:source.startsWith('motion_')?'motion':'video',provider,model:j.model,videoCap:route.quote},expectedQuote);
+    const price=snapshotPrice(provider,j.model);
+    if(price)j.price={...price,at:now};
     if(managed){route.credit-=route.quote;revision++;}
     jobs.push(j);
     try{await save();}catch(error){jobs.pop();releaseWaiting(j);creditLedger?.release(j.id);throw error;}
@@ -306,7 +350,9 @@ export function createAiideVideoEngine({root,keyPool,creditLedger=null,fetchImpl
      if(!result.videoUrl){j.errorCode='AIIDE_NO_VIDEO_URL';j.retryAt=Date.now()+60000;await save();return pub(j);}
      return download(j,result.videoUrl);
    }
-   j.status=result.state;if(result.progress!=null)j.progress=result.progress;j.errorCode=result.errorCode||null;await save();return pub(j);
+   j.status=result.state;if(result.progress!=null)j.progress=result.progress;j.errorCode=result.errorCode||null;
+   if(result.state==='failed'){releaseWaiting(j);creditLedger?.release(j.id);}
+   await save();return pub(j);
    };
    const work=(managed?poll():serial(poll)).finally(()=>polling.delete(id));polling.set(id,work);return work;
   },
