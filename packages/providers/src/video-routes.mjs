@@ -45,12 +45,14 @@ export const profiles = [
     resolutions: ["480p", "720p"],
     ratioOptions: ["9:16", "16:9", "1:1"],
   },
+  // Batas prompt Hubmodel = 15000 karakter, sama dengan batas compileVideo
+  // di bawah (INVALID_PROMPT); dok Hubmodel tidak menyebut batas prompt.
   {
     ...base,
     id: hubRoute3Id,
     label: "Seedance 2.5 Route 3",
     provider: "hubmodel",
-    promptMaxChars: 5000,
+    promptMaxChars: 15000,
     minDuration: 4,
     resolutions: ["720p"],
     ratioOptions: ["9:16", "16:9", "1:1"],
@@ -61,18 +63,19 @@ export const profiles = [
     id: hubStableId,
     label: "Seedance 2.5 Stable 720p",
     provider: "hubmodel",
-    promptMaxChars: 5000,
+    promptMaxChars: 15000,
     minDuration: 5,
     resolutions: ["720p"],
     ratioOptions: ["9:16", "16:9", "1:1", "4:3", "3:4", "21:9"],
     referenceAudioFormats: ["audio/mpeg"],
   },
+  // "S" eksplisit di label: bedakan dari Route 3 (keduanya Full Reference).
   {
     ...base,
     id: "seedance2.5-S（全参考）",
-    label: "Seedance 2.5 Full Reference 720p",
+    label: "Seedance 2.5 Full Reference S 720p",
     provider: "hubmodel",
-    promptMaxChars: 5000,
+    promptMaxChars: 15000,
     minDuration: 5,
     resolutions: ["720p"],
     ratioOptions: ["9:16", "16:9", "1:1", "4:3", "3:4", "21:9"],
