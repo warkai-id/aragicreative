@@ -109,7 +109,8 @@ export function compileAiideRequest(input,resolveAsset=()=>null,{forDispatch=fal
  if(['sora','seedance'].includes(model.family)&&resolved.filter(a=>a.kind==='video').reduce((s,a)=>s+a.durationSeconds,0)>15.01)bad('REFERENCE_VIDEO_TOTAL_DURATION');
  if(forDispatch&&missing.length)bad('AIIDE_LOCAL_ASSETS_NEED_PUBLIC_REFERENCE');
  const prompt=input.prompt.trim(),byRole=r=>resolved.filter(a=>a.role===r).map(a=>a.url);
- const providerPrompt=prompt.replace(/(?<![\w@])@(image|audio|video)[ \t]*(\d+)\b/gi,(_,kind,n)=>'@'+kind[0].toUpperCase()+kind.slice(1).toLowerCase()+' '+Number(n));
+ // Token referensi: @image1/@audio1 (kecil, tanpa spasi), konvensi aggregator Seedance.
+ const providerPrompt=prompt.replace(/(?<![\w@])@(image|audio|video)[ \t]*(\d+)\b/gi,(_,kind,n)=>'@'+kind.toLowerCase()+Number(n));
  let payload={model:model.id,prompt:providerPrompt},path='/v1/video/generations';
  if(model.family==='seedance'){
   const content=resolved.filter(a=>a.role.startsWith('reference_')).map(a=>({type:a.kind+'_url',[a.kind+'_url']:{url:a.url},role:a.role}));

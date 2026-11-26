@@ -154,12 +154,9 @@ export function compileVideo(input, resolveAsset, options = {}) {
       throw videoError("REFERENCE_AUDIO_MP3_REQUIRED");
     seen.add(a.id);
     const key = a.kind + "s",
-      name =
-        "@" +
-        a.kind[0].toUpperCase() +
-        a.kind.slice(1) +
-        " " +
-        (media[key].length + 1);
+      // Nama token mengikuti konvensi aggregator Seedance: @image1/@audio1
+      // (kecil, tanpa spasi, sesuai urutan array) — BUKAN "@Image 1".
+      name = "@" + a.kind + (media[key].length + 1);
     const url = a.providerReference
       ? validateProviderReference(a.providerReference, { allowAsset: false })
       : null;
@@ -171,14 +168,11 @@ export function compileVideo(input, resolveAsset, options = {}) {
   }
   if (options.forDispatch && missingReferences.length)
     throw videoError("AIIDE_LOCAL_ASSETS_NEED_PUBLIC_REFERENCE");
+  // Token referensi dinormalisasi ke @image1/@audio1 (kecil, tanpa spasi),
+  // mengikuti konvensi aggregator Seedance (APIMart/HiAPI) — BUKAN "@Image 1".
   const prompt = input.prompt.replace(
     /(?<![\w@])@(image|audio|video)[ \t]*(\d+)\b/gi,
-    (_, kind, n) =>
-      "@" +
-      kind[0].toUpperCase() +
-      kind.slice(1).toLowerCase() +
-      " " +
-      Number(n),
+    (_, kind, n) => "@" + kind.toLowerCase() + Number(n),
   );
   const payload = {
     model: model.id,
