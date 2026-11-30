@@ -3,11 +3,16 @@ import assert from 'node:assert/strict';
 import { compileVideo } from '../src/video-routes.mjs';
 import { compileAiideRequest } from '../src/aiide-video-plan.mjs';
 
-// Token referensi yang dikirim ke provider HARUS @image1/@audio1
-// (huruf kecil, tanpa spasi, sesuai urutan array) mengikuti konvensi
-// aggregator Seedance (APIMart/HiAPI) — BUKAN "@Image 1".
-// Regresi: Tes 02 membuktikan "@Image 1" tidak mengikat referensi
-// (identitas Kinan meleset); format ini yang diperbaiki 26 Nov 2026.
+// Token referensi yang dikirim ke Hubmodel HARUS @Image1/@Audio1
+// (kapital, tanpa spasi) — bentuk kanonis Seedance 2.5 (Runware:
+// "@Image1 through @Image30 ... the model binds each reference to the
+// role you give it"). BUKAN "@Image 1" (ber-spasi) dan BUKAN "@image1"
+// (kecil). Perubahan 29 Nov 2026 (spec payload-fix): sebelumnya @image1
+// (patch token 411fa66, 26 Nov 2026) — ternyata bentuk kanonisnya kapital.
+// Referensi Hubmodel dikirim sebagai content array (tipe + role, URL di
+// dalam { url }), bukan array URL polos — flag options.payloadShape
+// ("content" | "legacy", default "content") mengembalikan bentuk lama
+// (image_refs/audio_refs, persis Tes 02 v2) untuk rollback.
 
 const S = 'seedance2.5-S（全参考）';
 const assets = [
@@ -36,27 +41,88 @@ const baseInput = {
   ],
 };
 
-test('Hubmodel: prompt terkirim memakai @image1/@audio1, bukan "@Image 1"', () => {
+test('Hubmodel (default content): prompt terkirim memakai @Image1/@Audio1', () => {
   const plan = compileVideo(
     { ...baseInput, prompt: 'Kinan @image3, Ibu @image2, suara @audio1.' },
     resolve,
     { forDispatch: true },
   );
-  assert.match(plan.payload.prompt, /@image3/);
-  assert.match(plan.payload.prompt, /@image2/);
-  assert.match(plan.payload.prompt, /@audio1/);
-  assert.doesNotMatch(plan.payload.prompt, /@Image/);
-  assert.equal(plan.payload.image_refs.length, 5);
-  assert.equal(plan.payload.audio_refs.length, 1);
+  assert.equal(plan.payload.prompt, 'Kinan @Image3, Ibu @Image2, suara @Audio1.');
+  assert.doesNotMatch(plan.payload.prompt, /@Image /);
+  assert.doesNotMatch(plan.payload.prompt, /@image3/);
+  // Referensi sebagai content array (bukan image_refs/audio_refs polos)
+  assert.equal(plan.payload.content.length, 6);
+  assert.deepEqual(plan.payload.content[0], {
+    type: 'image_url', role: 'reference_image',
+    image_url: { url: 'https://example.com/ref/dapur.jpg' },
+  });
+  assert.deepEqual(plan.payload.content[2], {
+    type: 'image_url', role: 'reference_image',
+    image_url: { url: 'https://example.com/ref/kinan.jpg' },
+  });
+  assert.deepEqual(plan.payload.content[5], {
+    type: 'audio_url', role: 'reference_audio',
+    audio_url: { url: 'https://example.com/ref/kinan.mp3' },
+  });
+  assert.equal(plan.payload.image_refs, undefined);
+  assert.equal(plan.payload.audio_refs, undefined);
+  assert.ok(!plan.payload.content.some((item) => item.type === 'text'));
 });
 
-test('Hubmodel: varian kapital/spasi (@Image 1, @IMAGE 2, @audio 1) dinormalisasi', () => {
+test('Hubmodel: varian kapital/spasi (@Image 1, @IMAGE 2, @audio 1) dinormalisasi ke @Image1', () => {
   const plan = compileVideo(
     { ...baseInput, prompt: 'Lihat @Image 1 lalu @IMAGE 2 dan dengar @audio 1.' },
     resolve,
     { forDispatch: true },
   );
-  assert.equal(plan.payload.prompt, 'Lihat @image1 lalu @image2 dan dengar @audio1.');
+  assert.equal(plan.payload.prompt, 'Lihat @Image1 lalu @Image2 dan dengar @Audio1.');
+});
+
+test('Hubmodel: flag legacy mengembalikan field image_refs/audio_refs bentuk Tes 02 v2', () => {
+  const plan = compileVideo(
+    { ...baseInput, prompt: 'Kinan @image3, Ibu @image2, suara @audio1.' },
+    resolve,
+    { forDispatch: true, payloadShape: 'legacy' },
+  );
+  // Tag tetap dinormalisasi ke bentuk kanonis @Image1
+  assert.equal(plan.payload.prompt, 'Kinan @Image3, Ibu @Image2, suara @Audio1.');
+  assert.equal(plan.payload.content, undefined);
+  assert.equal(plan.payload.image_refs.length, 5);
+  assert.equal(plan.payload.audio_refs.length, 1);
+  assert.deepEqual(plan.payload.image_refs, [
+    'https://example.com/ref/dapur.jpg',
+    'https://example.com/ref/ibu.jpg',
+    'https://example.com/ref/kinan.jpg',
+    'https://example.com/ref/hob.jpg',
+    'https://example.com/ref/kertas.jpg',
+  ]);
+  assert.deepEqual(plan.payload.audio_refs, ['https://example.com/ref/kinan.mp3']);
+});
+
+test('Hubmodel: referensi video masuk content sebagai video_url/reference_video', () => {
+  const videoAssets = [
+    { id: 'img1', kind: 'image', mime: 'image/jpeg', sha256: 'aa01', providerReference: 'https://example.com/ref/kinan.jpg' },
+    { id: 'vid1', kind: 'video', mime: 'video/mp4', sha256: 'cc01', providerReference: 'https://example.com/ref/gerak.mp4' },
+  ];
+  const plan = compileVideo(
+    {
+      model: S, mode: 'reference', promptLanguage: 'id', ratio: '9:16',
+      resolution: '720p', duration: 10,
+      prompt: 'Kinan @image1 bergerak seperti @video1.',
+      assets: [
+        { assetId: 'img1', role: 'reference_image' },
+        { assetId: 'vid1', role: 'reference_video' },
+      ],
+    },
+    (id) => videoAssets.find((a) => a.id === id),
+    { forDispatch: true },
+  );
+  assert.equal(plan.payload.prompt, 'Kinan @Image1 bergerak seperti @Video1.');
+  assert.equal(plan.payload.content.length, 2);
+  assert.deepEqual(plan.payload.content[1], {
+    type: 'video_url', role: 'reference_video',
+    video_url: { url: 'https://example.com/ref/gerak.mp4' },
+  });
 });
 
 test('AIIDE: prompt terkirim memakai @image1/@audio1, bukan "@Image 1"', () => {

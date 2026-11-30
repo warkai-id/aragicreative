@@ -45,14 +45,15 @@ export const profiles = [
     resolutions: ["480p", "720p"],
     ratioOptions: ["9:16", "16:9", "1:1"],
   },
-  // Batas prompt Hubmodel = 15000 karakter, sama dengan batas compileVideo
-  // di bawah (INVALID_PROMPT); dok Hubmodel tidak menyebut batas prompt.
+  // Batas prompt Hubmodel = 20000 karakter, sama dengan batas compileVideo
+  // di bawah (INVALID_PROMPT); batas upstream Doubao/Seedance 2.5 terverifikasi
+  // 20000 karakter (29 Nov 2026), khusus Hubmodel belum terverifikasi — dibuktikan tes live.
   {
     ...base,
     id: hubRoute3Id,
     label: "Seedance 2.5 Route 3",
     provider: "hubmodel",
-    promptMaxChars: 15000,
+    promptMaxChars: 20000,
     minDuration: 4,
     resolutions: ["720p"],
     ratioOptions: ["9:16", "16:9", "1:1"],
@@ -63,7 +64,7 @@ export const profiles = [
     id: hubStableId,
     label: "Seedance 2.5 Stable 720p",
     provider: "hubmodel",
-    promptMaxChars: 15000,
+    promptMaxChars: 20000,
     minDuration: 5,
     resolutions: ["720p"],
     ratioOptions: ["9:16", "16:9", "1:1", "4:3", "3:4", "21:9"],
@@ -75,7 +76,7 @@ export const profiles = [
     id: "seedance2.5-S（全参考）",
     label: "Seedance 2.5 Full Reference S 720p",
     provider: "hubmodel",
-    promptMaxChars: 15000,
+    promptMaxChars: 20000,
     minDuration: 5,
     resolutions: ["720p"],
     ratioOptions: ["9:16", "16:9", "1:1", "4:3", "3:4", "21:9"],
@@ -121,7 +122,7 @@ export function compileVideo(input, resolveAsset, options = {}) {
   if (
     typeof input.prompt !== "string" ||
     !input.prompt.trim() ||
-    [...input.prompt].length > 15000
+    [...input.prompt].length > 20000
   )
     throw videoError("INVALID_PROMPT");
   if (!["id", "en"].includes(input.promptLanguage ?? "id"))
@@ -171,11 +172,12 @@ export function compileVideo(input, resolveAsset, options = {}) {
   }
   if (options.forDispatch && missingReferences.length)
     throw videoError("AIIDE_LOCAL_ASSETS_NEED_PUBLIC_REFERENCE");
-  // Token referensi dinormalisasi ke @image1/@audio1 (kecil, tanpa spasi),
-  // mengikuti konvensi aggregator Seedance (APIMart/HiAPI) — BUKAN "@Image 1".
+  // Token referensi dinormalisasi ke @Image1/@Audio1 (kapital, tanpa spasi),
+  // bentuk kanonis Seedance 2.5 (Runware) — BUKAN "@Image 1" atau "@image1".
   const prompt = input.prompt.replace(
     /(?<![\w@])@(image|audio|video)[ \t]*(\d+)\b/gi,
-    (_, kind, n) => "@" + kind.toLowerCase() + Number(n),
+    (_, kind, n) =>
+      "@" + kind[0].toUpperCase() + kind.slice(1).toLowerCase() + Number(n),
   );
   const payload = {
     model: model.id,
@@ -184,13 +186,39 @@ export function compileVideo(input, resolveAsset, options = {}) {
     [model.provider === "yunhui" ? "seconds" : "duration"]: input.duration,
     [model.provider === "gway" ? "ratio" : "aspect_ratio"]: input.ratio,
   };
-  const hubFields = {
-    images: model.id === hubRoute3Id ? "images" : "image_refs",
-    videos: "video_refs",
-    audios: "audio_refs",
-  };
-  for (const [kind, values] of Object.entries(media)) {
-    if (values.length) payload[model.provider === "hubmodel" ? hubFields[kind] : kind] = values;
+  // Bentuk payload referensi Hubmodel: content array (default) atau legacy.
+  // content = kontrak yang didokumentasikan Hubmodel/Doubao ("画布 content 数组"):
+  // tiap referensi bertipe + berperan, URL di dalam { url }, urutan item =
+  // urutan penomoran tag (pool gambar/video/audio dihitung terpisah).
+  // Teks prompt SELURUHNYA tetap di top-level `prompt` — JANGAN sertakan
+  // item text di content (aturan preseden Hubmodel: bila keduanya ada,
+  // `prompt` yang dipakai). Flag options.payloadShape ("content" | "legacy"):
+  // "legacy" mengembalikan persis bentuk Tes 02 v2 (image_refs/audio_refs
+  // array URL polos) untuk rollback tanpa deploy ulang.
+  const payloadShape =
+    model.provider === "hubmodel" ? (options.payloadShape ?? "content") : "legacy";
+  if (model.provider === "hubmodel" && payloadShape === "content") {
+    const contentKinds = {
+      images: ["image_url", "reference_image"],
+      videos: ["video_url", "reference_video"],
+      audios: ["audio_url", "reference_audio"],
+    };
+    const content = [];
+    for (const [kind, values] of Object.entries(media)) {
+      if (!values.length) continue;
+      const [type, role] = contentKinds[kind];
+      for (const url of values) content.push({ type, role, [type]: { url } });
+    }
+    if (content.length) payload.content = content;
+  } else {
+    const hubFields = {
+      images: model.id === hubRoute3Id ? "images" : "image_refs",
+      videos: "video_refs",
+      audios: "audio_refs",
+    };
+    for (const [kind, values] of Object.entries(media)) {
+      if (values.length) payload[model.provider === "hubmodel" ? hubFields[kind] : kind] = values;
+    }
   }
   const requestHash = createHash("sha256")
     .update(
