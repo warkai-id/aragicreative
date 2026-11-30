@@ -77,10 +77,16 @@ export function createLocalConsole({googleAuth=createGoogleAuth(),host='127.0.0.
  const videoAsset=id=>delivery.resolve(seedance.resolveAsset(id));
  const live=createLocalLiveEngine({root:resolve(dirname(vaultFile),'live-video'),loadApiKey:()=>vault.getForServerOnly('volcengine_las'),fetchImpl:liveFetchImpl,enabled:liveEnabled,capabilityVerified,maxDaily:1});
  const aiideVideo=createAiideVideoEngine({creditLedger:billing,priceVideo:({provider,model})=>{
-  // Tarif per-detik Hubmodel dari hubmodelDocsPrice (didefinisikan di bawah
-  // dalam scope yang sama). Hanya dibaca saat submit/settle, setelah
-  // createLocalConsole selesai dieksekusi, jadi tidak kena TDZ. Provider
-  // tanpa tarif terbukti -> null -> job ditandai needs_settlement.
+  // Tarif Hubmodel dari hubmodelDocsPrice + tarif 888API dari
+  // eightApiDocsPrice (keduanya didefinisikan di bawah dalam scope yang
+  // sama). Hanya dibaca saat submit/settle, setelah createLocalConsole
+  // selesai dieksekusi, jadi tidak kena TDZ. Provider tanpa tarif
+  // terbukti -> null -> job ditandai needs_settlement.
+  if(provider==='888api'){
+   const eight=eightApiDocsPrice[model];
+   if(!eight)return null;
+   return {unitPrice:String(eight.cny),blockSize:1,basis:eight.perSecond?'per-second':'per-submit',source:eight.perSecond?'888api-catalog':'888api-docs-flat'};
+  }
   if(provider!=='hubmodel')return null;
   const hub=hubmodelDocsPrice[model];
   if(!hub)return null;
@@ -185,6 +191,17 @@ export function createLocalConsole({googleAuth=createGoogleAuth(),host='127.0.0.
   'seedance2.5-S（全参考）':{cny:0.35,perSecond:true,note:'Katalog live: ¥0,35/dtk · 30 dtk ¥10,50 ≈ Rp28.791 (terbukti Tes 02)'},
   'seedance-2.5 · 720P · 澜驰B(¥7.5)':{cny:7.5,perSecond:false,note:'Katalog live: flat ¥7,5/request · 30 dtk ¥7,50 ≈ Rp20.565 (di bawah batas Rp30.000/klip; belum terbukti job live)'},
  };
+ // Harga docs 888API (https://888api.xin, kartu harga resmi; terakhir
+ // dibaca langsung 26 Nov 2026, dikonfirmasi tidak berubah 30 Nov 2026
+ // di cek mingguan; re-verifikasi ronde ini GAGAL — situs timeout).
+ // Lite/max FLAT per request (bukan per detik); flash per-detik.
+ // Kontak resmi HANYA grup WeChat + QQ 1062453479 (email 888api@outlook.com
+ // + QQ 618199808 BELUM terverifikasi — jangan dipakai sebagai fakta).
+ const eightApiDocsPrice={
+  'seedance2.5-720p-lite':{cny:3.5,perSecond:false,note:'Kartu harga resmi: flat ¥3,5/video (4–30 dtk) · 30 dtk ¥3,50 ≈ Rp9.597 (di bawah batas Rp30.000/klip; belum terbukti job live)'},
+  'seedance2.5-720-max':{cny:5,perSecond:false,note:'Kartu harga resmi: flat ¥5/video · 30 dtk ¥5,00 ≈ Rp13.710 (di bawah batas Rp30.000/klip; belum terbukti job live)'},
+  'seedance2.5-flash-720p':{cny:0.20,perSecond:true,note:'Kartu harga resmi: ¥0,20/dtk · 30 dtk ¥6,00 ≈ Rp16.452 (di bawah batas Rp30.000/klip; belum terbukti job live)'},
+ };
  async function studioPrices(owner,images,project,admin){
   const live=await videoStatus(owner,true),policy=aiideVideo.control(),rates=credits.rates();
   const quote=(studio,provider,model)=>rates.find(r=>r.studio===studio&&r.provider===provider&&r.model===model);
@@ -193,7 +210,7 @@ export function createLocalConsole({googleAuth=createGoogleAuth(),host='127.0.0.
    if(!live.enabled||!live.availableModels.includes(m.id))continue;
    const route=policy.routes.find(r=>r.id===m.provider);
    for(const resolution of m.resolutions){
-    const hub=hubmodelDocsPrice[m.id];
+    const hub=hubmodelDocsPrice[m.id]??eightApiDocsPrice[m.id];
     const info={model:m.id,resolution,ratios:m.ratioOptions,audioSeconds:m.maxAudios&&m.family!=='external'?30:null,cap:route.quote,estimate:researchPrice(m.id,resolution),...(hub?{estimateCny:hub.cny,idrPerCny:IDR_PER_CNY,priceBasis:hub.perSecond?'per-second':'docs-flat',...(hub.note?{priceNote:hub.note}:{})}:{}),maxImages:m.maxImages,maxVideos:m.maxVideos,maxAudios:m.maxAudios,minSeconds:Math.max(4,m.minDuration),maxSeconds:m.maxDuration,referenceSeconds:['seedance','sora'].includes(m.family)?15:null};
     list.push({studio:'video',...info});
     if(m.provider==='aiide'&&(m.modes.includes('image_to_video')||m.modes.includes('reference')&&m.maxVideos))list.push({studio:'motion',...info,maxImages:1,maxVideos:m.maxVideos&&m.modes.includes('reference')?1:0,maxAudios:0});

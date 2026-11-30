@@ -84,6 +84,10 @@ export function operatorView(secret){
 // Tarif flat Yunhui/Gway (Doc 1, 22 Nov 2026) tidak bergantung durasi.
 // Lanchi B: flat ¥7,5/request (katalog live, 30 Nov 2026) — estimasi sama
 // untuk semua durasi (5 dtk = 30 dtk = ¥7,50 ≈ Rp20.565).
+// 888API (888api.xin, kartu harga resmi; terakhir terverifikasi 26 Nov 2026,
+// dikonfirmasi tidak berubah 30 Nov 2026; re-verifikasi ronde ini gagal):
+// lite flat ¥3,5/request (4–30 dtk) ≈ Rp9.597; max flat ¥5/request
+// ≈ Rp13.710; flash per-detik ¥0,20 (30 dtk = ¥6 ≈ Rp16.452).
 // The active route's booking cap is separate (clipLimit, video-control.mjs).
 export const IDR_PER_CNY=2742;
 const hubmodelPerSecond={
@@ -95,6 +99,9 @@ export function researchPrice(id,resolution,seconds=5){
  if(id==='wt-seedance-2.5-720'&&resolution==='720p')return 15152;
  if(id==='seedance-2.5-g5-v2')return { '480p':13774,'720p':19284 }[resolution]??null;
  if(id==='seedance-2.5 · 720P · 澜驰B(¥7.5)')return Math.round(7.5*IDR_PER_CNY);
+ if(id==='seedance2.5-720p-lite')return Math.round(3.5*IDR_PER_CNY);
+ if(id==='seedance2.5-720-max')return Math.round(5*IDR_PER_CNY);
+ if(id==='seedance2.5-flash-720p'){const s=Math.min(30,Math.max(1,Math.floor(Number(seconds)||5)));return Math.round(0.20*s*IDR_PER_CNY);}
  const rate=hubmodelPerSecond[id];
  if(rate==null)return null;
  const s=Math.min(30,Math.max(1,Math.floor(Number(seconds)||5)));

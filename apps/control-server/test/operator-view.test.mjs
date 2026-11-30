@@ -45,3 +45,18 @@ test('researchPrice: estimasi mengikuti durasi yang dipilih (30 dtk)',()=>{
  // ID tak dikenal tetap null walau durasi diisi.
  assert.equal(researchPrice('tidak-ada','720p',30),null);
 });
+test('researchPrice: 888API — lite/max flat, flash per-detik',()=>{
+ // Lite flat ¥3,5/request: 5 dtk = 30 dtk = Rp9.597 — JANGAN dikali durasi.
+ assert.equal(researchPrice('seedance2.5-720p-lite','720p'),9597);
+ assert.equal(researchPrice('seedance2.5-720p-lite','720p',5),9597);
+ assert.equal(researchPrice('seedance2.5-720p-lite','720p',30),9597);
+ // Max flat ¥5/request: 5 dtk = 30 dtk = Rp13.710.
+ assert.equal(researchPrice('seedance2.5-720-max','720p'),13710);
+ assert.equal(researchPrice('seedance2.5-720-max','720p',5),13710);
+ assert.equal(researchPrice('seedance2.5-720-max','720p',30),13710);
+ // Flash per-detik ¥0,20: 5 dtk = ¥1 ≈ Rp2.742; 10 dtk = ¥2 ≈ Rp5.484;
+ // 30 dtk = ¥6 ≈ Rp16.452.
+ assert.equal(researchPrice('seedance2.5-flash-720p','720p',5),2742);
+ assert.equal(researchPrice('seedance2.5-flash-720p','720p',10),5484);
+ assert.equal(researchPrice('seedance2.5-flash-720p','720p',30),16452);
+});

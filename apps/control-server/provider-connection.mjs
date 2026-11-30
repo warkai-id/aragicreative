@@ -1,7 +1,7 @@
 import {origins,profiles} from '../../packages/providers/src/video-routes.mjs';
 /** Read-only credential verification. No generation endpoints, reservations or paid flags. */
 import {AIIDE_MODELS} from '../../packages/providers/src/aiide-video-plan.mjs';
-const endpoints={yunhui:'https://ai.yunhuiart.cn/v1/models',gway:'https://gway.dev/v1/models',hubmodel:'https://huatianli.cc/v1/models',aiide:'https://www.aiide.com/v1/models',openai:'https://api.openai.com/v1/models',google:'https://generativelanguage.googleapis.com/v1beta/models'};
+const endpoints={yunhui:'https://ai.yunhuiart.cn/v1/models',gway:'https://gway.dev/v1/models',hubmodel:'https://huatianli.cc/v1/models','888api':'https://888api.xin/v1/models',aiide:'https://www.aiide.com/v1/models',openai:'https://api.openai.com/v1/models',google:'https://generativelanguage.googleapis.com/v1beta/models'};
 const fail=(code,status=422)=>Object.assign(new Error(code),{code,status});
 async function boundedJson(response){
  if(!(response.headers.get('content-type')||'').toLowerCase().startsWith('application/json')||!response.body)throw fail('KEY_CHECK_INVALID_RESPONSE',502);
