@@ -82,6 +82,8 @@ export function operatorView(secret){
 // - Stable: 30 dtk = ¥12,90 ≈ Rp35.372 — katalog live, BELUM terbukti
 //   lewat job live (jangan klaim terbukti).
 // Tarif flat Yunhui/Gway (Doc 1, 22 Nov 2026) tidak bergantung durasi.
+// Lanchi B: flat ¥7,5/request (katalog live, 30 Nov 2026) — estimasi sama
+// untuk semua durasi (5 dtk = 30 dtk = ¥7,50 ≈ Rp20.565).
 // The active route's booking cap is separate (clipLimit, video-control.mjs).
 export const IDR_PER_CNY=2742;
 const hubmodelPerSecond={
@@ -92,6 +94,7 @@ const hubmodelPerSecond={
 export function researchPrice(id,resolution,seconds=5){
  if(id==='wt-seedance-2.5-720'&&resolution==='720p')return 15152;
  if(id==='seedance-2.5-g5-v2')return { '480p':13774,'720p':19284 }[resolution]??null;
+ if(id==='seedance-2.5 · 720P · 澜驰B(¥7.5)')return Math.round(7.5*IDR_PER_CNY);
  const rate=hubmodelPerSecond[id];
  if(rate==null)return null;
  const s=Math.min(30,Math.max(1,Math.floor(Number(seconds)||5)));

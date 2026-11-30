@@ -177,10 +177,13 @@ export function createLocalConsole({googleAuth=createGoogleAuth(),host='127.0.0.
   // ID katalog live /v1/models (Periksa Koneksi 26 Nov 2026); tarif per-detik.
   // Total 30 dtk: S TERBUKTI tagihan Tes 02 (¥10,5, 26 Nov 2026); Route 3
   // tarif/dtk TERBUKTI Tes 01 (5 dtk = ¥2,34); Stable katalog live, BELUM
-  // terbukti lewat job live.
+  // terbukti lewat job live. Lanchi B: FLAT per request (bukan per detik) —
+  // perSecond:false -> priceBasis 'docs-flat' di panel + 'per-submit' di
+  // priceVideo (auto-settle quantity=1, bukan durasi).
   'Seedance2.5 · 720P（全参考）':{cny:0.468,perSecond:true,note:'Katalog live: ¥0,468/dtk · 30 dtk ¥14,04 ≈ Rp38.498 (melebihi batas Rp30.000/klip; tarif/dtk terbukti Tes 01)'},
   'Seedance2.5 · 720P稳定（301按秒）':{cny:0.43,perSecond:true,note:'Katalog live: ¥0,43/dtk · 30 dtk ¥12,90 ≈ Rp35.372 (melebihi batas Rp30.000/klip; belum terbukti job live)'},
   'seedance2.5-S（全参考）':{cny:0.35,perSecond:true,note:'Katalog live: ¥0,35/dtk · 30 dtk ¥10,50 ≈ Rp28.791 (terbukti Tes 02)'},
+  'seedance-2.5 · 720P · 澜驰B(¥7.5)':{cny:7.5,perSecond:false,note:'Katalog live: flat ¥7,5/request · 30 dtk ¥7,50 ≈ Rp20.565 (di bawah batas Rp30.000/klip; belum terbukti job live)'},
  };
  async function studioPrices(owner,images,project,admin){
   const live=await videoStatus(owner,true),policy=aiideVideo.control(),rates=credits.rates();
