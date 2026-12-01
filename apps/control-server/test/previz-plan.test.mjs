@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { planPreviz, previzTargets } from "../previz-plan.mjs";
 const input = {
-  model: "wt-seedance-2.5-720",
+  model: "Seedance2.5 · 720P（全参考）",
   ratio: "9:16",
   seconds: 180,
   story: "Pintu kereta terbuka. Dara melangkah ke peron.\nLonceng berbunyi.",
@@ -38,20 +38,23 @@ test("balances the tail and enforces each reference model contract", () => {
     plan({ model: "doubao-seedance-2-0-mini-260615" }).clips.length,
     12,
   );
-  assert.equal(plan({ model: "dreamina-seedance-2-5-hc" }).clips.length, 36);
-  for (const seconds of [1, 31])
+  // Dreamina 2.5: maks 15 dtk (bukan 5) — 180 dtk = 12 klip, bukan 36.
+  // (Batas lokal 5 dtk sudah dicabut saat patch durasi 15 dtk.)
+  assert.equal(plan({ model: "dreamina-seedance-2-5-hc" }).clips.length, 12);
+  for (const seconds of [1, 4])
     assert.throws(() => plan({ seconds, model: "dreamina-seedance-2-5-hc" }), {
       code: "PREVIZ_DURATION_UNREPRESENTABLE",
     });
-  assert.throws(() => plan({ model: "seedance-2.5-g5-v2", seconds: 9 }), {
+  // 9 dtk tidak bisa dibagi klip 5 dtk (Dreamina 2.0 Fast: min = maks = 5).
+  assert.throws(() => plan({ model: "dreamina-seedance-2-0-fast-hc", seconds: 9 }), {
     code: "PREVIZ_DURATION_UNREPRESENTABLE",
   });
-  assert.throws(() => plan({ model: "seedance-2.5-g5-v2", ratio: "21:9" }), {
+  assert.throws(() => plan({ model: "Seedance2.5 · 720P（全参考）", ratio: "21:9" }), {
     code: "PREVIZ_TARGET",
   });
   const targets = previzTargets();
   assert.ok(targets.every((t) => t.maxVideoReferences >= 1));
-  const hubmodel = targets.find((t) => t.id === "seedance_2.5_720p(稳定)");
+  const hubmodel = targets.find((t) => t.id === "Seedance2.5 · 720P稳定（301按秒）");
   assert.equal(hubmodel.maxVideoReferences, 10);
   assert.equal(hubmodel.maxSeconds, 30);
   assert.equal(hubmodel.referenceSeconds, null);

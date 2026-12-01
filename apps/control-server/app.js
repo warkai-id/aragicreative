@@ -102,6 +102,19 @@ function sdSyncFormats(data){
  const choices=offered.map(m=>({...m,label:m.label+' · '+m.resolutions.map(r=>r==='provider_default'?videoText('Otomatis','Auto'):r).join(' / '),disabled:active.size>0&&!active.has(m.id)}));
  if(!choices.length)choices.push({id:'',label:videoText('Belum ada model aktif','No active model'),disabled:true});
  sdOptions('sd-model',choices,oldModel);
+ // Routing per-key (§5.5): info singkat perbedaan antar model aktif —
+ // satu baris per model (dari shortInfo yang dihitung server, tanpa nama
+ // provider). Hanya bila mode managed dan model aktif lebih dari 1.
+ // Elemen info bersifat opsional (ada di ui.html; halaman/fixture lama
+// mungkin tidak punya) — jangan biarkan lookup-nya menggagalkan sinkronisasi
+// format. Di aplikasi nyata $ = getElementById (null bila tak ada); di
+// fixture tes $ melempar bila id tak dikenal, jadi tangkap juga.
+let infoEl=null;try{infoEl=$('sd-model-info');}catch{infoEl=null;}
+ if(infoEl){
+  const lines=data.managed?choices.filter(c=>c.id&&!c.disabled&&c.shortInfo).map(c=>c.shortInfo):[];
+  infoEl.replaceChildren(...lines.map(t=>{const d=document.createElement('div');d.textContent=t;return d;}));
+  infoEl.hidden=lines.length<2;
+ }
  if(choices.every(m=>m.disabled)){
   for(const id of ['sd-ratio','sd-resolution','sd-mode'])$(id).replaceChildren();
   $('sd-duration').disabled=true;

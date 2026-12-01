@@ -79,3 +79,44 @@ test('AIIDE: batas prompt tetap 4000 karakter (tidak berubah)', () => {
     (e) => e.code === 'INVALID_PROMPT',
   );
 });
+
+// 888API max 20000 karakter — dikonfirmasi admin 888API via DM 1 Des 2026
+// 11:24 WIB (disetujui Mas 1 Des 12:14 WIB). Lite/flash tetap 10000.
+const MAX_888 = 'seedance2.5-720-max';
+const LITE_888 = 'seedance2.5-720p-lite';
+const FLASH_888 = 'seedance2.5-flash-720p';
+
+test('888API: max promptMaxChars = 20000, lite/flash tetap 10000', () => {
+  assert.equal(byId(MAX_888).promptMaxChars, 20000);
+  assert.equal(byId(LITE_888).promptMaxChars, 10000);
+  assert.equal(byId(FLASH_888).promptMaxChars, 10000);
+});
+
+const prompt888 = (model, n) => ({
+  model,
+  mode: 'text_to_video',
+  prompt: 'x'.repeat(n),
+  promptLanguage: 'id',
+  ratio: '9:16',
+  resolution: '720p',
+  duration: 5,
+  assets: [],
+});
+
+test('888API max: prompt 15000 dan 20000 karakter diterima, 20001 ditolak INVALID_PROMPT', () => {
+  for (const n of [15000, 20000]) {
+    assert.equal(compileVideo(prompt888(MAX_888, n), noop).status, 'prepared_local');
+  }
+  assert.throws(
+    () => compileVideo(prompt888(MAX_888, 20001), noop),
+    (e) => e.code === 'INVALID_PROMPT',
+  );
+});
+
+test('888API lite: prompt 10000 karakter diterima, 10001 ditolak INVALID_PROMPT', () => {
+  assert.equal(compileVideo(prompt888(LITE_888, 10000), noop).status, 'prepared_local');
+  assert.throws(
+    () => compileVideo(prompt888(LITE_888, 10001), noop),
+    (e) => e.code === 'INVALID_PROMPT',
+  );
+});

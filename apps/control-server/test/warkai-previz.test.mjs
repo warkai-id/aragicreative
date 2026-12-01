@@ -75,7 +75,7 @@ test("local handoff survives restart, checks revision ownership and verifies dow
     story: "Mira menutup pintu.",
     ratio: "9:16",
     seconds: 4,
-    model: "wt-seedance-2.5-720",
+    model: "Seedance2.5 · 720P（全参考）",
   });
   const first = await api.submit("one", plan);
   assert.equal((await api.submit("one", plan)).id, first.id);

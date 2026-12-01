@@ -41,24 +41,6 @@ const eightLiteId = "seedance2.5-720p-lite";
 const eightMaxId = "seedance2.5-720-max";
 const eightFlashId = "seedance2.5-flash-720p";
 export const profiles = [
-  {
-    ...base,
-    id: "wt-seedance-2.5-720",
-    label: "Seedance 2.5",
-    provider: "yunhui",
-    minDuration: 4,
-    resolutions: ["720p"],
-    ratioOptions: ["9:16", "16:9", "1:1", "4:3", "3:4", "21:9"],
-  },
-  {
-    ...base,
-    id: "seedance-2.5-g5-v2",
-    label: "Seedance 2.5 G5-v2",
-    provider: "gway",
-    minDuration: 10,
-    resolutions: ["480p", "720p"],
-    ratioOptions: ["9:16", "16:9", "1:1"],
-  },
   // Batas prompt Hubmodel = 20000 karakter, sama dengan batas compileVideo
   // di bawah (INVALID_PROMPT); batas upstream Doubao/Seedance 2.5 terverifikasi
   // 20000 karakter (29 Nov 2026), khusus Hubmodel belum terverifikasi — dibuktikan tes live.
@@ -123,13 +105,16 @@ export const profiles = [
     ratioOptions: ["9:16", "16:9", "1:1"],
     referenceAudioFormats: ["audio/mpeg"],
   },
-  // 888API max: sama seperti lite, flat ¥5/request.
+  // 888API max: sama seperti lite, flat ¥5/request. Batas prompt 20000
+  // karakter — dikonfirmasi admin 888API via DM 1 Des 2026 11:24 WIB
+  // (kelebihan batas -> error, bukan dipotong diam-diam). Lite/flash
+  // tetap 10000 (kartu harga resmi / belum diketahui — konservatif).
   {
     ...base,
     id: eightMaxId,
     label: "Seedance 2.5 Max 720p",
     provider: "888api",
-    promptMaxChars: 10000,
+    promptMaxChars: 20000,
     minDuration: 4,
     resolutions: ["720p"],
     ratioOptions: ["9:16", "16:9", "1:1"],
@@ -157,17 +142,15 @@ export function routedModelId(provider) {
   return profiles.find(model => model.provider === provider)?.id;
 }
 export const origins = {
-  yunhui: "https://ai.yunhuiart.cn",
-  gway: "https://gway.dev",
-  hubmodel: "https://huatianli.cc",
   "888api": "https://888api.xin",
+  hubmodel: "https://huatianli.cc",
 };
 export const routeNames = {
-  yunhui: "Seedance 2.5",
-  gway: "Seedance 2.5 G5-v2",
+  // Urutan = prioritas awal rute (888api=1, hubmodel=2, aiide=3) — spec
+  // routing per-key 1 Des 2026: key 1 dipakai dulu, peralihan manual saja.
+  "888api": "Seedance 2.5 888API",
   hubmodel: "Seedance 2.5 Route 3",
   aiide: "Dreamina Seedance 2.5",
-  "888api": "Seedance 2.5 888API",
 };
 export function videoError(code, status = 422) {
   return Object.assign(new Error(code), { code, status });
@@ -191,8 +174,7 @@ export function compileVideo(input, resolveAsset, options = {}) {
   }
   if (!model) return compileAiideRequest(input, resolveAsset, options);
   // Batas prompt per-profil (888API: 10.000 karakter); default 20000
-  // (Hubmodel/upstream). Profil lama tidak berubah: Hubmodel 20000,
-  // Yunhui/Gway tanpa promptMaxChars -> 20000.
+  // (Hubmodel/upstream). Profil tanpa promptMaxChars -> 20000.
   if (
     typeof input.prompt !== "string" ||
     !input.prompt.trim() ||
@@ -240,9 +222,7 @@ export function compileVideo(input, resolveAsset, options = {}) {
       : null;
     if (!url) missingReferences.push(a.id);
     bindings.push({ id: a.id, sha: a.sha256, name });
-    media[key].push(
-      model.provider === "gway" ? { url, name: name.slice(1) } : url,
-    );
+    media[key].push(url);
   }
   if (options.forDispatch && missingReferences.length)
     throw videoError("AIIDE_LOCAL_ASSETS_NEED_PUBLIC_REFERENCE");
@@ -257,8 +237,8 @@ export function compileVideo(input, resolveAsset, options = {}) {
     model: model.id,
     prompt,
     ...(model.id === hubRoute3Id ? {} : { resolution: input.resolution }),
-    [model.provider === "yunhui" ? "seconds" : "duration"]: input.duration,
-    [model.provider === "gway" ? "ratio" : "aspect_ratio"]: input.ratio,
+    duration: input.duration,
+    aspect_ratio: input.ratio,
   };
   // Bentuk payload referensi Hubmodel: content array (default) atau legacy.
   // content = kontrak yang didokumentasikan Hubmodel/Doubao ("画布 content 数组"):
@@ -340,7 +320,7 @@ export function channelAdapter(provider, secret, fetchImpl) {
     throw videoError("VIDEO_CONTRACT_PENDING");
   // 888API: POST /v1/videos (legacy /v1/videos/generations dipertahankan
   // di docs — 30 Nov 2026). Path ini dibuktikan tes live.
-  const path = ["yunhui", "888api"].includes(provider) ? "/v1/videos" : "/v1/video/generations";
+  const path = provider === "888api" ? "/v1/videos" : "/v1/video/generations";
   const endpoint = origin + path;
   const headers = {
     authorization: "Bearer " + secret,
@@ -389,10 +369,8 @@ export function channelAdapter(provider, secret, fetchImpl) {
         return {
           state: "succeeded",
           videoUrl:
-            provider === "yunhui"
-              ? taskPath(id) + "/content"
-              : provider === "hubmodel"
-                ? (body.url ?? d.url ?? body.data?.[0]?.url ?? d.data?.[0]?.url)
+            provider === "hubmodel"
+              ? (body.url ?? d.url ?? body.data?.[0]?.url ?? d.data?.[0]?.url)
               : (body.result_url ??
                 body.video_url ??
                 body.data?.video_url ??

@@ -39,7 +39,7 @@ async function keyPoolsLoad(){
    if(result&&result.deleted===false){const reason=result.reason==='KEY_IN_USE_BY_JOB'?videoText('Tidak bisa dihapus: masih dipakai job '+(result.jobId||'')+'. Selesaikan atau rekonsiliasi job itu dulu.','Cannot delete: still used by job '+(result.jobId||'')+'. Finish or reconcile that job first.'):result.reason==='KEY_NOT_FOUND'?videoText('Kunci sudah tidak ada.','Key no longer exists.'):videoText('Tidak bisa dihapus: gagal menyimpan. Coba lagi.','Cannot delete: save failed. Try again.');
     card.querySelector('.key-delete-note')?.remove();const note=document.createElement('small');note.className='key-delete-note';note.textContent=reason;card.append(note);$('pool-message').textContent=reason;return;}
    $('pool-message').textContent=videoText('Kunci terhapus.','Key deleted.');await keyPoolsLoad();await sdRenderLiveJobs();}catch(e){$('pool-message').textContent=e.message;}});
-  if(['aiide','google','openai','yunhui','gway','hubmodel'].includes(key.provider)){
+  if(['aiide','google','openai','888api','hubmodel'].includes(key.provider)){
 
    const check=document.createElement('button');check.className='ghost';check.type='button';check.textContent='Periksa Koneksi';check.disabled=!key.enabled;
    check.addEventListener('click',async()=>{
@@ -288,6 +288,26 @@ async function checkProviderConnection(provider){
  }
  await refreshProviderCards();
 }
+// Routing per-key (§5.3): body simpan untuk kartu provider — nilainya
+// diambil dari snapshot tersimpan (bukan dari form, yang mungkin sedang
+// menampilkan provider lain), ditambah peta model yang diubah.
+function routeBodyFromSnapshot(provider, modelsOverride) {
+  const route = controlSnapshot.routes.find((x) => x.id === provider);
+  if (!route) return null;
+  return {
+    revision: controlSnapshot.revision,
+    provider,
+    mode: controlSnapshot.mode,
+    manual: controlSnapshot.manual,
+    enabled: route.enabled,
+    autoApprove: route.autoApprove === true,
+    limit: route.limit,
+    priority: route.priority,
+    quote: route.quote,
+    credit: route.credit ?? null,
+    ...(modelsOverride !== undefined ? { models: modelsOverride } : {}),
+  };
+}
 async function refreshProviderCards(){
  const root=$("provider-cards");
  if(!root||!controlSnapshot)return;
@@ -301,6 +321,19 @@ async function refreshProviderCards(){
   providerCardsModule.renderProviderCards(root,cards,{
    onCheck:(card)=>checkProviderConnection(card.id),
    onSelectRoute:(id)=>{$("route-id").value=id;paintRoute();},
+   onToggleModel:async (card,modelId,enabled)=>{
+    try{
+     const models={};
+     for(const m of card.routeModels||[])models[m.id]={enabled:m.id===modelId?enabled:m.enabled!==false};
+     const body=routeBodyFromSnapshot(card.id,models);
+     if(!body)return;
+     await api("/api/video-control",{method:"POST",body});
+     await loadVideoControl();
+     await refreshProviderCards();
+     await sdRenderLiveJobs();
+     $("route-message").textContent=videoText("Pengaturan model tersimpan.","Model settings saved.");
+    }catch(e){$("route-message").textContent=videoMessage(e.message);}
+   },
    onAddLot:(id)=>openLotFormFor(id),
    onAcc:(id)=>{window.aragiProviderCardAction={provider:id,task:"acc"};goCreditAdmin();},
    onSettle:(id)=>{window.aragiProviderCardAction={provider:id,task:"settle"};goCreditAdmin();},
@@ -326,6 +359,35 @@ function paintRoute() {
       ? videoText("Aktif", "Enabled")
       : videoText("Nonaktif", "Disabled")
     : videoMessage("VIDEO_CONTRACT_PENDING") + " · " + r.catalogModel;
+  // Routing per-key (§5.3): sakelar On/Off per model provider ini.
+  const modelsBox = $("route-models");
+  if (modelsBox) {
+    modelsBox.replaceChildren();
+    const title = document.createElement("strong");
+    title.textContent = videoText("Model provider ini", "Models for this provider");
+    modelsBox.append(title);
+    const hint = document.createElement("p");
+    hint.className = "hint";
+    hint.textContent = videoText(
+      "Matikan model yang tidak dipakai. Model yang mati tidak muncul di Studio dan tidak dipakai generate. Model yang tidak ada di katalog live key tidak akan tampil, walau sakelarnya nyala.",
+      "Turn off models you don't use. Off models don't appear in the Studio and are never used for generation. Models missing from the key's live catalog won't appear even when switched on.",
+    );
+    modelsBox.append(hint);
+    for (const m of r.modelList || []) {
+      const label = document.createElement("label");
+      const box = document.createElement("input");
+      box.type = "checkbox";
+      box.checked = m.enabled !== false;
+      box.dataset.modelId = m.id;
+      label.append(
+        box,
+        document.createTextNode(
+          " " + m.label + " · " + (m.resolutions || []).join(" / ") + " · " + (m.minDuration ?? "?") + "–" + (m.maxDuration ?? "?") + " dtk",
+        ),
+      );
+      modelsBox.append(label);
+    }
+  }
   // Router B Fase 1 (B2): banner "butuh rekonsiliasi" di kartu provider yang
   // bersangkutan. Aksi tetap di #route-recovery (di bawah, di halaman ini).
   const banner = $("route-reconcile-banner");
@@ -391,6 +453,15 @@ $("route-form").onsubmit = async (event) => {
   // Router B Fase 1 (B1): sisa anggaran tampil-saja — nilainya tidak dibaca
   // dari input (readonly) dan tidak bisa diubah dari form ini.
   body.credit = controlSnapshot.routes.find((x) => x.id === $("route-id").value)?.credit ?? null;
+  // Routing per-key (§5.3): sakelar On/Off per model. Hanya kirim bila
+  // daftar model benar-benar ter-render — kalau tidak, pertahankan yang
+  // tersimpan (jangan menimpa sakelar yang sudah diatur admin).
+  const modelBoxes = [...document.querySelectorAll("#route-models input[type=checkbox]")];
+  if (modelBoxes.length) {
+    body.models = {};
+    for (const box of modelBoxes)
+      if (box.dataset.modelId) body.models[box.dataset.modelId] = { enabled: box.checked };
+  }
   try {
     await api("/api/video-control", { method: "POST", body });
     await loadVideoControl();

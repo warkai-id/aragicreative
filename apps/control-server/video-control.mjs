@@ -3,6 +3,7 @@ import {
   routeNames,
   videoError,
 } from "../../packages/providers/src/video-routes.mjs";
+import { AIIDE_MODELS } from "../../packages/providers/src/aiide-video-plan.mjs";
 export const terminal = new Set(["ready", "failed", "expired", "cancelled"]);
 export const ownerOf = (job) => job.ownerId ?? "local-admin";
 export const providerOf = (job) => job.provider ?? "aiide";
@@ -10,26 +11,82 @@ export const openJob = (job) =>
   job.source !== "imported" && !terminal.has(job.status);
 export const usesSlot = (job) =>
   openJob(job) && !["waiting", "download_pending"].includes(job.status);
-export const clipLimit = 30000;
-export function initialControl() {
+// Plafon per klip (Rp50.000, diputuskan 30 Nov 2026; sebelumnya Rp30.000).
+export const clipLimit = 50000;
+
+// Routing per-key (spec 1 Des 2026): model yang bisa dipakai dari satu
+// provider = daftar statis di bawah; admin mengontrol On/Off per model
+// (route.models, default ON). Model yang tidak ada di katalog live key
+// tetap tidak akan tampil — penyaringan live ada di channelModelIds.
+export function routeModelIds(provider) {
+  if (provider === "aiide") return AIIDE_MODELS.map((m) => m.id);
+  return profiles.filter((m) => m.provider === provider).map((m) => m.id);
+}
+export function modelEnabled(route, modelId) {
+  // Tanpa entri = ON (kompatibel dengan control lama sebelum ada sakelar).
+  return route?.models?.[modelId]?.enabled !== false;
+}
+export function enabledRouteModels(provider, route) {
+  return routeModelIds(provider).filter((id) => modelEnabled(route, id));
+}
+// Metadata model per rute untuk UI admin (form Pengaturan provider +
+// kartu provider): label + spesifikasi + status sakelar saat ini.
+export function routeModels(provider, route) {
+  const source =
+    provider === "aiide"
+      ? AIIDE_MODELS
+      : profiles.filter((m) => m.provider === provider);
+  return source.map((m) => ({
+    id: m.id,
+    label: m.label,
+    resolutions: m.resolutions,
+    minDuration: m.minDuration,
+    maxDuration: m.maxDuration,
+    maxImages: m.maxImages,
+    maxVideos: m.maxVideos,
+    maxAudios: m.maxAudios,
+    enabled: modelEnabled(route, m.id),
+  }));
+}
+function defaultRoute(priority) {
   return {
-    mode: "manual",
-    manual: "aiide",
-    routes: Object.fromEntries(
-      Object.keys(routeNames).map((id, index) => [
-        id,
-        {
-          enabled: false,
-          limit: 1,
-          priority: index + 1,
-          quote: null,
-          credit: null,
-          // Auto-approve (Mode Go-Live): sakelar per-route, default MATI.
-          autoApprove: false,
-        },
-      ]),
-    ),
+    enabled: false,
+    limit: 1,
+    priority,
+    quote: null,
+    credit: null,
+    // Auto-approve (Mode Go-Live): sakelar per-route, default MATI.
+    autoApprove: false,
   };
+}
+// Stored control lama bisa berisi rute yang sudah dihapus
+// atau belum berisi rute baru (888api). Normalisasi: tambah rute yang
+// hilang (default), buang rute yang tidak ada di routeNames, perbaiki
+// mode/manual yang tidak valid — tanpa mengubah pilihan admin yang lain.
+export function normalizeControl(control) {
+  const input = control && typeof control === "object" ? control : {};
+  const routes = {};
+  for (const [index, id] of Object.keys(routeNames).entries()) {
+    const kept = input.routes?.[id];
+    routes[id] = {
+      ...defaultRoute(index + 1),
+      ...(kept && typeof kept === "object" ? kept : {}),
+      priority:
+        Number.isInteger(kept?.priority) &&
+        kept.priority >= 1 &&
+        kept.priority <= 10
+          ? kept.priority
+          : index + 1,
+    };
+  }
+  return {
+    mode: ["auto", "manual"].includes(input.mode) ? input.mode : "manual",
+    manual: Object.hasOwn(routeNames, input.manual) ? input.manual : "888api",
+    routes,
+  };
+}
+export function initialControl() {
+  return normalizeControl({ mode: "manual", manual: "888api", routes: {} });
 }
 export function settingsUpdate(current, input) {
   if (!input || !Object.hasOwn(routeNames, input.provider))
@@ -44,9 +101,30 @@ export function settingsUpdate(current, input) {
     mode,
     manual,
     autoApprove,
+    models,
   } = input;
   if (autoApprove !== undefined && typeof autoApprove !== "boolean")
     throw videoError("VIDEO_ROUTE_INVALID");
+  // Sakelar On/Off per model: kuncinya harus model provider itu, nilainya
+  // {enabled:boolean}. Tanpa models = pertahankan yang tersimpan (klien
+  // lama tidak boleh mematikan sakelar yang sudah dinyalakan admin).
+  let nextModels;
+  if (models !== undefined) {
+    if (!models || typeof models !== "object" || Array.isArray(models))
+      throw videoError("VIDEO_ROUTE_INVALID");
+    const known = new Set(routeModelIds(provider));
+    nextModels = {};
+    for (const [id, value] of Object.entries(models)) {
+      if (
+        !known.has(id) ||
+        !value ||
+        typeof value !== "object" ||
+        typeof value.enabled !== "boolean"
+      )
+        throw videoError("VIDEO_ROUTE_INVALID");
+      nextModels[id] = { enabled: value.enabled };
+    }
+  }
   if (
     !["auto", "manual"].includes(mode) ||
     !Object.hasOwn(routeNames, manual) ||
@@ -67,7 +145,8 @@ export function settingsUpdate(current, input) {
     throw videoError("VIDEO_BUDGET_REQUIRED");
   // shareCreative dari klien lama diabaikan diam-diam (A4): field ini tidak
   // lagi berpengaruh sejak Router A, dan tab lama tidak boleh gagal simpan.
-  return {
+  const currentRoute = current.routes[provider] ?? {};
+  return normalizeControl({
     ...current,
     mode,
     manual,
@@ -81,11 +160,15 @@ export function settingsUpdate(current, input) {
         priority,
         quote,
         credit,
-        autoApprove:
-          autoApprove ?? current.routes[provider]?.autoApprove ?? false,
+        autoApprove: autoApprove ?? currentRoute.autoApprove ?? false,
+        ...(nextModels !== undefined
+          ? { models: nextModels }
+          : currentRoute.models !== undefined
+            ? { models: currentRoute.models }
+            : {}),
       },
     },
-  };
+  });
 }
 export function routeSummary(control, jobs) {
   return Object.entries(control.routes).map(([id, route]) => ({
@@ -93,7 +176,11 @@ export function routeSummary(control, jobs) {
     label: routeNames[id],
     catalogModel: profiles.find((m) => m.provider === id)?.id ?? null,
     ...route,
-    contractReady: id === "aiide" || profiles.some((m) => m.provider === id),
+    // Semua model OFF = rute tidak siap (spec §5.3).
+    contractReady:
+      (id === "aiide" || profiles.some((m) => m.provider === id)) &&
+      enabledRouteModels(id, route).length > 0,
+    modelList: routeModels(id, route),
     pending: jobs.filter((j) => providerOf(j) === id && j.status === "waiting")
       .length,
     running: jobs.filter((j) => providerOf(j) === id && usesSlot(j)).length,

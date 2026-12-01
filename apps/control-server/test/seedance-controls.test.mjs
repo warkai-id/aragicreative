@@ -21,12 +21,16 @@ test('routed format refreshes available resolutions and adjusts duration to the 
  const {nodes,ctx,revise}=setup(profiles[0].id);
  ctx.sdCatalog.models=[...profiles];
  ctx.sdInvalidate=()=>{};
- const alias={...profiles[0],id:'auto',label:'Otomatis',resolutions:['720p','480p'],variants:profiles};
+ // Varian 480p format otomatis kini dari rute AIIDE (Dreamina 2.5, min 5
+ // dtk) — dulu Gway (min 10 dtk), satu-satunya profil 480p di video-routes,
+ // sudah dihapus. Semua profil video-routes kini 720p saja.
+ const aiide25=aiideVideoCatalog().models.find(m=>m.id==='dreamina-seedance-2-5-hc');
+ const alias={...profiles[0],id:'auto',label:'Otomatis',resolutions:['720p','480p'],variants:[...profiles,aiide25]};
  ctx.sdSyncFormats({availableModels:[...profiles.map(m=>m.id),'auto'],automaticFormat:alias});
  nodes['sd-model'].value='auto';revise();
  assert.deepEqual(nodes['sd-resolution'].options.map(o=>o.value),['720p','480p']);
  nodes['sd-resolution'].value='480p';revise();
- assert.equal(nodes['sd-duration'].min,10);
+ assert.equal(nodes['sd-duration'].min,5);
  ctx.sdSyncFormats({availableModels:[profiles[0].id,'auto'],automaticFormat:{...alias,resolutions:['720p'],variants:[profiles[0]]}});
  assert.equal(nodes['sd-model'].value,'auto');
  assert.equal(nodes['sd-resolution'].value,'720p');

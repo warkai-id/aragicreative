@@ -11,7 +11,8 @@ import {
   channelAdapter,
 } from "../../../packages/providers/src/video-routes.mjs";
 
-const model = "wt-seedance-2.5-720",
+const model = "seedance2.5-720p-lite",
+  hubModel = "seedance2.5-S（全参考）",
   consent = "I_ACCEPT_PROVIDER_CHARGES";
 const input = (prompt) => ({
   model,
@@ -35,11 +36,16 @@ test("central HTTP queue with two operators, duplicate tabs, durable FIFO, scope
     ambiguous = false,
     polls = 0;
   const provider = async (url, opts) => {
-    if (new URL(url).hostname === "gway.dev") {
+    const host = new URL(url).hostname;
+    if (host === "cdn.example.test")
+      return new Response(clip, { headers: { "content-type": "video/mp4" } });
+    if (host === "huatianli.cc") {
       assert(url.endsWith("/models"));
-      return Response.json({ data: [{ id: "seedance-2.5-g5-v2" }] });
+      // Katalog live Hubmodel di tes ini HARUS memuat model rute default
+      // (Route 3) — automaticFormat dibangun dari routedModelId.
+      return Response.json({ data: [{ id: "Seedance2.5 · 720P（全参考）" }] });
     }
-    assert.equal(new URL(url).hostname, "ai.yunhuiart.cn");
+    assert.equal(host, "888api.xin");
     if (url.endsWith("/models"))
       return Response.json({ data: [{ id: model }] });
     if (opts.method === "POST") {
@@ -47,10 +53,14 @@ test("central HTTP queue with two operators, duplicate tabs, durable FIFO, scope
       if (ambiguous) throw Error("mock timeout");
       return Response.json({ id: "task_" + posts.length });
     }
-    if (url.endsWith("/content"))
-      return new Response(clip, { headers: { "content-type": "video/mp4" } });
     polls++;
-    return Response.json({ status: render, progress: 62 });
+    return Response.json({
+      status: render,
+      progress: 62,
+      ...(render === "completed"
+        ? { video_url: "https://cdn.example.test/out.mp4" }
+        : {}),
+    });
   };
   const port = 44000 + Math.floor(Math.random() * 9000),
     origin = "http://127.0.0.1:" + port;
@@ -68,6 +78,7 @@ test("central HTTP queue with two operators, duplicate tabs, durable FIFO, scope
       aiideReadOnlyEnabled: true,
       channelFetch: provider,
       keyTestFetchImpl: provider,
+      channelMediaHosts: { "888api": ["cdn.example.test"] },
     });
     await app.listen();
     return app;
@@ -114,14 +125,14 @@ test("central HTTP queue with two operators, duplicate tabs, durable FIFO, scope
   assert.equal((await a("/api/video-control")).status, 403);
   assert.equal((await a("/api/keys")).status, 403);
   await app.keyPools.add({
-    label: "WT mock",
-    provider: "yunhui",
+    label: "888API mock",
+    provider: "888api",
     group: "video",
     secret: "only-a-mock-secret",
   });
   const settings = {
-    provider: "yunhui",
-    manual: "yunhui",
+    provider: "888api",
+    manual: "888api",
     mode: "manual",
     priority: 1,
     limit: 1,
@@ -138,28 +149,38 @@ test("central HTTP queue with two operators, duplicate tabs, durable FIFO, scope
   assert.equal((await configure({})).status, 200);
   assert.equal((await configure({ provider: "hubmodel" })).data.error, "AIIDE_NO_ACTIVE_KEY");
   const autoFormat = async () => (await a("/api/video/status")).data.automaticFormat;
-  assert.deepEqual((await autoFormat()).resolutions, ["720p"]);
-  await app.keyPools.add({label:"Gway mock",provider:"gway",group:"video",secret:"only-a-second-mock"});
-  assert.equal((await configure({provider:"gway",manual:"gway"})).status,200);
-  const gway = await autoFormat();
-  assert.deepEqual(gway.resolutions, ["480p","720p"]);
-  assert.doesNotMatch(JSON.stringify(gway), /gway|aiide|yunhui|seedance/i);
-  for(const resolution of gway.resolutions){
-    const preview=await a("/api/video/preview",{...input("Check dimensions"),model:gway.id,resolution});
+  const format888 = await autoFormat();
+  assert.deepEqual(format888.resolutions, ["720p"]);
+  // Yang dilihat user (member): id token + label generik + info singkat,
+  // tanpa nama provider dan tanpa id model asli.
+  assert.ok(format888.id.startsWith("format-"));
+  assert.equal(format888.label, "Otomatis");
+  assert.equal(format888.shortInfo, "Otomatis — 4–30 detik, ref 30/10/10");
+  assert.doesNotMatch(JSON.stringify(format888), /888api|hubmodel|aiide|seedance/i);
+  await app.keyPools.add({label:"Hubmodel mock",provider:"hubmodel",group:"video",secret:"only-a-second-mock"});
+  assert.equal((await configure({provider:"hubmodel",manual:"hubmodel"})).status,200);
+  const hub = await autoFormat();
+  assert.deepEqual(hub.resolutions, ["720p"]);
+  assert.ok(hub.id.startsWith("format-"));
+  assert.equal(hub.label, "Otomatis");
+  assert.equal(hub.shortInfo, "Otomatis — 4–30 detik, ref 30/10/10");
+  assert.doesNotMatch(JSON.stringify(hub), /888api|hubmodel|aiide|seedance/i);
+  for(const resolution of hub.resolutions){
+    const preview=await a("/api/video/preview",{...input("Check dimensions"),model:hub.id,resolution});
     assert.equal(preview.status,200);
   }
-  assert.equal((await a("/api/video/preview",{...input("Invalid dimensions"),model:gway.id,resolution:"1080p"})).status,422);
+  assert.equal((await a("/api/video/preview",{...input("Invalid dimensions"),model:hub.id,resolution:"1080p"})).status,422);
   assert.equal((await configure({mode:"auto"})).status,200);
-  assert.deepEqual(new Set((await autoFormat()).resolutions),new Set(["480p","720p"]));
-  assert.equal((await configure({provider:"gway",enabled:false})).status,200);
+  assert.deepEqual(new Set((await autoFormat()).resolutions),new Set(["720p"]));
+  assert.equal((await configure({provider:"hubmodel",enabled:false})).status,200);
   assert.deepEqual((await autoFormat()).resolutions,["720p"]);
   assert.equal(posts.length,0);
   const prices=(await a("/api/credits/prices")).data;
   const videoOffer=prices.offers.find(o=>o.studio==="video" && o.resolution==="720p");
-  assert.equal(videoOffer.estimate,15152);
+  assert.equal(videoOffer.estimate,9597);
   assert.equal(videoOffer.cap,15000);
   assert.deepEqual([videoOffer.maxImages,videoOffer.maxVideos,videoOffer.maxAudios],[30,10,10]);
-  assert.doesNotMatch(JSON.stringify(prices),/yunhui|seedance|gway|hubmodel|aiide/i);
+  assert.doesNotMatch(JSON.stringify(prices),/888api|hubmodel|aiide/i);
   const options=(await a("/api/video/catalog")).data.models;
   assert(options.some(m=>m.id===videoOffer.model));
   const preflight=await a("/api/video/preview",{...input("Camera follows the actor"),model:videoOffer.model});
@@ -268,7 +289,7 @@ test("central HTTP queue with two operators, duplicate tabs, durable FIFO, scope
   );
   assert.equal(
     (await admin("/api/video-control")).data.routes.find(
-      (r) => r.id === "yunhui",
+      (r) => r.id === "888api",
     ).credit,
     60000,
   );
@@ -300,7 +321,7 @@ test("central HTTP queue with two operators, duplicate tabs, durable FIFO, scope
   );
   assert.equal(
     (await admin("/api/video-control")).data.routes.find(
-      (r) => r.id === "yunhui",
+      (r) => r.id === "888api",
     ).credit,
     60000,
   );
@@ -311,33 +332,34 @@ test("provider adapters preserve dialogue, bind named multimodal references and 
     id: "asset" + i,
     kind,
     sha256: "mock" + i,
+    mime: kind === "audio" ? "audio/mpeg" : kind === "image" ? "image/png" : "video/mp4",
     providerReference: "https://cdn.example/item" + i,
   }));
   const original = {
     ...input("@Image 1 says “Aku pulang.” @Audio 1 @Video 1"),
-    model: "seedance-2.5-g5-v2",
+    model: "seedance2.5-720p-lite",
     mode: "reference",
     assets: assets.map((a) => ({ assetId: a.id, role: "reference_" + a.kind })),
   };
   const resolve = (id) => assets.find((a) => a.id === id),
     plan = compileVideo(original, resolve, { forDispatch: true });
-  assert.equal(plan.payload.prompt, original.prompt);
-  assert.deepEqual(plan.payload.videos, [
-    { url: assets[2].providerReference, name: "Video 1" },
-  ]);
+  assert.equal(plan.payload.prompt, '@Image1 says “Aku pulang.” @Audio1 @Video1');
+  assert.deepEqual(plan.payload.image_refs, [assets[0].providerReference]);
+  assert.deepEqual(plan.payload.audio_refs, [assets[1].providerReference]);
+  assert.deepEqual(plan.payload.video_refs, [assets[2].providerReference]);
   assert.throws(
     () => compileVideo({ ...original, prompt: "@Image 2" }, resolve),
     { code: "VIDEO_TAG_UNBOUND" },
   );
-  assert.throws(() => compileVideo({ ...original, duration: 9 }, resolve), {
+  assert.throws(() => compileVideo({ ...original, duration: 3 }, resolve), {
     code: "VIDEO_SETTINGS_UNSUPPORTED",
   });
   let posts = 0;
   const adapter = channelAdapter(
-    "gway",
+    "888api",
     "local-fixture-key",
     async (url, opts) => {
-      assert.ok(url.startsWith("https://gway.dev/v1/video/generations"));
+      assert.ok(url.startsWith("https://888api.xin/v1/videos"));
       if (opts.method === "POST") {
         posts++;
         return Response.json({ task_id: "task_123" });
@@ -364,12 +386,12 @@ test("auto routing respects duration, budget, capacity, verified content origin 
   let completed = false,
     submitted = 0,
     atCdn = 0;
-  const gmodel = "seedance-2.5-g5-v2";
+  const gmodel = "seedance2.5-720p-lite";
   const transport = async (url, opts) => {
     const u = new URL(url);
     if (u.pathname.endsWith("/models"))
       return Response.json({
-        data: [{ id: u.host === "gway.dev" ? gmodel : model }],
+        data: [{ id: u.host === "huatianli.cc" ? hubModel : gmodel }],
       });
     if (opts.method === "POST") {
       submitted++;
@@ -385,14 +407,13 @@ test("auto routing respects duration, budget, capacity, verified content origin 
         { headers: { "content-type": "video/mp4" } },
       );
     }
-    if (u.pathname.endsWith("/content")) {
-      assert.ok(opts.headers.authorization);
-      return new Response(null, {
-        status: 302,
-        headers: { location: "https://assets.example.org/output.mp4" },
-      });
-    }
-    return Response.json({ status: completed ? "completed" : "running" });
+    if (completed)
+      return Response.json(
+        u.host === "huatianli.cc"
+          ? { status: "completed", url: "https://assets.example.org/output.mp4" }
+          : { status: "completed", video_url: "https://assets.example.org/output.mp4" },
+      );
+    return Response.json({ status: "running" });
   };
   const pool = createEncryptedKeyPools({
     file: join(root, "keys"),
@@ -406,7 +427,7 @@ test("auto routing respects duration, budget, capacity, verified content origin 
     managed: true,
     channelFetch: transport,
     catalogFetch: transport,
-    channelMediaHosts: { yunhui: ["assets.example.org"] },
+    channelMediaHosts: { hubmodel: ["assets.example.org"] },
   };
   const engine = createAiideVideoEngine(config);
   await engine.init();
@@ -415,29 +436,37 @@ test("auto routing respects duration, budget, capacity, verified content origin 
     await rm(root, { recursive: true, force: true });
   });
   await assert.rejects(createAiideVideoEngine(config).init());
-  const configure = (provider, priority, credit = 45000, enabled = true) =>
+  // Hubmodel hanya model S yang ON (sakelar §5.3): Route 3/Stable/Lanchi B
+  // OFF — supaya durasi 4 detik (di bawah min S = 5) jatuh ke 888api.
+  const hubSOnly = {
+    "Seedance2.5 · 720P（全参考）": { enabled: false },
+    "Seedance2.5 · 720P稳定（301按秒）": { enabled: false },
+    "seedance-2.5 · 720P · 澜驰B(¥7.5)": { enabled: false },
+  };
+  const configure = (provider, priority, credit = 45000, enabled = true, models) =>
     engine.configure({
       provider,
       priority,
       credit,
       enabled,
-      manual: "yunhui",
+      manual: "hubmodel",
       mode: "auto",
-      quote: 16000,
+      quote: 26000,
       limit: 1,
       revision: engine.control().revision,
+      ...(models ? { models } : {}),
     });
-  for (const [i, p] of ["yunhui", "gway"].entries()) {
+  for (const [i, p] of ["hubmodel", "888api"].entries()) {
     await pool.add({
       provider: p,
       group: "video",
       label: p,
       secret: "mock-key-for-" + p,
     });
-    await configure(p, i + 1);
+    await configure(p, i + 1, 60000, true, p === "hubmodel" ? hubSOnly : undefined);
   }
   const clip = { ...input("Approved dialogue"), model: "aragi-seedance-2.5" };
-  assert.equal((await engine.prepare(clip)).provider, "yunhui");
+  assert.equal((await engine.prepare(clip)).provider, "hubmodel");
   const one = await engine.submit(
     { input: clip, consent },
     null,
@@ -445,14 +474,14 @@ test("auto routing respects duration, budget, capacity, verified content origin 
     "A",
   );
   await engine.pump();
-  assert.equal((await engine.prepare(clip)).provider, "gway");
+  assert.equal((await engine.prepare(clip)).provider, "888api");
   await assert.rejects(
     engine.submit({ input: clip, consent }, null, "workflow", "A"),
     { code: "VIDEO_CLIP_BUDGET" },
   );
   assert.equal(
-    (await engine.prepare({ ...clip, duration: 5 })).provider,
-    "yunhui",
+    (await engine.prepare({ ...clip, duration: 4 })).provider,
+    "888api",
   );
   const two = await engine.submit(
     { input: { ...clip, prompt: "Next clip" }, consent },
@@ -460,7 +489,7 @@ test("auto routing respects duration, budget, capacity, verified content origin 
     "motion_camera",
     "A",
   );
-  assert.equal(two.provider, "gway");
+  assert.equal(two.provider, "888api");
   await assert.rejects(
     engine.submit(
       { input: { ...clip, prompt: "Third clip" }, consent },
@@ -470,20 +499,20 @@ test("auto routing respects duration, budget, capacity, verified content origin 
     ),
     { code: "VIDEO_ACCOUNT_FULL" },
   );
-  await configure("yunhui", 1, 29000, false);
+  await configure("hubmodel", 1, 29000, false);
   completed = true;
   assert.equal((await engine.check(one.id)).status, "ready");
   assert.equal(atCdn, 1);
   assert.equal(submitted, 1);
   assert.equal((await engine.cancel(two.id, "A")).status, "cancelled");
   const guard = {
-    provider: "gway",
+    provider: "888api",
     priority: 2,
     credit: 32000,
     enabled: true,
-    manual: "gway",
+    manual: "888api",
     mode: "manual",
-    quote: 31000,
+    quote: 51000,
     limit: 1,
     revision: engine.control().revision,
   };

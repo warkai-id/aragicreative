@@ -124,6 +124,16 @@ export function buildProviderCards(input = {}) {
       enabled: route?.enabled === true,
       contractReady: route?.contractReady === true,
       catalogModel: route?.catalogModel ?? null,
+      // Routing per-key (§5.3): daftar model rute ini + status sakelar,
+      // untuk checkbox On/Off di kartu (datanya dari routeSummary.modelList).
+      routeModels: (route?.modelList ?? []).map((m) => ({
+        id: m.id,
+        label: m.label,
+        resolutions: m.resolutions ?? [],
+        minDuration: m.minDuration ?? null,
+        maxDuration: m.maxDuration ?? null,
+        enabled: m.enabled !== false,
+      })),
       autoApprove: route?.autoApprove === true,
       isActiveProvider: id === activeProviderId,
       keys: providerKeys.map((k) => ({
@@ -276,6 +286,26 @@ export function renderProviderCards(root, cards, handlers = {}) {
           (card.models.checked ? "" : " (angka model dari Periksa Koneksi terakhir; belum diperiksa = 0)"),
       ),
     );
+    // Routing per-key (§5.3): sakelar On/Off per model di kartu ini.
+    if (card.isRoute && (card.routeModels || []).length) {
+      const modelsBox = el("div", null, "provider-models");
+      modelsBox.append(el("strong", "Model provider ini"));
+      for (const m of card.routeModels) {
+        const label = el("label");
+        const box = document.createElement("input");
+        box.type = "checkbox";
+        box.checked = m.enabled !== false;
+        box.addEventListener("change", () => handlers.onToggleModel?.(card, m.id, box.checked));
+        label.append(
+          box,
+          document.createTextNode(
+            " " + m.label + " · " + (m.resolutions || []).join(" / ") + " · " + (m.minDuration ?? "?") + "–" + (m.maxDuration ?? "?") + " dtk",
+          ),
+        );
+        modelsBox.append(label);
+      }
+      article.append(modelsBox);
+    }
 
     const lotLine =
       card.lots.length === 0

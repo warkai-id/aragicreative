@@ -56,7 +56,7 @@ test('creative accounts use the original studios with private work and admin-onl
   const story = 'INT. STATION - DAY\nRani reads the train timetable.';
   const saved = await alice('workflow/save',{projectId:initial.projectId,expectedRevision:initial.revision,data:{...initial.data,brief:story}});
   assert.notEqual((await bob('workflow')).data.brief, story);
-  const plan = {story,model:'wt-seedance-2.5-720',ratio:'9:16',seconds:30,workflow:{projectId:saved.projectId,revision:saved.revision}};
+  const plan = {story,model:'Seedance2.5 · 720P（全参考）',ratio:'9:16',seconds:30,workflow:{projectId:saved.projectId,revision:saved.revision}};
   assert.equal((await alice('previz/plan',plan)).source.kind,'workflow');
   await bob('previz/plan',plan,409);
   const draft = await alice('tts/draft',{provider:'openai',voice:'coral',text:'Halo dari Aragi.',language:'id',speed:1},201);

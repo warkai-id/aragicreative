@@ -149,3 +149,28 @@ test("Router A: tidak ada provider bermodel -> no_available_key, bukan diam-diam
   assert.equal(image.provider, null);
   assert.equal(await cap.select({ service: "image" }), null);
 });
+
+test("Routing per-key: provider rute tanpa key jatuh kembali ke aiide (default lama)", async (t) => {
+  const pools = await fixturePools(t);
+  const aiideKey = await pools.add({
+    group: "video",
+    provider: "aiide",
+    label: "AIIDE video fixture",
+    secret: "router-a-aiide-fallback-fixture-not-real",
+    dailyLimit: 5,
+  });
+  // Konsol baru: manual default 888api, tanpa key 888api — hanya ada key aiide.
+  // Layanan gambar tidak boleh mati hanya karena provider rute video tidak
+  // punya key/model gambar.
+  const cap = createStudioCapabilities({
+    keyPools: pools,
+    fetchImpl: catalogFetch({
+      "www.aiide.com": ["gpt-image-2"],
+    }),
+    routeProviders: () => ["888api"],
+  });
+  const image = await cap.status();
+  assert.equal(image.provider, "aiide");
+  assert.deepEqual(image.models, ["gpt-image-2"]);
+  assert.equal((await cap.select({ service: "image" })).id, aiideKey.id);
+});

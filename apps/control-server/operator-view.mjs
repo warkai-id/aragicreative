@@ -14,7 +14,7 @@ const publicError=code=>{
  if(typeof code!=='string')return null;
  if(/REFERENCE|ASSET/.test(code)&&/AIIDE|PROVIDER|HOST/.test(code))return 'STUDIO_REFERENCE_INVALID';
  if(/CHANGED/.test(code)&&/AIIDE|KEY/.test(code))return 'STUDIO_SETTINGS_CHANGED';
- if(/BALANCE|NO_ACTIVE_KEY|KEY_REQUIRED|MODEL_NOT_AVAILABLE|PROVIDER|AIIDE|SEEDANCE|OPENAI|YUNHUI|GWAY|HUBMODEL|VOLCENGINE|CDN/.test(code))return 'STUDIO_UNAVAILABLE';
+ if(/BALANCE|NO_ACTIVE_KEY|KEY_REQUIRED|MODEL_NOT_AVAILABLE|PROVIDER|AIIDE|SEEDANCE|OPENAI|HUBMODEL|VOLCENGINE|CDN/.test(code))return 'STUDIO_UNAVAILABLE';
  return code;
 };
 export function operatorView(secret){
@@ -33,7 +33,9 @@ export function operatorView(secret){
  }
  function model(m){
   const external=m.family==='external';
+  const shortInfo=modelShortInfo(m);
   return {...pick(m,capabilityFields),id:token(m.id),label:label(m.id),...(m.variants?{variants:m.variants.map(model)}:{}),
+    ...(shortInfo?{shortInfo}:{}),
     family:external?'external':'studio',referenceSeconds:['seedance','sora'].includes(m.family)?15:null};
  }
  function serialize(obj,field=''){
@@ -81,7 +83,6 @@ export function operatorView(secret){
 //   (5 dtk = ¥2,34); total 30 dtk = tarif x 30.
 // - Stable: 30 dtk = ¥12,90 ≈ Rp35.372 — katalog live, BELUM terbukti
 //   lewat job live (jangan klaim terbukti).
-// Tarif flat Yunhui/Gway (Doc 1, 22 Nov 2026) tidak bergantung durasi.
 // Lanchi B: flat ¥7,5/request (katalog live, 30 Nov 2026) — estimasi sama
 // untuk semua durasi (5 dtk = 30 dtk = ¥7,50 ≈ Rp20.565).
 // 888API (888api.xin, kartu harga resmi; terakhir terverifikasi 26 Nov 2026,
@@ -95,9 +96,28 @@ const hubmodelPerSecond={
  'Seedance2.5 · 720P稳定（301按秒）':0.43,
  'seedance2.5-S（全参考）':0.35,
 };
+// Info singkat per model untuk UI user (§5.5 spec routing per-key): satu
+// baris per model aktif di bawah dropdown — nama pendek model + tarif +
+// durasi + batas referensi, TANPA nama provider.
+const flatCnyPerVideo={
+ 'seedance-2.5 · 720P · 澜驰B(¥7.5)':7.5,
+ 'seedance2.5-720p-lite':3.5,
+ 'seedance2.5-720-max':5,
+};
+function priceShort(id){
+ if(hubmodelPerSecond[id]!=null)return '¥'+String(hubmodelPerSecond[id]).replace('.',',')+'/dtk';
+ if(id==='seedance2.5-flash-720p')return '¥0,20/dtk';
+ if(flatCnyPerVideo[id]!=null)return 'flat ¥'+String(flatCnyPerVideo[id]).replace('.',',')+'/video';
+ return null;
+}
+function modelShortInfo(m){
+ if(!videoIds.has(m.id)&&m.id!=='aragi-seedance-2.5')return null;
+ const short=m.id==='aragi-seedance-2.5'?'Otomatis':((m.label||'').replace(/^(Dreamina |Doubao )?Seedance 2\.5\s*/,'')||m.label);
+ const price=priceShort(m.id);
+ const dur=m.minDuration===-1||m.maxDuration===-1?'durasi mengikuti sumber':`${m.minDuration??4}–${m.maxDuration??30} detik`;
+ return `${short} — ${price?price+', ':''}${dur}, ref ${m.maxImages??0}/${m.maxVideos??0}/${m.maxAudios??0}`;
+}
 export function researchPrice(id,resolution,seconds=5){
- if(id==='wt-seedance-2.5-720'&&resolution==='720p')return 15152;
- if(id==='seedance-2.5-g5-v2')return { '480p':13774,'720p':19284 }[resolution]??null;
  if(id==='seedance-2.5 · 720P · 澜驰B(¥7.5)')return Math.round(7.5*IDR_PER_CNY);
  if(id==='seedance2.5-720p-lite')return Math.round(3.5*IDR_PER_CNY);
  if(id==='seedance2.5-720-max')return Math.round(5*IDR_PER_CNY);

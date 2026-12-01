@@ -17,7 +17,7 @@ test('production media handoff serves only the signed asset until expiry or remo
  await teamPassword(join(root,'team-password.json')).replace('Test-only9!');
  const posted=[];
  const mock=async(url,opts)=>{
-  if(opts.method==='GET'&&url.endsWith('/models'))return Response.json({data:[{id:'wt-seedance-2.5-720'}]});
+  if(opts.method==='GET'&&url.endsWith('/models'))return Response.json({data:[{id:'seedance2.5-720p-lite'}]});
   assert.equal(opts.method,'POST');posted.push(JSON.parse(opts.body));return Response.json({id:'mock_task'});
  };
  const app=createLocalConsole({port,managedVideo:true,keyTestFetchImpl:mock,channelFetch:mock,aiideVideoEnabled:true,aiideVideoCapabilityVerified:true,teamLogin:true,vaultKey:key,vaultFile:join(root,'vault'),adminToken:'test-local-admin-token-only',publicOrigin:origin});
@@ -27,9 +27,9 @@ test('production media handoff serves only the signed asset until expiry or remo
  const a=await app.seedance.addAsset(bytes,'frame.png'),b=await app.seedance.addAsset(bytes,'other.png');
  const now=Date.now(),delivery=referenceDelivery(origin,key,app.seedance,()=>now);
  const url=delivery.resolve(a,true).providerReference,path=new URL(url).pathname;
- const input={model:'wt-seedance-2.5-720',resolution:'720p',mode:'reference',ratio:'9:16',duration:10,prompt:'Frame @image1',assets:[{assetId:a.id,role:'reference_image'}]};
+ const input={model:'seedance2.5-720p-lite',resolution:'720p',mode:'reference',ratio:'9:16',duration:10,prompt:'Frame @image1',assets:[{assetId:a.id,role:'reference_image'}]};
  const plan=await app.aiideVideo.prepare(input);
- assert.deepEqual(plan.missingReferences,[]);assert.equal(plan.payload.prompt,'Frame @Image 1');assert.equal(plan.payload.images[0],delivery.resolve(a).providerReference);
+ assert.deepEqual(plan.missingReferences,[]);assert.equal(plan.payload.prompt,'Frame @Image1');assert.equal(plan.payload.image_refs[0],delivery.resolve(a).providerReference);
  function get(path,method='GET'){return new Promise((resolve,reject)=>{
   request({hostname:'127.0.0.1',port,path,method,headers:{host:new URL(origin).host}},res=>{
    const chunks=[];res.on('data',c=>chunks.push(c));res.on('end',()=>resolve({status:res.statusCode,data:Buffer.concat(chunks)}));
@@ -38,25 +38,25 @@ test('production media handoff serves only the signed asset until expiry or remo
  assert.deepEqual((await get(path)).data,bytes);
  assert.deepEqual(await get(path,'HEAD'),{status:200,data:Buffer.alloc(0)});
  assert.equal((await get(path.replace(a.id,b.id))).status,404);
- assert.equal((await get(new URL(plan.payload.images[0]).pathname)).status,404);
+ assert.equal((await get(new URL(plan.payload.image_refs[0]).pathname)).status,404);
  const expired=referenceDelivery(origin,key,app.seedance,()=>now-7200000).resolve(a,true);
  assert.equal((await get(new URL(expired.providerReference).pathname)).status,404);
  const nearEnd=referenceDelivery(origin,key,app.seedance,()=>Date.parse(a.createdAt)+72*3600000-100).resolve(a,true);
  assert.equal(Number(new URL(nearEnd.providerReference).pathname.split('/').at(-2)),Date.parse(a.createdAt)+72*3600000);
- await app.keyPools.add({label:'Test key',group:'video',provider:'yunhui',secret:'test-only-credential'});
- await app.aiideVideo.configure({provider:'yunhui',mode:'manual',manual:'yunhui',limit:1,priority:1,enabled:true,quote:1000,credit:5000,revision:0});
+ await app.keyPools.add({label:'Test key',group:'video',provider:'888api',secret:'test-only-credential'});
+ await app.aiideVideo.configure({provider:'888api',mode:'manual',manual:'888api',limit:1,priority:1,enabled:true,quote:1000,credit:5000,revision:0});
  const ledger=openCredits(join(root,'internal-credit.sqlite'));
  try{ledger.fund({kind:'allocation',owner:'operator',amount:1000,reference:'test allocation'});}finally{ledger.close();}
  await app.aiideVideo.submit({input,consent:'I_ACCEPT_PROVIDER_CHARGES',expectedRequestHash:plan.requestHash,expectedQuote:1000},null,'local_generation','operator');
- await app.aiideVideo.pump();assert.equal(posted.length,1);assert.equal(posted[0].prompt,'Frame @Image 1');
- assert.deepEqual((await get(new URL(posted[0].images[0]).pathname)).data,bytes);
+ await app.aiideVideo.pump();assert.equal(posted.length,1);assert.equal(posted[0].prompt,'Frame @Image1');
+ assert.deepEqual((await get(new URL(posted[0].image_refs[0]).pathname)).data,bytes);
  await app.seedance.removeAsset(a.id,null);assert.equal((await get(path)).status,404);
 });
 
 for(const [model,imageField,extra] of [
- ['seedance-2-5-301010线路3','images',{}],
- ['seedance_2.5_720p(稳定)','image_refs',{resolution:'720p'}],
- ['Seedance2.5 · 720P（全参考 ¥9）','image_refs',{resolution:'720p'}],
+ ['Seedance2.5 · 720P（全参考）','images',{}],
+ ['Seedance2.5 · 720P稳定（301按秒）','image_refs',{resolution:'720p'}],
+ ['seedance-2.5 · 720P · 澜驰B(¥7.5)','image_refs',{resolution:'720p'}],
 ])test(`local Hubmodel pilot (${model}) submits all three references once and saves the returned MP4`,async t=>{
  const root=await mkdtemp(join(tmpdir(),'aragi-hubmodel-'));
  const port=43000+Math.floor(Math.random()*3000);
@@ -130,6 +130,12 @@ for(const [model,imageField,extra] of [
  assert.ok(media.size>0);
  media.stream.destroy();
  assert.equal((await app.aiideVideo.submit(request,null,'local_generation','operator')).id,job.id);
- assert.deepEqual(posts,[{model,prompt:'Character @Image 1 follows @Video 1 and speaks to @Audio 1.',
-  duration:10,aspect_ratio:'9:16',...extra,[imageField]:[links[0]],audio_refs:[links[1]],video_refs:[links[2]]}]);
+ // Payload Hubmodel default = content array (perbaikan payload 30 Nov
+ // 2026), BUKAN *_refs legacy; tag dinormalisasi ke @Image1/@Video1/@Audio1.
+ assert.deepEqual(posts,[{model,prompt:'Character @Image1 follows @Video1 and speaks to @Audio1.',
+  duration:10,aspect_ratio:'9:16',...extra,content:[
+   {type:'image_url',role:'reference_image',image_url:{url:links[0]}},
+   {type:'video_url',role:'reference_video',video_url:{url:links[2]}},
+   {type:'audio_url',role:'reference_audio',audio_url:{url:links[1]}},
+  ]}]);
 });

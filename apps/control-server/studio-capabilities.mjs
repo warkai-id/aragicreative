@@ -38,12 +38,21 @@ export function createStudioCapabilities({
     let providers = routeProviders() || [];
     providers = [...new Set(providers.filter((p) => typeof p === "string"))];
     if (!providers.length) providers = ["aiide"];
-    const list = [];
-    for (const provider of providers)
-      for (const group of CREATIVE_GROUPS) {
-        const { selected } = await keyPools.preview(group, provider);
-        if (selected) list.push({ ...selected, group, provider });
-      }
+    const collect = async (list) => {
+      const out = [];
+      for (const provider of list)
+        for (const group of CREATIVE_GROUPS) {
+          const { selected } = await keyPools.preview(group, provider);
+          if (selected) out.push({ ...selected, group, provider });
+        }
+      return out;
+    };
+    const list = await collect(providers);
+    if (list.length) return list;
+    // Tidak ada key untuk provider rute aktif (mis. konsol baru yang manual
+    // default-nya 888api, tanpa key) — kembali ke default lama (aiide)
+    // supaya layanan gambar/LLM tetap bisa memakai key yang sudah ada.
+    if (!providers.includes("aiide")) return collect(["aiide"]);
     return list;
   }
   // service: "image" | "llm" | undefined. Dengan service, hanya key yang

@@ -186,10 +186,10 @@ export function createLocalConsole({googleAuth=createGoogleAuth(),host='127.0.0.
   // terbukti lewat job live. Lanchi B: FLAT per request (bukan per detik) —
   // perSecond:false -> priceBasis 'docs-flat' di panel + 'per-submit' di
   // priceVideo (auto-settle quantity=1, bukan durasi).
-  'Seedance2.5 · 720P（全参考）':{cny:0.468,perSecond:true,note:'Katalog live: ¥0,468/dtk · 30 dtk ¥14,04 ≈ Rp38.498 (melebihi batas Rp30.000/klip; tarif/dtk terbukti Tes 01)'},
-  'Seedance2.5 · 720P稳定（301按秒）':{cny:0.43,perSecond:true,note:'Katalog live: ¥0,43/dtk · 30 dtk ¥12,90 ≈ Rp35.372 (melebihi batas Rp30.000/klip; belum terbukti job live)'},
+  'Seedance2.5 · 720P（全参考）':{cny:0.468,perSecond:true,note:'Katalog live: ¥0,468/dtk · 30 dtk ¥14,04 ≈ Rp38.498 (di bawah batas Rp50.000/klip; tarif/dtk terbukti Tes 01)'},
+  'Seedance2.5 · 720P稳定（301按秒）':{cny:0.43,perSecond:true,note:'Katalog live: ¥0,43/dtk · 30 dtk ¥12,90 ≈ Rp35.372 (di bawah batas Rp50.000/klip; belum terbukti job live)'},
   'seedance2.5-S（全参考）':{cny:0.35,perSecond:true,note:'Katalog live: ¥0,35/dtk · 30 dtk ¥10,50 ≈ Rp28.791 (terbukti Tes 02)'},
-  'seedance-2.5 · 720P · 澜驰B(¥7.5)':{cny:7.5,perSecond:false,note:'Katalog live: flat ¥7,5/request · 30 dtk ¥7,50 ≈ Rp20.565 (di bawah batas Rp30.000/klip; belum terbukti job live)'},
+  'seedance-2.5 · 720P · 澜驰B(¥7.5)':{cny:7.5,perSecond:false,note:'Katalog live: flat ¥7,5/request · 30 dtk ¥7,50 ≈ Rp20.565 (di bawah batas Rp50.000/klip; belum terbukti job live)'},
  };
  // Harga docs 888API (https://888api.xin, kartu harga resmi; terakhir
  // dibaca langsung 26 Nov 2026, dikonfirmasi tidak berubah 30 Nov 2026
@@ -198,9 +198,9 @@ export function createLocalConsole({googleAuth=createGoogleAuth(),host='127.0.0.
  // Kontak resmi HANYA grup WeChat + QQ 1062453479 (email 888api@outlook.com
  // + QQ 618199808 BELUM terverifikasi — jangan dipakai sebagai fakta).
  const eightApiDocsPrice={
-  'seedance2.5-720p-lite':{cny:3.5,perSecond:false,note:'Kartu harga resmi: flat ¥3,5/video (4–30 dtk) · 30 dtk ¥3,50 ≈ Rp9.597 (di bawah batas Rp30.000/klip; belum terbukti job live)'},
-  'seedance2.5-720-max':{cny:5,perSecond:false,note:'Kartu harga resmi: flat ¥5/video · 30 dtk ¥5,00 ≈ Rp13.710 (di bawah batas Rp30.000/klip; belum terbukti job live)'},
-  'seedance2.5-flash-720p':{cny:0.20,perSecond:true,note:'Kartu harga resmi: ¥0,20/dtk · 30 dtk ¥6,00 ≈ Rp16.452 (di bawah batas Rp30.000/klip; belum terbukti job live)'},
+  'seedance2.5-720p-lite':{cny:3.5,perSecond:false,note:'Kartu harga resmi: flat ¥3,5/video (4–30 dtk) · 30 dtk ¥3,50 ≈ Rp9.597 (di bawah batas Rp50.000/klip; belum terbukti job live)'},
+  'seedance2.5-720-max':{cny:5,perSecond:false,note:'Kartu harga resmi: flat ¥5/video · 30 dtk ¥5,00 ≈ Rp13.710 (di bawah batas Rp50.000/klip; belum terbukti job live)'},
+  'seedance2.5-flash-720p':{cny:0.20,perSecond:true,note:'Kartu harga resmi: ¥0,20/dtk · 30 dtk ¥6,00 ≈ Rp16.452 (di bawah batas Rp50.000/klip; belum terbukti job live)'},
  };
  async function studioPrices(owner,images,project,admin){
   const live=await videoStatus(owner,true),policy=aiideVideo.control(),rates=credits.rates();
@@ -405,6 +405,9 @@ export function createLocalConsole({googleAuth=createGoogleAuth(),host='127.0.0.
          if(['waiting','sending'].includes(aiideVideo.creditJob(body.job)?.state))return fail(409,'CREDIT_NOT_SENT');
          credits.settle(body);
          const row=credits.admin().usage.find(u=>u.job===body.job);
+         // Settle mengurangi sisa lot -> sinkronkan sisa anggaran rute
+         // provider itu (§5.8; fund/lot sudah memanggil syncRouteCredit).
+         if(row?.provider)await syncRouteCredit(row.provider);
          return send(200,{ok:true,job:body.job,...(row?{state:row.state,actual:row.actual,charged:row.charged,balance:credits.balance(row.owner)}:{})});
        }
        else if(p==='/api/credits/lot'){credits.lot(body);await syncRouteCredit(body.provider);}
@@ -569,8 +572,15 @@ export function createLocalConsole({googleAuth=createGoogleAuth(),host='127.0.0.
    if(req.method==='GET'&&p==='/api/aiide-video/catalog'){
     const catalog=aiideVideoCatalog();
     if(!managedVideo)return send(200,catalog);
-    const {automaticFormat}=await videoStatus(s.ownerId);
-    return send(200,{...catalog,models:[...catalog.models,...profiles,...(automaticFormat?[automaticFormat]:[])]});
+    const {automaticFormat,availableModels}=await videoStatus(s.ownerId);
+    const all=[...catalog.models,...profiles,...(automaticFormat?[automaticFormat]:[])];
+    // Routing per-key (§5.4): UI user hanya menerima model dari key aktif
+    // yang ON. Admin tetap menerima daftar lengkap untuk pengaturan.
+    if(operator){
+     const allowed=new Set(availableModels??[]);
+     return send(200,{...catalog,models:all.filter(m=>allowed.has(m.id))});
+    }
+    return send(200,{...catalog,models:all});
    }
    if(req.method==='POST'&&p==='/api/aiide-video/preview'){const input=await readJson(100000);checkRefs(input);await inspectInput(input);const plan=await aiideVideo.prepare(input,videoAsset);return send(200,{...(operator?{model:plan.model,mode:plan.mode,requestHash:plan.requestHash,missingReferences:plan.missingReferences}:plan),quote:aiideVideo.control().routes.find(r=>r.id===plan.provider)?.quote});}
    if(req.method==='POST'&&p==='/api/aiide-video/test'){const input=await readJson(100000);checkRefs(input);if(managedVideo&&(profiles.some(m=>m.id===input.model)||input.model==='aragi-seedance-2.5')){const plan=await aiideVideo.prepare(input,videoAsset);return send(200,{plan,checks:['contract'],outboundRequests:0});}return send(200,await testAiideLocally(input,seedance));}

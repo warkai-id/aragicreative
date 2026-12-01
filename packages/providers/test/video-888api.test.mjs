@@ -10,8 +10,10 @@ import { profiles, routedModelId, origins, routeNames, compileVideo, channelAdap
 // - max: seedance2.5-720-max, flat ¥5/video ≈ Rp13.710
 // - flash: seedance2.5-flash-720p, ¥0,20/dtk (30 dtk = ¥6 ≈ Rp16.452),
 //   refs terbatas: 10 gambar, 5 audio, TANPA video.
-// - prompt maks 10.000 karakter (semua model); 9:16 di kartu lite/max
-//   BELUM terkonfirmasi — dibuktikan tes live.
+// - prompt maks: lite + flash 10.000 karakter (kartu harga); max 20.000
+//   karakter — dikonfirmasi admin 888API (DM 1 Des 2026 11:24 WIB);
+//   kelebihan batas -> error, bukan dipotong diam-diam.
+//   9:16 di kartu lite/max BELUM terkonfirmasi — dibuktikan tes live.
 // - endpoint: POST /v1/videos (legacy /v1/videos/generations dipertahankan).
 // - bentuk referensi *_refs (legacy Hubmodel) BELUM terverifikasi dari docs;
 //   dibuktikan tes live; alternatifnya content array seperti Hubmodel.
@@ -27,12 +29,13 @@ const byId = (id) => profiles.find((m) => m.id === id);
 const noop = () => undefined;
 
 test('888API: ketiga profil ada dengan ID persis kartu harga + batas sesuai kartu', () => {
+  const promptMax = { [LITE]: 10000, [MAX]: 20000, [FLASH]: 10000 };
   for (const [id, label] of [[LITE, 'Seedance 2.5 Lite 720p'], [MAX, 'Seedance 2.5 Max 720p'], [FLASH, 'Seedance 2.5 Flash 720p']]) {
     const m = byId(id);
     assert.ok(m, 'profil ' + id + ' harus ada');
     assert.equal(m.provider, '888api');
     assert.equal(m.label, label);
-    assert.equal(m.promptMaxChars, 10000);
+    assert.equal(m.promptMaxChars, promptMax[id]);
     assert.equal(m.minDuration, 4);
     assert.equal(m.maxDuration, 30);
     assert.deepEqual(m.resolutions, ['720p']);
@@ -104,10 +107,16 @@ test('compileVideo 888API: durasi 3 dtk, rasio 4:3, dan 480p ditolak', () => {
   );
 });
 
-test('compileVideo 888API: prompt 10000 diterima, 10001 ditolak INVALID_PROMPT; S tetap 20000', () => {
+test('compileVideo 888API: prompt 10000 diterima, 10001 ditolak INVALID_PROMPT; max 20000, S tetap 20000', () => {
   assert.equal(compileVideo(textInput(LITE, { prompt: 'x'.repeat(10000) }), noop).status, 'prepared_local');
   assert.throws(
     () => compileVideo(textInput(LITE, { prompt: 'x'.repeat(10001) }), noop),
+    (e) => e.code === 'INVALID_PROMPT',
+  );
+  // Max: 20.000 karakter dikonfirmasi admin 888API (DM 1 Des 2026 11:24 WIB).
+  assert.equal(compileVideo(textInput(MAX, { prompt: 'x'.repeat(20000) }), noop).status, 'prepared_local');
+  assert.throws(
+    () => compileVideo(textInput(MAX, { prompt: 'x'.repeat(20001) }), noop),
     (e) => e.code === 'INVALID_PROMPT',
   );
   // Batas per-profil: S (Hubmodel) tetap 20000 — penegakan baru tidak
