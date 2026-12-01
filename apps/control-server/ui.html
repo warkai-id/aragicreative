@@ -105,7 +105,7 @@
     <h2>Pengaturan video</h2><p class="hint simple-intro">Ceritakan videomu dan pilih model.</p>
     <!-- admin:start --><label data-admin-only hidden inert for="sd-provider">Penyedia</label><select data-admin-only hidden inert id="sd-provider"><option value="video">Backend lokal</option></select><!-- admin:end -->
     <label for="sd-model">Model video</label><select disabled id="sd-model"></select>
-    <p class="hint" id="sd-model-info" hidden></p>
+    <div class="model-card" id="sd-model-info" hidden></div>
     <label for="sd-prompt">Prompt video</label><div class="prompt-editor"><div aria-hidden="true" data-no-translate id="sd-highlight"></div><textarea aria-controls="sd-mentions" aria-autocomplete="list" id="sd-prompt" maxlength="4000" rows="6" placeholder="Ceritakan adegan, karakter, aksi, dan gerakan kamera..."></textarea></div><div data-no-translate id="sd-mentions" role="listbox" aria-label="Referensi" hidden></div><div data-no-translate id="sd-binding" aria-live="polite"></div>
 <div class="prompt-tools"><small id="sd-prompt-count">0 / 4000</small><button class="ghost" type="button" data-expand-prompt="sd-prompt" aria-controls="sd-prompt" aria-expanded="false">Perluas prompt</button></div>
     <div class="simple-mode-row"><label for="sd-mode">Mode</label><select disabled id="sd-mode"></select></div>
@@ -148,6 +148,7 @@
   </div>
   <div class="simple-video-output">
     <div class="simple-preview-head"><div><h3>Hasil Video</h3><p class="hint" id="sd-viewer-note">Hasil videomu tampil di sini.</p></div><button class="ghost" id="sd-live-refresh" type="button">Muat ulang</button></div>
+    <p class="hint" id="sd-result-retention">Video hasil tersimpan 3 hari (72 jam) sejak selesai. Unduh MP4 sebelum terhapus.</p>
     <div class="simple-video-stage" id="sd-preview-stage">
       <div class="simple-empty-video" id="sd-viewer-icon"><span>▷</span><p>Video akan muncul di sini</p></div>
       <video id="sd-live-player" controls playsinline preload="none" hidden></video>

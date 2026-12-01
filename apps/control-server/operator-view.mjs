@@ -33,8 +33,10 @@ export function operatorView(secret){
  function model(m){
   const external=m.family==='external';
   const shortInfo=modelShortInfo(m);
+  const price30s=researchPrice(m.id,null,30);
   return {...pick(m,capabilityFields),id:token(m.id),label:label(m.id),...(m.variants?{variants:m.variants.map(model)}:{}),
     ...(shortInfo?{shortInfo}:{}),
+    ...(price30s!=null?{price30s}:{}),
     family:external?'external':'studio',referenceSeconds:['seedance','sora'].includes(m.family)?15:null};
  }
  function serialize(obj,field=''){

@@ -102,19 +102,13 @@ function sdSyncFormats(data){
  const choices=offered.map(m=>({...m,label:m.label+' · '+m.resolutions.map(r=>r==='provider_default'?videoText('Otomatis','Auto'):r).join(' / '),disabled:active.size>0&&!active.has(m.id)}));
  if(!choices.length)choices.push({id:'',label:videoText('Belum ada model aktif','No active model'),disabled:true});
  sdOptions('sd-model',choices,oldModel);
- // Routing per-key (§5.5): info singkat perbedaan antar model aktif —
- // satu baris per model (dari shortInfo yang dihitung server, tanpa nama
- // provider). Hanya bila mode managed dan model aktif lebih dari 1.
- // Elemen info bersifat opsional (ada di ui.html; halaman/fixture lama
-// mungkin tidak punya) — jangan biarkan lookup-nya menggagalkan sinkronisasi
-// format. Di aplikasi nyata $ = getElementById (null bila tak ada); di
-// fixture tes $ melempar bila id tak dikenal, jadi tangkap juga.
-let infoEl=null;try{infoEl=$('sd-model-info');}catch{infoEl=null;}
- if(infoEl){
-  const lines=data.managed?choices.filter(c=>c.id&&!c.disabled&&c.shortInfo).map(c=>c.shortInfo):[];
-  infoEl.replaceChildren(...lines.map(t=>{const d=document.createElement('div');d.textContent=t;return d;}));
-  infoEl.hidden=lines.length<2;
- }
+ // Kartu model premium: SATU kartu ringkas untuk model terpilih saja
+ // (menggantikan baris-baris shortInfo yang menumpuk). Elemen info
+ // bersifat opsional (ada di ui.html; halaman/fixture lama mungkin tidak
+ // punya) — jangan biarkan lookup-nya menggagalkan sinkronisasi format.
+ // Di aplikasi nyata $ = getElementById (null bila tak ada); di fixture
+ // tes $ melempar bila id tak dikenal, jadi tangkap juga.
+ sdRenderModelCard();
  if(choices.every(m=>m.disabled)){
   for(const id of ['sd-ratio','sd-resolution','sd-mode'])$(id).replaceChildren();
   $('sd-duration').disabled=true;
@@ -123,8 +117,39 @@ let infoEl=null;try{infoEl=$('sd-model-info');}catch{infoEl=null;}
  }else sdRevise();
  if(oldModel!==$('sd-model').value||oldResolution!==$('sd-resolution').value)sdInvalidate();
 }
+function sdFormatRp(n){return 'Rp'+String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g,'.');}
+function sdModelShortName(model){
+ if(model.shortInfo)return model.shortInfo.split(' — ')[0];
+ return (model.label||'').replace(/^(Dreamina |Doubao )?Seedance 2\.5\s*/,'')||model.label||'';
+}
+function sdModelSupportLine(model){
+ const res=(model.resolutions||[]).filter(r=>r!=='provider_default');
+ const dur=model.minDuration===-1||model.maxDuration===-1?'durasi mengikuti sumber':`${model.minDuration??4}–${model.maxDuration??30} detik`;
+ const ratios=(model.ratioOptions||[]).join('/');
+ const refs=[['gambar',model.maxImages],['video',model.maxVideos],['audio',model.maxAudios]].filter(([,n])=>n>0).map(([k,n])=>`${n} ${k}`);
+ return [res.join('/')||null,dur,ratios?`rasio ${ratios}`:null,refs.length?`ref ${refs.join('/')}`:null].filter(Boolean).join(' · ');
+}
+// Kartu model premium (1 Des 2026): satu kartu ringkas untuk model yang
+// sedang dipilih saja — judul (nama pendek dari shortInfo, tanpa nama
+// provider) + pill harga 30 detik + satu baris dukungan. Harga 30 detik
+// (price30s, Rp) dihitung server dari researchPrice; bila null (mis. format
+// Otomatis) pill tidak tampil. Kartu disembunyikan bila tidak ada model
+// terpilih atau model terpilih tidak aktif.
+function sdRenderModelCard(){
+ let infoEl=null;try{infoEl=$('sd-model-info');}catch{infoEl=null;}
+ if(!infoEl)return;
+ const model=sdCurrent();
+ let enabled=true;
+ try{const sel=$('sd-model');for(const o of (sel.options||[])){if(o.value===sel.value){enabled=!o.disabled;break;}}}catch{enabled=true;}
+ if(!model||!model.id||!enabled){infoEl.replaceChildren();infoEl.hidden=true;return;}
+ const head=document.createElement('div');head.className='model-card-head';
+ const title=document.createElement('strong');title.textContent=sdModelShortName(model);head.append(title);
+ if(model.price30s!=null){const pill=document.createElement('span');pill.className='pill accent';pill.textContent='30 dtk ≈ '+sdFormatRp(model.price30s);head.append(pill);}
+ const support=document.createElement('div');support.className='model-card-support';support.textContent=sdModelSupportLine(model);
+ infoEl.replaceChildren(head,support);infoEl.hidden=false;
+}
 function sdMode(){return $('sd-mode').value;}
-function sdRevise(){const model=sdCurrent();if(!model)return;
+function sdRevise(){sdRenderModelCard();const model=sdCurrent();if(!model)return;
  $('sd-prompt').maxLength=model.promptMaxChars??(model.family==='external'?15000:4000);updatePromptCount('sd-prompt');
  sdOptions('sd-mode',sdCatalog.modes.map(m=>({...m,disabled:!model.modes.includes(m.id)})),sdMode());
  const mode=sdMode();
@@ -508,7 +533,7 @@ async function sdRenderLiveJobs({selectAvailableModel=false}={}){
    const download=document.createElement('a');download.href=sdLiveBase()+'/jobs/'+j.id+'/media?download=1';download.download='aragi-'+j.id+'.mp4';download.textContent='Unduh MP4';row.append(download);
    if(j.assetId){const library=document.createElement('button');library.type='button';library.className='ghost';library.textContent='Buka Aset';library.onclick=()=>openView('assets');row.append(library);}
    if(j.assetError)row.append(document.createTextNode('MP4 siap diunduh. Penyimpanan ke pustaka belum berhasil.'));
-   const attach=document.createElement('button');attach.dataset.admin='1';attach.type='button';attach.className='ghost';attach.textContent='Simpan ke Aset proyek aktif';attach.onclick=async()=>{attach.disabled=true;try{await api(`/api/video/jobs/${j.id}/attach`,{method:'POST',body:{}});await sdRefresh();await internalReload();await sdRenderLiveJobs();sdText('sd-live-status','Video tersimpan di Aset.');}catch(e){sdText('sd-live-status',studioError(e));}finally{attach.disabled=false;}};row.append(attach);}
+   const attach=document.createElement('button');attach.dataset.admin='1';attach.type='button';attach.className='ghost';attach.textContent='Simpan ke Aset proyek aktif';attach.onclick=async()=>{attach.disabled=true;try{await api(`/api/video/jobs/${j.id}/attach`,{method:'POST',body:{}});await sdRefresh();await internalReload();await sdRenderLiveJobs();sdText('sd-live-status','Video tersimpan di Aset — unduh MP4 sebelum 72 jam.');}catch(e){sdText('sd-live-status',studioError(e));}finally{attach.disabled=false;}};row.append(attach);}
   else if(j.status==='download_pending'&&j.errorCode){const desc=document.createElement('small');desc.textContent=j.errorCode==='AIIDE_RESULT_HOST_NOT_APPROVED'?`Alamat hasil ${j.resultHost||''} belum diizinkan; verifikasi domain CDN sebelum mengaktifkan unduhan.`:sdLiveError(j.errorCode);row.append(desc);}
   else if(j.status==='failed'){text.textContent=j.errorCode==='AIIDE_INVALID_PARAMETER'?'Gagal · Penyedia menolak parameter permintaan':'Gagal di penyedia';}
   else if(j.status==='submission_unknown'){const desc=document.createElement('small');desc.textContent='Cek riwayat sebelum mengirim lagi.';row.append(desc);}
