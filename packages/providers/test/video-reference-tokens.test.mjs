@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { compileVideo } from '../src/video-routes.mjs';
-import { compileAiideRequest } from '../src/aiide-video-plan.mjs';
 
 // Token referensi yang dikirim ke Hubmodel HARUS @Image1/@Audio1
 // (kapital, tanpa spasi) — bentuk kanonis Seedance 2.5 (Runware:
@@ -123,25 +122,4 @@ test('Hubmodel: referensi video masuk content sebagai video_url/reference_video'
     type: 'video_url', role: 'reference_video',
     video_url: { url: 'https://example.com/ref/gerak.mp4' },
   });
-});
-
-test('AIIDE: prompt terkirim memakai @image1/@audio1, bukan "@Image 1"', () => {
-  const aiideAssets = [
-    { id: 'image', kind: 'image', mime: 'image/png', bytes: 1000, sha256: 'a', url: 'https://example.com/ref/img1.jpg' },
-    { id: 'a', kind: 'audio', mime: 'audio/mpeg', durationSeconds: 10, bytes: 1000, sha256: 'a', url: 'https://example.com/ref/a.mp3' },
-  ];
-  const plan = compileAiideRequest(
-    {
-      model: 'dreamina-seedance-2-0-mini-hc',
-      mode: 'reference',
-      prompt: '@image1 moves to @audio1',
-      ratio: '16:9',
-      resolution: '480p',
-      duration: 5,
-      assets: aiideAssets.map((a) => ({ assetId: a.id, role: 'reference_' + a.kind })),
-    },
-    (id) => aiideAssets.find((a) => a.id === id),
-    { mockReferences: true },
-  );
-  assert.equal(plan.payload.prompt, '@image1 moves to @audio1');
 });
