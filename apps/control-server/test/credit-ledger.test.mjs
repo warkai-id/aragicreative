@@ -40,9 +40,9 @@ test('verified meter uses purchase principal only, retains tariff snapshot and r
  const l=openCredits(':memory:');
  try{
  l.fund({owner:'u',kind:'allocation',amount:100000,reference:'team-1'});
- l.lot({provider:'aiide',unit:'USD',units:'10',principal:150000,fee:5000,reference:'purchase-1'});
+ l.lot({provider:'hubmodel',unit:'USD',units:'10',principal:150000,fee:5000,reference:'purchase-1'});
  const lot=l.admin().lots[0].id;
- const spec={studio:'voice',provider:'aiide',model:'voice-test',quantity:80};
+ const spec={studio:'voice',provider:'hubmodel',model:'voice-test',quantity:80};
  const rate={...spec,basis:'characters',block:100,cap:25000,meter:'characters',meterLot:lot,unitPrice:'0.50',blockSize:100,source:'QA tariff 01'};
  l.rate(rate);l.hold('tts-a','u',spec,25000);
  l.rate({...rate,unitPrice:'0.90'});

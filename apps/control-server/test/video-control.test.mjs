@@ -17,7 +17,7 @@ function validInput(overrides = {}) {
     quote: null,
     credit: null,
     mode: "manual",
-    manual: "aiide",
+    manual: "hubmodel",
     ...overrides,
   };
 }

@@ -128,7 +128,7 @@ test('compileVideo 888API: prompt 10000 diterima, 10001 ditolak INVALID_PROMPT; 
   );
 });
 
-test('compileVideo 888API lite: mode reference memakai *_refs (legacy), bukan content array', () => {
+test('compileVideo 888API lite: mode reference memakai images/videos/audios (dokumen resmi 888API), bukan content array', () => {
   const assets = [
     { id: 'img1', kind: 'image', mime: 'image/jpeg', sha256: 'aa01', providerReference: 'https://example.com/ref/kinan.jpg' },
     { id: 'aud1', kind: 'audio', mime: 'audio/mpeg', sha256: 'bb01', providerReference: 'https://example.com/ref/kinan.mp3' },
@@ -150,10 +150,10 @@ test('compileVideo 888API lite: mode reference memakai *_refs (legacy), bukan co
   assert.equal(plan.payload.model, LITE);
   assert.equal(plan.payload.prompt, 'Kinan @Image1 berbicara dengan suara @Audio1.');
   assert.equal(plan.payload.content, undefined);
-  assert.deepEqual(plan.payload.image_refs, ['https://example.com/ref/kinan.jpg']);
-  assert.deepEqual(plan.payload.audio_refs, ['https://example.com/ref/kinan.mp3']);
-  assert.equal(plan.payload.images, undefined);
-  assert.equal(plan.payload.audios, undefined);
+  assert.deepEqual(plan.payload.images, ['https://example.com/ref/kinan.jpg']);
+  assert.deepEqual(plan.payload.audios, ['https://example.com/ref/kinan.mp3']);
+  assert.equal(plan.payload.image_refs, undefined);
+  assert.equal(plan.payload.audio_refs, undefined);
 });
 
 test('compileVideo 888API flash: video ref ditolak REF_LIMIT; gambar+audio diterima', () => {

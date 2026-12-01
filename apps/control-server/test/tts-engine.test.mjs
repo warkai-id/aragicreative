@@ -26,9 +26,10 @@ test('TTS disabled by default; cannot accidentally call paid endpoint',async()=>
   assert.equal((await h.engine.draft(sample)).status,'draft');
  }finally{await h.close();}
 });
-test('TTS requires capability verification, never treats AIIDE chat support as voice entitlement',async()=>{
- const h=await harness({enabled:true,capabilityVerified:true,aiideCapabilityVerified:false});try{
-  await assert.rejects(h.engine.generate({input:{...sample,provider:'aiide'},consent:'I_ACCEPT_PROVIDER_CHARGES'}),e=>e.code==='TTS_PROVIDER_CAPABILITY_UNVERIFIED');
+test('TTS requires capability verification; AIIDE is no longer a voice provider',async()=>{
+ const h=await harness({enabled:true,capabilityVerified:false});try{
+  await assert.rejects(h.engine.generate({input:sample,consent:'I_ACCEPT_PROVIDER_CHARGES'}),e=>e.code==='TTS_PROVIDER_CAPABILITY_UNVERIFIED');
+  await assert.rejects(h.engine.generate({input:{...sample,provider:'aiide'},consent:'I_ACCEPT_PROVIDER_CHARGES'}),e=>e.code==='TTS_PROVIDER_UNSUPPORTED');
   await assert.rejects(h.engine.generate({input:sample,consent:'NO'}),e=>e.code==='PAID_CONSENT_REQUIRED');
   assert.equal(h.getSent(),0);
  }finally{await h.close();}

@@ -316,17 +316,29 @@ test("LLM planning requires consent and valid active catalog; mock sends no actu
     keyPools: {
       preview: async () => ({ selected: { id: "key" } }),
       getForInternalTask: async () => "fixture-not-a-real-api-key",
+      reserveForInternalDispatch: async (group, provider, { authorize } = {}) => {
+        if (authorize) await authorize({ id: "key" });
+        return { keyId: "key", provider, secret: "fixture-not-a-real-api-key" };
+      },
     },
-    activation: {
+    online: true,
+    creativeCapabilities: {
       status: async () => ({
-        ready: true,
+        configured: true,
+        state: "connected",
+        provider: "hubmodel",
         keyId: "key",
+        group: "video",
         catalogModels: ["deepseek-v4-pro"],
       }),
+      authorize: async (selected, model, { service } = {}) => {
+        assert.equal(service, "llm");
+        assert.equal(selected.id, "key");
+      },
     },
     fetchImpl: async (url, opts) => {
       count++;
-      assert.equal(url, "https://api.aiide.com/v1/chat/completions");
+      assert.equal(url, "https://huatianli.cc/v1/chat/completions");
       assert.equal(opts.method, "POST");
       const request = JSON.parse(opts.body),
         context = JSON.parse(request.messages[1].content);

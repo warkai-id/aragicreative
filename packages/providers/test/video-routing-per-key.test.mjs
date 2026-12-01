@@ -9,14 +9,15 @@ import {
   channelAdapter,
 } from '../src/video-routes.mjs';
 
-// Routing per-key (spec 1 Des 2026, disetujui Mas Ardi):
-// - Hanya 3 rute: 888api (prioritas 1), hubmodel (2), aiide (3).
+// Routing per-key (spec 1 Des 2026, disetujui Mas Ardi) + fokus 2 provider
+// (AIIDE dihapus 1 Des 2026):
+// - Hanya 2 rute: 888api (prioritas 1), hubmodel (2).
 // - Profil provider yang dihapus tidak ada lagi di kode.
 // - Payload: kunci selalu `duration` + `aspect_ratio`, refs URL polos
 //   (bentuk `{url,name}` dan kunci `seconds`/`ratio` ikut terhapus).
 
-test('routeNames: hanya 3 rute, urutan prioritas 888api=1, hubmodel=2, aiide=3', () => {
-  assert.deepEqual(Object.keys(routeNames), ['888api', 'hubmodel', 'aiide']);
+test('routeNames: hanya 2 rute, urutan prioritas 888api=1, hubmodel=2', () => {
+  assert.deepEqual(Object.keys(routeNames), ['888api', 'hubmodel']);
   assert.deepEqual(
     [...new Set(profiles.map((m) => m.provider))].sort(),
     ['888api', 'hubmodel'],
@@ -27,14 +28,14 @@ test('routeNames: hanya 3 rute, urutan prioritas 888api=1, hubmodel=2, aiide=3',
 test('routedModelId: model default tiap rute', () => {
   assert.equal(routedModelId('888api'), 'seedance2.5-720p-lite');
   assert.equal(routedModelId('hubmodel'), 'Seedance2.5 · 720P（全参考）');
-  assert.equal(routedModelId('aiide'), 'dreamina-seedance-2-5-hc');
+  assert.equal(routedModelId('aiide'), undefined);
 });
 
 test('model dari provider yang dihapus ditolak (bukan fallback diam-diam)', () => {
-  for (const id of ['wt-seedance-2.5-720', 'seedance-2.5-g5-v2']) {
+  for (const id of ['wt-seedance-2.5-720', 'seedance-2.5-g5-v2', 'dreamina-seedance-2-5-hc']) {
     assert.throws(
       () => compileVideo({ model: id }, () => undefined),
-      (e) => e.code === 'AIIDE_MODEL_NOT_DOCUMENTED',
+      (e) => e.code === 'VIDEO_MODEL_NOT_DOCUMENTED',
     );
   }
 });
@@ -75,8 +76,10 @@ test('payload 888api: kunci duration/aspect_ratio, refs URL polos, tag @Image1',
   assert.equal(plan.payload.aspect_ratio, '9:16');
   assert.ok(!('seconds' in plan.payload));
   assert.ok(!('ratio' in plan.payload));
-  assert.deepEqual(plan.payload.image_refs, ['https://cdn.example/kinan.png']);
-  assert.deepEqual(plan.payload.audio_refs, ['https://cdn.example/dialog.mp3']);
+  assert.deepEqual(plan.payload.images, ['https://cdn.example/kinan.png']);
+  assert.deepEqual(plan.payload.audios, ['https://cdn.example/dialog.mp3']);
+  assert.ok(!('image_refs' in plan.payload));
+  assert.ok(!('audio_refs' in plan.payload));
   assert.equal(plan.payload.prompt, 'Kinan @Image1 bicara @Audio1.');
 });
 

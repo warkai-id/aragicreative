@@ -11,10 +11,10 @@ import {
 import { join } from "node:path";
 import { randomBytes, createHash } from "node:crypto";
 import {
-  compileAiideImage,
+  compile888ApiImage,
   imageRequestBody,
-  AIIDE_IMAGE_MODELS,
-} from "../../packages/providers/src/aiide-image-plan.mjs";
+  EIGHT_API_IMAGE_MODELS,
+} from "../../packages/providers/src/888api-image-plan.mjs";
 import { approvedAiideResultUrl } from "./aiide-video.mjs";
 const bad = (code, status = 422) =>
     Object.assign(Error(code), { code, status }),
@@ -331,7 +331,7 @@ export function createImageEngine({
         keyId: connection.keyId || null,
         keyLabel: connection.keyLabel || null,
         availableModels: connection.models,
-        models: AIIDE_IMAGE_MODELS,
+        models: EIGHT_API_IMAGE_MODELS,
         autoRetry: false,
         liveVerified: false,
         jobs: jobs
@@ -342,7 +342,7 @@ export function createImageEngine({
       };
     },
     preview(input, projectId) {
-      const plan = compileAiideImage(input, (id) => {
+      const plan = compile888ApiImage(input, (id) => {
         const a = assets.resolveAsset(id);
         return a && (!a.projectId || a.projectId === projectId) ? a : null;
       });
@@ -376,7 +376,7 @@ export function createImageEngine({
       if (consent !== "I_ACCEPT_PROVIDER_CHARGES")
         throw bad("IMAGE_COST_CONSENT_REQUIRED", 403);
       if (!idPattern.test(token || "")) throw bad("IMAGE_TOKEN_INVALID");
-      const plan = compileAiideImage(input, (id) => {
+      const plan = compile888ApiImage(input, (id) => {
         const a = assets.resolveAsset(id);
         return a && (!a.projectId || a.projectId === projectId) ? a : null;
       });

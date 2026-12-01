@@ -120,7 +120,7 @@ test("Workflow HTTP checks auth/CSRF, restores document text, persists drafts an
   }
 });
 
-test("approved Workflow HTTP dispatch uses existing AIIDE engine once and receives playable mock MP4", async () => {
+test("approved Workflow HTTP dispatch uses existing video engine once and receives playable mock MP4", async () => {
   const root = await mkdtemp(join(tmpdir(), "workflow-video-http-"));
   let posts = 0,
     polls = 0;
@@ -135,7 +135,9 @@ test("approved Workflow HTTP dispatch uses existing AIIDE engine once and receiv
     vaultFile: join(root, "vault"),
     aiideVideoEnabled: true,
     aiideVideoCapabilityVerified: true,
-    aiideVideoFetchImpl: async (url, opts) => {
+    keyTestFetchImpl: async () =>
+      Response.json({ data: [{ id: "seedance2.5-S（全参考）" }] }),
+    channelFetch: async (url, opts) => {
       if (opts.method === "POST") {
         posts++;
         return Response.json({ task_id: task });
@@ -145,8 +147,7 @@ test("approved Workflow HTTP dispatch uses existing AIIDE engine once and receiv
         return Response.json({
           data: {
             status: "SUCCESS",
-            result_url:
-              "https://ark-acg-ap-southeast-1.tos-ap-southeast-1.volces.com/fixture.mp4",
+            url: "https://huatianli.cc/fixture.mp4",
           },
         });
       }
@@ -177,7 +178,7 @@ test("approved Workflow HTTP dispatch uses existing AIIDE engine once and receiv
   try {
     await app.keyPools.add({
       group: "video",
-      provider: "aiide",
+      provider: "hubmodel",
       label: "Mock video account",
       secret: "workflow-mock-only-key",
     });
@@ -238,9 +239,9 @@ test("approved Workflow HTTP dispatch uses existing AIIDE engine once and receiv
       shotId: "SH1",
       token: "a".repeat(24),
       settings: {
-        model: "doubao-seedance-2-0-fast-260128",
+        model: "seedance2.5-S（全参考）",
         mode: "text_to_video",
-        resolution: "provider_default",
+        resolution: "720p",
         generateAudio: false,
       },
       consent: "I_ACCEPT_PROVIDER_CHARGES",

@@ -25,7 +25,7 @@ const mediaDirs=process.platform==='darwin'?['/opt/homebrew/bin','/usr/local/bin
 process.env.PATH=[process.env.PATH||'',...mediaDirs.filter(dir=>existsSync(resolve(dir,'ffprobe')))].join(delimiter);
 const s=await secrets();const port=Number(process.env.PORT||4284);
 if(!Number.isInteger(port)||port<1024||port>65535)throw Error('PORT must be 1024..65535');
-// CP021: validated AIIDE video credentials enable manual paid submission. Offline mode remains available.
+// CP021: validated channel video credentials enable manual paid submission. Offline mode remains available.
 const googleFile=resolve(root,'.local-private','google-oauth.json');
 let clientId=process.env.ARAGI_GOOGLE_CLIENT_ID, clientSecret=process.env.ARAGI_GOOGLE_CLIENT_SECRET;
 if(!clientId&&!clientSecret&&existsSync(googleFile)){
@@ -39,7 +39,7 @@ if((existsSync(googleFile)||clientId||clientSecret)&&!(clientId&&clientSecret))c
 const googleAuth=createGoogleAuth({clientId,clientSecret});
 const offline=process.env.STUDIO_OFFLINE!=='0';
 const videoOnly=process.env.ARAGI_LOCAL_VIDEO_ONLY==='1';
-const app=createLocalConsole({googleAuth,port,publicOrigin:process.env.ARAGI_PUBLIC_ORIGIN||null,managedVideo:true,channelMediaHosts:{yunhui:(process.env.ARAGI_YUNHUI_MEDIA_HOSTS||'').split(',').filter(Boolean),gway:(process.env.ARAGI_GWAY_MEDIA_HOSTS||'').split(',').filter(Boolean),hubmodel:(process.env.ARAGI_HUBMODEL_MEDIA_HOSTS||'').split(',').map(host=>host.trim().toLowerCase()).filter(Boolean)},teamLogin:true,adminToken:s.token,vaultKey:s.key,vaultFile:resolve(root,'.local-private','credentials.enc.json'),liveEnabled:false,capabilityVerified:false,imageEnabled:!offline&&!videoOnly,imageMediaHosts:(process.env.ARAGI_IMAGE_MEDIA_HOSTS||'').split(',').map(x=>x.trim()).filter(Boolean),aiideAutoActivate:!offline,aiideVideoEnabled:false,aiideVideoCapabilityVerified:false,aiideReadOnlyEnabled:true,aiideMediaHosts:(process.env.DRAMASAKU_AIIDE_MEDIA_HOSTS||'').split(',').map(x=>x.trim().toLowerCase()).filter(Boolean),ttsEnabled:false,ttsCapabilityVerified:false,aiideTtsCapabilityVerified:false});
+const app=createLocalConsole({googleAuth,port,publicOrigin:process.env.ARAGI_PUBLIC_ORIGIN||null,managedVideo:true,channelMediaHosts:{hubmodel:(process.env.ARAGI_HUBMODEL_MEDIA_HOSTS||'').split(',').map(host=>host.trim().toLowerCase()).filter(Boolean)},teamLogin:true,adminToken:s.token,vaultKey:s.key,vaultFile:resolve(root,'.local-private','credentials.enc.json'),liveEnabled:false,capabilityVerified:false,imageEnabled:!offline&&!videoOnly,imageMediaHosts:(process.env.ARAGI_IMAGE_MEDIA_HOSTS||'').split(',').map(x=>x.trim()).filter(Boolean),aiideAutoActivate:!offline,aiideVideoEnabled:false,aiideVideoCapabilityVerified:false,ttsEnabled:false,ttsCapabilityVerified:false});
 await app.listen();
 console.log('\nARAGI LOCAL OPERATOR CONSOLE (DEVELOPMENT ONLY)');
 console.log(`Open: http://127.0.0.1:${port}`);
@@ -48,6 +48,6 @@ console.log('Never share the token or API keys in chat, screenshots, or GitHub.'
 if(process.platform==='win32')console.warn('Windows: review NTFS permissions on .local-private (this console only binds to localhost).');
 console.log('Managed video: '+(offline?'OFFLINE':'valid key, model catalog, enabled route, and consent required'));
 if(process.env.ARAGI_PUBLIC_ORIGIN)console.log(`Reference delivery aktif: ${process.env.ARAGI_PUBLIC_ORIGIN} (URL referensi bertanda tangan, berlaku 1 jam)`);
-console.log('AIIDE: check readiness in Video Studio; no generation occurs at startup.');
+console.log('Video: check readiness in Video Studio; no generation occurs at startup.');
 console.log('Voice TTS: DISABLED — local release lock');
 console.log('Publishing remains disabled. Use Ctrl+C to stop.\n');

@@ -1,14 +1,13 @@
 import {createHmac} from 'node:crypto';
-import {AIIDE_MODELS} from '../../packages/providers/src/aiide-video-plan.mjs';
-import {AIIDE_IMAGE_MODELS} from '../../packages/providers/src/aiide-image-plan.mjs';
+import {EIGHT_API_IMAGE_MODELS} from '../../packages/providers/src/888api-image-plan.mjs';
 import {profiles} from '../../packages/providers/src/video-routes.mjs';
 
-const videoModels=[...AIIDE_MODELS,...profiles];
+const videoModels=[...profiles];
 const pick=(value,keys)=>Object.fromEntries(keys.filter(k=>Object.hasOwn(value,k)).map(k=>[k,value[k]]));
 const capabilityFields=['modes','minDuration','maxDuration','durationStep','ratioOptions','resolutions','supportsAudio','supportsWatermark','supportsSeed','supportsDraft','maxImages','maxVideos','maxAudios','sizes','maxReferences','maxReferenceBytes','referenceAudioFormats'];
 const privateFields=new Set(['provider','sources','sourceUrls','documentationUrls','endpoint','payload','contract','keyId','keyLabel','resultHost','providerTaskId','httpStatus','feedback','availableAccounts','sourceUrl','origin','modelCompatibility','costEstimate','simulatedRequests','catalogModels','activationState','apiKey','policy','requestUrl','resultUrl']);
 const videoIds=new Set(videoModels.map(m=>m.id));
-const imageIds=new Set(AIIDE_IMAGE_MODELS.map(m=>m.id));
+const imageIds=new Set(EIGHT_API_IMAGE_MODELS.map(m=>m.id));
 const prefix='format-';
 const publicError=code=>{
  if(typeof code!=='string')return null;
@@ -24,7 +23,7 @@ export function operatorView(secret){
   const id=(kind==='model'?prefix:'selection-')+createHmac('sha256',secret).update(kind+'|'+value).digest('hex').slice(0,20);
   aliases.set(id,value);return id;
  }
- for(const m of [...videoModels,...AIIDE_IMAGE_MODELS])token(m.id);
+ for(const m of [...videoModels,...EIGHT_API_IMAGE_MODELS])token(m.id);
  function label(id){
   if(imageIds.has(id))return 'Gambar studio';
   if(id==='aragi-seedance-2.5')return 'Otomatis';
@@ -67,7 +66,6 @@ export function operatorView(secret){
  function input(value,field=''){
   if(Array.isArray(value))return value.map(v=>input(v,field));
   if(value&&typeof value==='object')return Object.fromEntries(Object.entries(value).map(([k,v])=>[k,input(v,k)]));
-  if(value==='studio'&&field==='qcSource')return 'aiide';
   if(typeof value==='string'&&['model','modelId','expectedKeyId'].includes(field)&&aliases.has(value))return aliases.get(value);
   return value;
  }

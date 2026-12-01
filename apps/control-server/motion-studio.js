@@ -133,11 +133,12 @@
   }
   function modelOptions() {
     const current = $("motion-model").value,
+      // Sejak AIIDE dihapus, semua mode gerak memakai mode channel
+      // `reference` (gambar awal = reference_image). Tidak ada lagi model
+      // `image_to_video` di katalog.
       profiles = (state?.catalog.models || []).filter(
         (m) =>
-          m.modes.includes(
-            mode === "camera" ? "image_to_video" : "reference",
-          ) &&
+          m.modes.includes("reference") &&
           (mode === "camera" || m.maxVideos > 0),
       );
     const entitled = profiles.filter((m) =>

@@ -29,7 +29,7 @@ test('production media handoff serves only the signed asset until expiry or remo
  const url=delivery.resolve(a,true).providerReference,path=new URL(url).pathname;
  const input={model:'seedance2.5-720p-lite',resolution:'720p',mode:'reference',ratio:'9:16',duration:10,prompt:'Frame @image1',assets:[{assetId:a.id,role:'reference_image'}]};
  const plan=await app.aiideVideo.prepare(input);
- assert.deepEqual(plan.missingReferences,[]);assert.equal(plan.payload.prompt,'Frame @Image1');assert.equal(plan.payload.image_refs[0],delivery.resolve(a).providerReference);
+ assert.deepEqual(plan.missingReferences,[]);assert.equal(plan.payload.prompt,'Frame @Image1');assert.equal(plan.payload.images[0],delivery.resolve(a).providerReference);
  function get(path,method='GET'){return new Promise((resolve,reject)=>{
   request({hostname:'127.0.0.1',port,path,method,headers:{host:new URL(origin).host}},res=>{
    const chunks=[];res.on('data',c=>chunks.push(c));res.on('end',()=>resolve({status:res.statusCode,data:Buffer.concat(chunks)}));
@@ -38,7 +38,7 @@ test('production media handoff serves only the signed asset until expiry or remo
  assert.deepEqual((await get(path)).data,bytes);
  assert.deepEqual(await get(path,'HEAD'),{status:200,data:Buffer.alloc(0)});
  assert.equal((await get(path.replace(a.id,b.id))).status,404);
- assert.equal((await get(new URL(plan.payload.image_refs[0]).pathname)).status,404);
+ assert.equal((await get(new URL(plan.payload.images[0]).pathname)).status,404);
  const expired=referenceDelivery(origin,key,app.seedance,()=>now-7200000).resolve(a,true);
  assert.equal((await get(new URL(expired.providerReference).pathname)).status,404);
  const nearEnd=referenceDelivery(origin,key,app.seedance,()=>Date.parse(a.createdAt)+72*3600000-100).resolve(a,true);
@@ -49,7 +49,7 @@ test('production media handoff serves only the signed asset until expiry or remo
  try{ledger.fund({kind:'allocation',owner:'operator',amount:1000,reference:'test allocation'});}finally{ledger.close();}
  await app.aiideVideo.submit({input,consent:'I_ACCEPT_PROVIDER_CHARGES',expectedRequestHash:plan.requestHash,expectedQuote:1000},null,'local_generation','operator');
  await app.aiideVideo.pump();assert.equal(posted.length,1);assert.equal(posted[0].prompt,'Frame @Image1');
- assert.deepEqual((await get(new URL(posted[0].image_refs[0]).pathname)).data,bytes);
+ assert.deepEqual((await get(new URL(posted[0].images[0]).pathname)).data,bytes);
  await app.seedance.removeAsset(a.id,null);assert.equal((await get(path)).status,404);
 });
 

@@ -344,9 +344,9 @@ test("provider adapters preserve dialogue, bind named multimodal references and 
   const resolve = (id) => assets.find((a) => a.id === id),
     plan = compileVideo(original, resolve, { forDispatch: true });
   assert.equal(plan.payload.prompt, '@Image1 says “Aku pulang.” @Audio1 @Video1');
-  assert.deepEqual(plan.payload.image_refs, [assets[0].providerReference]);
-  assert.deepEqual(plan.payload.audio_refs, [assets[1].providerReference]);
-  assert.deepEqual(plan.payload.video_refs, [assets[2].providerReference]);
+  assert.deepEqual(plan.payload.images, [assets[0].providerReference]);
+  assert.deepEqual(plan.payload.audios, [assets[1].providerReference]);
+  assert.deepEqual(plan.payload.videos, [assets[2].providerReference]);
   assert.throws(
     () => compileVideo({ ...original, prompt: "@Image 2" }, resolve),
     { code: "VIDEO_TAG_UNBOUND" },
@@ -581,7 +581,7 @@ test("public staging admits the configured HTTPS origin only after local default
   assert.match(ok.cookies[0], /; Secure/);
 });
 
-test("pre-control AIIDE jobs migrate once and retain routing to their original key", async (t) => {
+test("pre-control Hubmodel jobs migrate once and retain routing to their original key", async (t) => {
   const { createAiideVideoEngine } = await import("../aiide-video.mjs");
   const { createEncryptedKeyPools } = await import(
     "../../../packages/security/src/key-pools.mjs"
@@ -595,7 +595,7 @@ test("pre-control AIIDE jobs migrate once and retain routing to their original k
     label: "legacy account",
     secret: "mock-only-legacy-key",
     group: "video",
-    provider: "aiide",
+    provider: "hubmodel",
   });
   let posts = 0;
   const transport = async (url, opts) => {
@@ -610,15 +610,16 @@ test("pre-control AIIDE jobs migrate once and retain routing to their original k
     keyPool: pool,
     enabled: true,
     capabilityVerified: true,
-    fetchImpl: transport,
+    channelFetch: transport,
+    catalogFetch: async () => Response.json({ data: [{ id: "seedance2.5-S（全参考）" }] }),
   };
   const old = createAiideVideoEngine(config);
   await old.init();
   const j = await old.submit({
     input: {
       ...input("Original asset"),
-      model: "doubao-seedance-2-0-fast-260128",
-      resolution: "provider_default",
+      model: "seedance2.5-S（全参考）",
+      resolution: "720p",
     },
     consent,
   });

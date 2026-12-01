@@ -1,8 +1,8 @@
 let csrf=null,studioRole=null,studioInterface=null;
 const adminView=()=>studioRole==='admin'&&studioInterface==='admin';
 const adminViews=new Set(['credit-admin','credentials','team-password','audit']);
-const sdIsAiide=()=>(document.getElementById('sd-provider')?.value??'aiide')==='aiide';
-const sdLiveBase=()=>sdIsAiide()?'/api/video':'/api/live';const $=id=>document.getElementById(id);
+const sdIsVideo=()=>(document.getElementById('sd-provider')?.value??'video')==='video';
+const sdLiveBase=()=>sdIsVideo()?'/api/video':'/api/live';const $=id=>document.getElementById(id);
 const stages={idle:'Belum dimulai',awaiting_approval:'Menunggu persetujuan',awaiting_take_review:'Rencana disetujui',ready_to_export:'Hasil ditinjau',ready_to_render:'Siap diproses',ready_to_publish_dry_run:'Video contoh tersedia',completed_dry_run:'Simulasi selesai'};
 const notify=(s)=>{$('status').textContent=s;if(!$('auth').hidden)$('auth-message').textContent=s;};
 async function api(path,{method='GET',body=null}={}){
@@ -360,7 +360,7 @@ async function sdLoad(){
  sdOptions('sd-model',sdCatalog.models,sdCatalog.models[0].id);
  sdOptions('sd-mode',sdCatalog.modes,'text_to_video');
  $('sd-model').disabled=false;$('sd-mode').disabled=false;
- // Mode availability comes from AIIDE's per-model contract registry.
+ // Mode availability comes from the channel profile registry (Hubmodel + 888API).
  ['sd-upload-btn','sd-preview','sd-generate','sd-refresh'].forEach(id=>$(id).disabled=false);
  sdRevise();await sdRefresh();await sdRenderLiveJobs({selectAvailableModel:true});
 }
@@ -484,7 +484,6 @@ async function sdRenderLiveJobs({selectAvailableModel=false}={}){
  const data=await sdLiveStatus(),previous=sdLiveConfiguration;sdLiveConfiguration=data;
  if(selectAvailableModel||!previous||sdFormatSignature(data)!==sdFormatSignature(previous))sdSyncFormats(data);
  $('sd-live').disabled=!sdCanGenerate(data);
- if(adminView())renderRecovery(data);
  sdText('sd-live-status',videoLiveHelp(data));
  if(typeof internalPaintHistory==='function')internalPaintHistory();
  const list=$('sd-live-jobs');list.replaceChildren();
@@ -766,7 +765,7 @@ function publicEventLabel(text){
 }
 
 // CP-014: TTS Studio — independent credential, backend validation and optional one-shot paid speech.
-// AIIDE voice support is held until its speech endpoint is explicitly verified; never infer it from chat models.
+// TTS voice support is OpenAI-only; never infer speech support from chat models.
 let ttsLastReady=null,ttsSavedDrafts=[];
 function ttsInput(){return {...(adminView()?{provider:$('tts-provider').value}:{}),language:$('tts-language').value,voice:$('tts-voice').value,speed:Number($('tts-speed').value),text:$('tts-text').value};}
 function ttsMessage(message){$('tts-message').textContent=message;}

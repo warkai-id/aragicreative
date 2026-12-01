@@ -12,7 +12,7 @@ import {createLocalConsole} from '../server.mjs';
 // Lot 30 CNY pokok Rp82.260 (kurs Rp2.742): pro-rata Rp = 960.
 // ACC Rp50.000 -> sisa lot 11,765135 CNY (Rp32.260).
 const MODEL_S='seedance2.5-S（全参考）';
-const MODEL_A='dreamina-seedance-2-5-hc';
+const MODEL_LITE='seedance2.5-720p-lite';
 const fixture=new URL('../../../fixtures/fixture-video.mp4',import.meta.url);
 
 async function harness(){
@@ -22,28 +22,27 @@ async function harness(){
   const provider=async(url,opts={})=>{
     const u=new URL(url);
     if(u.pathname.endsWith('/models')){
-      const id=u.hostname==='huatianli.cc'?MODEL_S:MODEL_A;
+      const id=u.hostname==='huatianli.cc'?MODEL_S:MODEL_LITE;
       return Response.json({data:[{id}]});
     }
     if(u.hostname==='cdn.example.test')
       return new Response(clip,{headers:{'content-type':'video/mp4','content-length':String(clip.length)}});
     if(opts.method==='POST')
-      return Response.json({id:u.hostname==='huatianli.cc'?'task_hub_1':'task_aiide_1'});
+      return Response.json({id:u.hostname==='huatianli.cc'?'task_hub_1':'task_888_1'});
     if(u.pathname.endsWith('/content'))
       return new Response(clip,{headers:{'content-type':'video/mp4','content-length':String(clip.length)}});
     if(mode==='failed')
       return Response.json({status:'failed',error:{message:'mock provider failure'}});
     if(u.hostname==='huatianli.cc')
       return Response.json({status:'completed',url:'https://cdn.example.test/out.mp4'});
-    if(u.hostname==='api.aiide.com')
-      return Response.json({status:'completed',data:{video_url:'https://cdn.example.test/out.mp4'}});
+    if(u.hostname==='888api.xin')
+      return Response.json({status:'completed',result_url:'https://cdn.example.test/out.mp4'});
     return Response.json({status:'completed'});
   };
   const app=createLocalConsole({port:44000+Math.floor(Math.random()*9000),managedVideo:true,
     adminToken:'test-autosettle-admin-token-123456',vaultKey:randomBytes(32).toString('base64'),
     vaultFile:join(root,'secret.enc.json'),aiideVideoEnabled:true,aiideVideoCapabilityVerified:true,
-    aiideVideoFetchImpl:provider,aiideMediaHosts:['cdn.example.test'],
-    channelFetch:provider,keyTestFetchImpl:provider,channelMediaHosts:{hubmodel:['cdn.example.test']}});
+    channelFetch:provider,keyTestFetchImpl:provider,channelMediaHosts:{hubmodel:['cdn.example.test'],'888api':['cdn.example.test']}});
   await app.listen();
   const base=`http://127.0.0.1:${app.server.address().port}`;
   let cookie='',csrf='';
@@ -190,26 +189,36 @@ test('provider gagal -> release() terpanggil, saldo kembali penuh',async t=>{
   assert.equal((await h.call('/api/video-control')).data.routes.find(r=>r.id==='hubmodel').credit,32260);
 });
 
-test('needs_settlement: provider tanpa tarif -> job terlihat di admin, settle manual jalan',async t=>{
+test('888API lite flat: sukses -> settle measured per-submit ¥3,5 (Rp9.597), bukan per detik',async t=>{
   const h=await harness();
   t.after(h.close);
-  await h.app.keyPools.add({label:'AIIDE mock',provider:'aiide',group:'video',secret:'mock-aiide-key'});
-  assert.equal((await h.call('/api/credits/fund','POST',{owner:'local-admin',kind:'allocation',amount:100000,reference:'QA-alloc-aiide'})).status,200);
-  await configure(h,'aiide',15000,90000);
-  const {id,job}=await runJob(h,submitInput(MODEL_A,10,'480p'),15000);
+  await h.app.keyPools.add({label:'888API mock',provider:'888api',group:'video',secret:'mock-888api-key'});
+  assert.equal((await h.call('/api/credits/lot','POST',{provider:'888api',unit:'CNY',units:30,principal:82260,fee:0,reference:'888API-QA-30CNY'})).status,200);
+  const lots=(await h.call('/api/credits/lots')).data.lots;
+  assert.equal(lots.length,1);
+  const lot=lots[0];
+  assert.equal((await h.call('/api/credits/request','POST',{id:'req-qa-50000-888',amount:50000})).status,201);
+  assert.equal((await h.call('/api/credits/fund','POST',{owner:'local-admin',kind:'topup',amount:50000,reference:'ACC-qa-50000-888',related:'req-qa-50000-888',lot:lot.id})).status,200);
+  await configure(h,'888api',30000,32260);
+  const {id,job}=await runJob(h,submitInput(MODEL_LITE),30000);
   assert.equal(job.status,'ready');
-  assert.equal(job.needsSettlement,true);
-  assert.equal(job.settleError,'VIDEO_PRICE_UNAVAILABLE');
+  assert.equal(job.needsSettlement,false);
+  assert.equal(job.settleError,null);
+  const me=(await h.call('/api/credits/me')).data;
+  assert.equal(me.held,0);
+  assert.equal(me.spent,9597);
+  assert.equal(me.available,40403);
   const admin=(await h.call('/api/credits/admin')).data;
   const row=admin.usage.find(u=>u.job===id);
-  assert.equal(row.state,'pending');
-  assert.equal(row.needsSettlement,true);
-  assert.equal(row.settleError,'VIDEO_PRICE_UNAVAILABLE');
-  assert.equal((await h.call('/api/credits/me')).data.held,15000);
-  const settled=await h.call('/api/credits/settle','POST',{job:id,method:'invoice',evidence:'task_aiide_1',rupiah:12000});
-  assert.equal(settled.status,200);
-  assert.equal(settled.data.state,'settled');
-  assert.equal(settled.data.charged,12000);
-  assert.equal(settled.data.balance.available,88000);
-  assert.equal(settled.data.balance.held,0);
+  assert.equal(row.state,'settled');
+  assert.equal(row.method,'measured');
+  assert.equal(row.evidence,'task_888_1');
+  assert.equal(row.lot,lot.id);
+  assert.equal(row.units,3500000);
+  assert.equal(row.actual,9597);
+  assert.equal(row.charged,9597);
+  assert.equal(row.measurement,JSON.stringify({quantity:1,unitPrice:'3.5',blockSize:1}));
+  assert.equal(row.needsSettlement,false);
+  const after=(await h.call('/api/credits/lots')).data.lots[0];
+  assert.equal(after.remainingRp,22663);
 });

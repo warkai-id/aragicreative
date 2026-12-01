@@ -34,19 +34,16 @@ test("balances the tail and enforces each reference model contract", () => {
     plan({ seconds: 31 }).clips.map((c) => c.durationSeconds),
     [16, 15],
   );
-  assert.equal(
-    plan({ model: "doubao-seedance-2-0-mini-260615" }).clips.length,
-    12,
-  );
-  // Dreamina 2.5: maks 15 dtk (bukan 5) — 180 dtk = 12 klip, bukan 36.
-  // (Batas lokal 5 dtk sudah dicabut saat patch durasi 15 dtk.)
-  assert.equal(plan({ model: "dreamina-seedance-2-5-hc" }).clips.length, 12);
+  // Semua profil kini max 30 dtk (family "external", tanpa batas 15 dtk) —
+  // 180 dtk = 6 klip untuk model S maupun Route 3.
+  assert.equal(plan({ model: "seedance2.5-S（全参考）" }).clips.length, 6);
+  assert.equal(plan({ model: "Seedance2.5 · 720P（全参考）" }).clips.length, 6);
   for (const seconds of [1, 4])
-    assert.throws(() => plan({ seconds, model: "dreamina-seedance-2-5-hc" }), {
+    assert.throws(() => plan({ seconds, model: "seedance2.5-S（全参考）" }), {
       code: "PREVIZ_DURATION_UNREPRESENTABLE",
     });
-  // 9 dtk tidak bisa dibagi klip 5 dtk (Dreamina 2.0 Fast: min = maks = 5).
-  assert.throws(() => plan({ model: "dreamina-seedance-2-0-fast-hc", seconds: 9 }), {
+  // 3 dtk tidak bisa dibagi klip min 4 dtk (Route 3: min = 4).
+  assert.throws(() => plan({ model: "Seedance2.5 · 720P（全参考）", seconds: 3 }), {
     code: "PREVIZ_DURATION_UNREPRESENTABLE",
   });
   assert.throws(() => plan({ model: "Seedance2.5 · 720P（全参考）", ratio: "21:9" }), {

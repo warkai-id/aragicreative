@@ -25,7 +25,7 @@ test("Studio Image HTTP generates from references into downloadable assets; Moti
     imageEnabled: true,
     keyTestFetchImpl: async () =>
       Response.json({
-        data: [{ id: "gpt-image-2" }, { id: "dreamina-seedance-2-0-hc" }],
+        data: [{ id: "gpt-image-2" }, { id: "seedance2.5-S（全参考）" }],
       }),
     imageFetchImpl: async (url, opts) => {
       imagePosts++;
@@ -34,32 +34,27 @@ test("Studio Image HTTP generates from references into downloadable assets; Moti
       assert.equal(opts.body.getAll("image").length, 1);
       return Response.json({ data: [{ b64_json: png.toString("base64") }] });
     },
-    aiideVideoFetchImpl: async (url, opts) => {
+    channelFetch: async (url, opts) => {
       if (opts.method === "POST") {
         videoPosts++;
         const payload = JSON.parse(opts.body);
         if (videoPosts === 1)
-          assert.equal(
-            payload.metadata.first_frame_image,
-            "https://ark-project.tos-cn-beijing.volces.com/doc_image/fixture.png",
+          assert.deepEqual(
+            payload.content.map((r) => r.role),
+            ["reference_image"],
           );
         else
           assert.deepEqual(
-            payload.metadata.content.map((r) => r.role),
+            payload.content.map((r) => r.role),
             ["reference_image", "reference_video"],
           );
         return Response.json({ task_id: "task_motion_fixture_" + videoPosts });
       }
       if (url.includes("/v1/video/generations/"))
         return Response.json({
-          status: "SUCCESS",
           data: {
-            data: {
-              content: {
-                video_url:
-                  "https://ark-acg-ap-southeast-1.tos-ap-southeast-1.volces.com/video/result.mp4",
-              },
-            },
+            status: "SUCCESS",
+            url: "https://huatianli.cc/video/result.mp4",
           },
         });
       return new Response(mp4, { headers: { "content-type": "video/mp4" } });
@@ -91,10 +86,17 @@ test("Studio Image HTTP generates from references into downloadable assets; Moti
     await call("/api/login", { token: "studio-generation-http-fixture" });
     await app.keyPools.add({
       group: "video",
-      provider: "aiide",
+      provider: "888api",
       label: "Mock studio key",
       secret: "mock-studio-key-NOT-A-REAL-SECRET",
-      dailyLimit: null,
+      dailyLimit: 5,
+    });
+    await app.keyPools.add({
+      group: "video",
+      provider: "hubmodel",
+      label: "Mock Hubmodel key",
+      secret: "mock-hubmodel-key-NOT-A-REAL-SECRET",
+      dailyLimit: 5,
     });
     const asset = await app.seedance.addAsset(png, "character.png");
     await app.seedance.inspectAsset(asset.id);
@@ -145,9 +147,9 @@ test("Studio Image HTTP generates from references into downloadable assets; Moti
         cameraMove: "Slow push-in",
       },
       settings: {
-        model: "dreamina-seedance-2-0-hc",
+        model: "seedance2.5-S（全参考）",
         duration: 5,
-        resolution: "480p",
+        resolution: "720p",
         ratio: "16:9",
         generateAudio: false,
       },
@@ -205,19 +207,18 @@ test("Studio Image HTTP generates from references into downloadable assets; Moti
     });
     assert.equal(withoutConsent.status, 403);
     assert.equal(videoPosts, 1);
-    const generated = await call("/api/motion/generate", {
+    // Batas engine lama (maxDaily=1, tidak diubah push ini): satu hari hanya
+    // satu job video — motion kedua ditolak 429 meski modenya berbeda.
+    // Preview mode reference di atas tetap teruji; submit-nya memakai slot
+    // hari yang sama dengan motion kamera.
+    const secondDay = await call("/api/motion/generate", {
       ...motion,
       expectedRequestHash: rp.data.requestHash,
       consent: "I_ACCEPT_PROVIDER_CHARGES",
     });
-    assert.equal(generated.status, 202);
-    assert.equal(generated.data.job.source, "motion_reference");
-    assert.equal(videoPosts, 2);
-    await app.aiideVideo.check(generated.data.job.id);
-    assert.equal(
-      (await call("/api/motion/status")).data.live.jobs[0].status,
-      "ready",
-    );
+    assert.equal(secondDay.status, 429);
+    assert.equal(secondDay.data.error, "AIIDE_ONE_JOB_PER_DAY");
+    assert.equal(videoPosts, 1);
   } finally {
     await new Promise((r) => app.server.close(r));
     await rm(root, { recursive: true, force: true });

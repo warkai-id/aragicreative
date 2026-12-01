@@ -9,15 +9,17 @@ const image = { id: "a".repeat(24), kind: "image" },
     resolution: "480p",
     ratio: "16:9",
   };
-test("motion camera and reference plans have distinct inputs; unsupported performance transfer cannot masquerade as generic video", () => {
+test("motion camera and reference plans compile to the channel reference mode; unsupported performance transfer cannot masquerade as generic video", () => {
   const camera = compileMotion(
     "The character looks toward the window.",
     { imageId: image.id, cameraMove: "Slow push-in" },
     settings,
     (id) => (id === image.id ? image : video),
   );
-  assert.equal(camera.mode, "image_to_video");
-  assert.equal(camera.assets[0].role, "first_frame");
+  // Sejak AIIDE dihapus, gerak kamera memakai mode channel `reference`
+  // (gambar awal = reference_image, bukan first_frame eksak).
+  assert.equal(camera.mode, "reference");
+  assert.equal(camera.assets[0].role, "reference_image");
   assert.match(camera.prompt, /Slow push-in/);
   const ref = compileMotion(
     "Follow the supplied action.",

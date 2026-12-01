@@ -16,7 +16,7 @@ async function harness(){
  const root=await mkdtemp(join(tmpdir(),'ds019-fixes-'));
  const port=35000+Math.floor(Math.random()*20000),origin=`http://127.0.0.1:${port}`;
  let calls=0;const denyNetwork=async()=>{calls++;throw Error('External network forbidden in regression');};
- const app=createLocalConsole({port,adminToken:'disposable-fix-regression-operator-token',vaultKey:randomBytes(32).toString('base64'),vaultFile:join(root,'vault.enc'),liveFetchImpl:denyNetwork,aiideVideoFetchImpl:denyNetwork,ttsFetchImpl:denyNetwork});
+ const app=createLocalConsole({port,adminToken:'disposable-fix-regression-operator-token',vaultKey:randomBytes(32).toString('base64'),vaultFile:join(root,'vault.enc'),liveFetchImpl:denyNetwork,channelFetch:denyNetwork,ttsFetchImpl:denyNetwork});
  await app.listen();let cookie='',csrf='';
  async function request(path,method='GET',body,includeCsrf=true){
   const response=await fetch(origin+path,{method,headers:{...(cookie?{cookie}:{}),...(method==='POST'?{origin,'content-type':'application/json',...(includeCsrf?{'x-dramasaku-csrf':csrf}:{})}: {})},...(body===undefined?{}:{body:JSON.stringify(body)})});
@@ -47,7 +47,7 @@ test('F1: stale saves and simultaneous first saves return conflicts without over
 
 test('F5: narration and voice settings restore after engine restart; legacy drafts remain readable as metadata',async()=>{
  const h=await harness();try{
-  const speech={provider:'aiide',voice:'nova',language:'en',speed:1.25,text:'  Narasi lengkap: café, 東京, dan dialog asli.  '};
+  const speech={provider:'openai',voice:'nova',language:'en',speed:1.25,text:'  Narasi lengkap: café, 東京, dan dialog asli.  '};
   const draft=await h.request('/api/tts/draft','POST',speech);assert.equal(draft.status,201);assert.equal(draft.body.job.draftAvailable,true);
   const id=draft.body.job.id;
   const unauthorized=await fetch(`http://127.0.0.1:${h.app.server.address().port}/api/tts/jobs/${id}/draft`);assert.equal(unauthorized.status,401);
@@ -80,10 +80,10 @@ test('F3: legacy succeeded checkpoints recover without network or resubmission a
  const root=await mkdtemp(join(tmpdir(),'ds019-recovery-'));let requests=0;
  const keyId='b'.repeat(24),id='a'.repeat(24),task='task_existing_success';
  const keyPool={getForInternalTask:async k=>{assert.equal(k,keyId);return 'disposable-provider-key';},preview:async()=>({selected:null}),list:async()=>({pools:[]})};
- const config={root,keyPool,readOnlyEnabled:true,fetchImpl:async(url,options)=>{requests++;assert.equal(options.method,'GET');assert.match(url,new RegExp(task));return Response.json({data:{status:'RUNNING'}});}};
+ const config={root,keyPool,enabled:true,channelFetch:async(url,options)=>{requests++;assert.equal(options.method,'GET');assert.match(url,new RegExp(task));return Response.json({data:{status:'RUNNING'}});},catalogFetch:async()=>Response.json({data:[{id:'seedance2.5-S（全参考）'}]})};
  try{
   const file=join(root,'aiide-video-jobs.json');
-  await writeFile(file,JSON.stringify({version:1,jobs:[{id,keyId,source:'imported',status:'succeeded',providerTaskId:task,createdAt:new Date().toISOString()}]}));
+  await writeFile(file,JSON.stringify({version:1,jobs:[{id,keyId,source:'imported',status:'succeeded',provider:'hubmodel',model:'seedance2.5-S（全参考）',providerTaskId:task,createdAt:new Date().toISOString()}]}));
   const engine=createAiideVideoEngine(config);await engine.init();assert.equal(requests,0);
   const saved=JSON.parse(await readFile(file,'utf8'));assert.equal(saved.jobs[0].status,'download_pending');assert.equal(saved.jobs[0].providerTaskId,task);assert.equal(saved.jobs[0].keyId,keyId);
   const restart=createAiideVideoEngine(config);await restart.init();assert.equal(requests,0);
@@ -93,15 +93,19 @@ test('F3: legacy succeeded checkpoints recover without network or resubmission a
  }finally{await rm(root,{recursive:true,force:true});}
 });
 
-test('F3: successful imports persist a restartable download state even when output URL is missing',async()=>{
+test('F3: legacy download-pending checkpoints persist across restart without network or resubmission',async()=>{
  const root=await mkdtemp(join(tmpdir(),'ds019-import-'));let requests=0;
  const keyId='c'.repeat(24);
- const keyPool={getForInternalTask:async()=> 'disposable-provider-key',preview:async()=>({selected:null}),list:async()=>({pools:[{id:'video',keys:[{id:keyId,provider:'aiide',enabled:true}]}]})};
- const config={root,keyPool,readOnlyEnabled:true,fetchImpl:async(url,options)=>{requests++;assert.equal(options.method,'GET');return Response.json({data:{status:'SUCCESS'}});}};
+ const keyPool={getForInternalTask:async()=> 'disposable-provider-key',preview:async()=>({selected:null}),list:async()=>({pools:[{id:'video',keys:[{id:keyId,provider:'hubmodel',enabled:true}]}]})};
+ const config={root,keyPool,channelFetch:async()=>{requests++;return Response.json({data:{status:'SUCCESS'}});},catalogFetch:async()=>Response.json({data:[{id:'seedance2.5-S（全参考）'}]})};
  try{
+  // Keadaan yang dulu ditulis importTask: job sukses di provider tapi URL
+  // hasil belum ada — status download_pending yang bisa dipulihkan.
+  const file=join(root,'aiide-video-jobs.json'),id='d'.repeat(24);
+  await writeFile(file,JSON.stringify({version:1,jobs:[{id,keyId,source:'imported',status:'download_pending',provider:'hubmodel',model:'seedance2.5-S（全参考）',providerTaskId:'task_already_done',errorCode:'AIIDE_NO_VIDEO_URL',createdAt:new Date().toISOString()}]}));
   const engine=createAiideVideoEngine(config);await engine.init();
-  const job=await engine.importTask({providerTaskId:'task_already_done',keyId});assert.equal(job.status,'download_pending');assert.equal(job.errorCode,'AIIDE_NO_VIDEO_URL');
-  const restarted=createAiideVideoEngine(config);await restarted.init();assert.equal((await restarted.list()).jobs[0].id,job.id);assert.equal(requests,1);
+  const job=(await engine.list()).jobs[0];assert.equal(job.id,id);assert.equal(job.status,'download_pending');assert.equal(job.errorCode,'AIIDE_NO_VIDEO_URL');
+  const restarted=createAiideVideoEngine(config);await restarted.init();assert.equal((await restarted.list()).jobs[0].id,job.id);assert.equal(requests,0);
  }finally{await rm(root,{recursive:true,force:true});}
 });
 

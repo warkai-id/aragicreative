@@ -4,11 +4,7 @@ import {
   retryDelay,
 } from "./video-feedback.mjs";
 import { createHash } from "node:crypto";
-import {
-  compileAiideRequest,
-  validateProviderReference,
-} from "./aiide-video-plan.mjs";
-import { responseJson } from "./aiide-video-adapter.mjs";
+import { isIP } from "node:net";
 
 const base = {
   family: "external",
@@ -138,7 +134,6 @@ export const profiles = [
   },
 ];
 export function routedModelId(provider) {
-  if (provider === "aiide") return "dreamina-seedance-2-5-hc";
   return profiles.find(model => model.provider === provider)?.id;
 }
 export const origins = {
@@ -146,14 +141,31 @@ export const origins = {
   hubmodel: "https://huatianli.cc",
 };
 export const routeNames = {
-  // Urutan = prioritas awal rute (888api=1, hubmodel=2, aiide=3) — spec
-  // routing per-key 1 Des 2026: key 1 dipakai dulu, peralihan manual saja.
+  // Urutan = prioritas awal rute (888api=1, hubmodel=2) — spec
+  // routing per-key 1 Des 2026; AIIDE dihapus 1 Des 2026 (fokus 2 provider).
   "888api": "Seedance 2.5 888API",
   hubmodel: "Seedance 2.5 Route 3",
-  aiide: "Dreamina Seedance 2.5",
 };
 export function videoError(code, status = 422) {
   return Object.assign(new Error(code), { code, status });
+}
+/** Store references only; never fetch a client-supplied URL. */
+export function validateProviderReference(value,{allowAsset=true}={}) {
+  if(typeof value!=='string'||value.length>2048)throw videoError('AIIDE_REFERENCE_INVALID');
+  const v=value.trim();
+  if(allowAsset&&/^(?:asset:\/\/)?mat_[A-Za-z0-9_-]{6,160}$/.test(v))return 'asset://'+v.replace(/^asset:\/\//,'');
+  let u;try{u=new URL(v);}catch{throw videoError('AIIDE_REFERENCE_INVALID');}
+  if(u.protocol!=='https:'||u.username||u.password||u.port||u.hash||isIP(u.hostname)||!u.hostname.includes('.')||/(?:^|\.)(localhost|local|internal|test|invalid)$/.test(u.hostname)||u.hostname==='metadata.google.internal'||!/^\/[\w%/.,~+@!$&'()*;=:-]+$/i.test(u.pathname))throw videoError('AIIDE_REFERENCE_PUBLIC_HTTPS_REQUIRED');
+  return u.href;
+}
+export async function responseJson(response) {
+  const type=(response.headers?.get('content-type')||'').split(';')[0].trim().toLowerCase();
+  if(type!=='application/json')throw videoError('AIIDE_RESPONSE_NOT_JSON',response.status);
+  const reader=response.body?.getReader?.();if(!reader)throw videoError('AIIDE_EMPTY_RESPONSE',response.status);
+  const buffers=[];let size=0;
+  try{for(;;){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>65536)throw videoError('AIIDE_RESPONSE_TOO_LARGE',response.status);buffers.push(Buffer.from(value));}}
+  finally{reader.releaseLock();}
+  try{return JSON.parse(Buffer.concat(buffers).toString('utf8'));}catch{throw videoError('AIIDE_BAD_JSON',response.status);}
 }
 export function compileVideo(input, resolveAsset, options = {}) {
   const model = profiles.find((m) => m.id === input?.model);
@@ -172,7 +184,7 @@ export function compileVideo(input, resolveAsset, options = {}) {
     if (Number(m[2]) < 1 || Number(m[2]) > counts[m[1].toLowerCase()])
       throw videoError("VIDEO_TAG_UNBOUND");
   }
-  if (!model) return compileAiideRequest(input, resolveAsset, options);
+  if (!model) throw videoError("VIDEO_MODEL_NOT_DOCUMENTED");
   // Batas prompt per-profil (888API: 10.000 karakter); default 20000
   // (Hubmodel/upstream). Profil tanpa promptMaxChars -> 20000.
   if (
@@ -265,16 +277,21 @@ export function compileVideo(input, resolveAsset, options = {}) {
     }
     if (content.length) payload.content = content;
   } else {
-    const hubFields = {
-      images: model.id === hubRoute3Id ? "images" : "image_refs",
-      videos: "video_refs",
-      audios: "audio_refs",
-    };
+    // Bentuk referensi per provider (payload legacy):
+    // - Hubmodel: Route 3 memakai `images`, profil lain `image_refs`;
+    //   video/audio selalu `video_refs`/`audio_refs` (bentuk Tes 02 v2).
+    // - 888API: `images`/`videos`/`audios` — dokumen resmi
+    //   (888api.xin/docs-next, 1 Des 2026) + arahan admin 阿俊 AIGC.
+    const fields =
+      model.provider === "888api"
+        ? { images: "images", videos: "videos", audios: "audios" }
+        : {
+            images: model.id === hubRoute3Id ? "images" : "image_refs",
+            videos: "video_refs",
+            audios: "audio_refs",
+          };
     for (const [kind, values] of Object.entries(media)) {
-      // 888API memakai bentuk *_refs (legacy Hubmodel) — BENTUK INI BELUM
-      // terverifikasi dari docs 888API (ronde ini situs tidak terbaca);
-      // dibuktikan tes live; alternatifnya content array seperti Hubmodel.
-      if (values.length) payload[["hubmodel", "888api"].includes(model.provider) ? hubFields[kind] : kind] = values;
+      if (values.length) payload[fields[kind]] = values;
     }
   }
   const requestHash = createHash("sha256")
@@ -298,6 +315,7 @@ export function compileVideo(input, resolveAsset, options = {}) {
     generateAudio: false,
     watermark: false,
     draft: false,
+    provider: model.provider,
     assets: refs.map((r) => ({ assetId: r.assetId, role: r.role })),
   };
   return {

@@ -10,10 +10,12 @@ const ui=await readFile(new URL('../ui.html',import.meta.url),'utf8');
 const app=await readFile(new URL('../app.js',import.meta.url),'utf8');
 const scope=ui.slice(ui.indexOf('id="video-studio"'),ui.indexOf('id="film-studio"'));
 
-test('CP017 clean: one visible Generate Video action, one player, import behind collapsed panel',()=>{
+test('CP017 clean: one visible Generate Video action, one player, no legacy import panel',()=>{
  assert.match(scope,/<button[^>]*id="sd-live"[^>]*>Hasilkan Video<\/button>/);
  assert.equal((scope.match(/id="sd-live-player"/g)||[]).length,1);
- assert.match(scope,/<details class="simple-task-recovery" id="sd-aiide-recovery">/);
+ // Panel import Task ID AIIDE dihapus bersama route AIIDE (1 Des 2026) —
+ // tidak ada lagi pemulihan video lama lewat Task ID.
+ assert.doesNotMatch(scope,/sd-aiide-recovery|sd-import-task|sd-import-button/);
  assert.doesNotMatch(scope,/Hasil &amp; Karya|validated server-side|Daftarkan ke AIIDE|Recent video drafts/);
  assert.match(scope,/id="sd-video-download"/);
 });

@@ -32,7 +32,7 @@ test("B1: submit dengan credit snapshot mempertahankan nilai + menerapkan field 
   assert.equal(next.routes.hubmodel.limit, 2);
   assert.equal(next.routes.hubmodel.quote, 25000);
   // Route lain tidak tersentuh.
-  assert.equal(next.routes.aiide.credit, null);
+  assert.equal(next.routes["888api"].credit, null);
 });
 
 test("B1: route aktif tanpa credit ditolak (VIDEO_BUDGET_REQUIRED)", () => {

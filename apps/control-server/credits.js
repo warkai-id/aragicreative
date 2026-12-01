@@ -179,7 +179,7 @@
   }
   if(el('credit-admin')){
     sel('rate-form','meter').onchange=contractFields;
-    for(const provider of ['aiide','openai','888api','hubmodel'])sel('lot-form','provider').add(new Option(provider,provider));
+    for(const provider of ['openai','888api','hubmodel'])sel('lot-form','provider').add(new Option(provider,provider));
     sel('settle-form','lot').onchange=settleFields;sel('settle-form','method').onchange=settleFields;
     el('credits-refresh').onclick=()=>management().catch(e=>text('credit-admin-msg',msg(e)));
   }

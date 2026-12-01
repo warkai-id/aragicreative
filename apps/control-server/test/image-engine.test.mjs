@@ -9,9 +9,9 @@ import { createStudioCapabilities } from "../studio-capabilities.mjs";
 import { createEncryptedKeyPools } from "../../../packages/security/src/key-pools.mjs";
 import { createSeedanceLocalStore } from "../../../packages/media/src/seedance-local-store.mjs";
 import {
-  compileAiideImage,
+  compile888ApiImage,
   imageRequestBody,
-} from "../../../packages/providers/src/aiide-image-plan.mjs";
+} from "../../../packages/providers/src/888api-image-plan.mjs";
 const png = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jVXsAAAAASUVORK5CYII=",
   "base64",
@@ -26,11 +26,11 @@ async function harness(t, { reply } = {}) {
     key: randomBytes(32).toString("base64"),
   });
   const key = await pools.add({
-    provider: "aiide",
+    provider: "888api",
     group: "video",
     label: "Image fixture",
     secret: "local-qa-NOT-A-REAL-KEY-123456",
-    dailyLimit: null,
+    dailyLimit: 5,
   });
   const caps = createStudioCapabilities({
     keyPools: pools,
@@ -152,8 +152,8 @@ test("ambiguous image POSTs are never retried after restart, changed account/pro
     restarted.generate({ ...req, token: "d".repeat(24) }, "project-a"),
     { code: "IMAGE_DUPLICATE_PENDING" },
   );
-  assert.throws(() => compileAiideImage({ ...input, model: "undocumented" }));
-  assert.throws(() => compileAiideImage({ ...input, prompt: "Use @Image 2" }), {
+  assert.throws(() => compile888ApiImage({ ...input, model: "undocumented" }));
+  assert.throws(() => compile888ApiImage({ ...input, prompt: "Use @Image 2" }), {
     code: "IMAGE_REFERENCE_TAG_UNBOUND",
   });
 });

@@ -1,6 +1,9 @@
 import {browserVideo} from '../../packages/media/src/browser-video.mjs';
 import {openVideoLedger} from './video-ledger.mjs';
-/** Local AIIDE video pilot. Manual paid submission with durable intent before dispatch.
+/** Local managed video engine (Hubmodel + 888API channels). Manual paid
+ * submission with durable intent before dispatch. AIIDE/Dreamina route
+ * dihapus 1 Des 2026 (fokus 2 provider); nama file + kode error AIIDE_*
+ * dipertahankan sebagai identifier historis engine ini.
  * Real account/model contract cannot be verified until the owner tests the key.
  */
 import {mkdir,readFile,writeFile,rename,stat,lstat} from 'node:fs/promises';
@@ -8,10 +11,9 @@ import {createReadStream} from 'node:fs';
 import {join,resolve} from 'node:path';
 import {randomBytes,createHash} from 'node:crypto';
 import {isIP} from 'node:net';
-import {compileVideo,channelAdapter,routedModelId,origins,videoError} from '../../packages/providers/src/video-routes.mjs';
+import {compileVideo,channelAdapter,origins,videoError} from '../../packages/providers/src/video-routes.mjs';
 import {createProviderConnectionTester} from './provider-connection.mjs';
 import {terminal,ownerOf,providerOf,openJob,usesSlot,initialControl,settingsUpdate,routeSummary,queueInfo,modelProvider,normalizeControl,modelEnabled,enabledRouteModels} from './video-control.mjs';
-import {createAiideVideoAdapter} from '../../packages/providers/src/aiide-video-adapter.mjs';
 import {createLocalVideoStore} from '../../packages/media/src/local-store.mjs';
 const bad=(code,status=422)=>Object.assign(new Error(code),{code,status});
 const jobId=/^[a-f0-9]{24}$/;
@@ -25,30 +27,30 @@ export function approvedAiideResultUrl(value,hosts=[]){
  if(u.protocol!=='https:'||u.username||u.password||u.port||u.hash||isIP(u.hostname)||u.hostname==='localhost'||u.hostname.endsWith('.local')||u.hostname.endsWith('.internal')||!known.includes(u.hostname.toLowerCase())||!/^\/[\w%/.,~+@!$&'()*;=:-]+$/i.test(u.pathname))throw bad('AIIDE_RESULT_HOST_NOT_APPROVED',409);
  return u;
 }
-export function createAiideVideoEngine({root,keyPool,creditLedger=null,fetchImpl=fetch,enabled=false,capabilityVerified=false,activation=null,readOnlyEnabled=false,allowedMediaHosts=[],archiveVideo=null,resolveAsset=()=>null,dispatchAsset=null,maxDaily=1,clock=today,managed=false,channelFetch=fetchImpl,channelMediaHosts={},catalogFetch=fetchImpl,priceVideo=null}={}){
- if(typeof root!=='string'||!root||!keyPool||typeof fetchImpl!=='function')throw bad('AIIDE_ENGINE_CONFIG_INVALID');
+export function createAiideVideoEngine({root,keyPool,creditLedger=null,online=false,enabled=false,capabilityVerified=false,archiveVideo=null,resolveAsset=()=>null,dispatchAsset=null,maxDaily=1,clock=today,managed=false,channelFetch=fetch,channelMediaHosts={},catalogFetch=fetch,connectionTester=null,priceVideo=null}={}){
+ if(typeof root!=='string'||!root||!keyPool||typeof channelFetch!=='function'||typeof catalogFetch!=='function')throw bad('AIIDE_ENGINE_CONFIG_INVALID');
  if(priceVideo!==null&&typeof priceVideo!=='function')throw bad('AIIDE_ENGINE_CONFIG_INVALID');
  if(!Number.isInteger(maxDaily)||maxDaily<1||maxDaily>5)throw bad('AIIDE_DAILY_LIMIT_INVALID');
  const folder=resolve(root),index=join(folder,'aiide-video-jobs.json');let jobs=[],initialized=false,chain=Promise.resolve();
  const serial=fn=>{const r=chain.then(fn);chain=r.catch(()=>{});return r;};
  const preparePreview=browserVideo();
  const storage=createLocalVideoStore({root:join(folder,'mp4'),maxBytes:120*1024*1024,requireFfprobe:true});
- // Exact result hosts from AIIDE examples and BytePlus's documented Seedance output buckets.
- const mediaHosts=[
-  'ark-content-generation-cn-beijing.tos-cn-beijing.volces.com',
-  'ark-acg-ap-southeast-1.tos-ap-southeast-1.volces.com',
-  'ark-content-generation-ap-southeast-1.tos-ap-southeast-1.volces.com',
-  'dashscope-a717.oss-accelerate.aliyuncs.com',
-  ...allowedMediaHosts
- ];
  let ledger=null;let control=initialControl(),revision=0;const sending=new Set(),polling=new Map(),outbound=new Set();let closing=false;
- const tester=createProviderConnectionTester({keyPools:keyPool,fetchImpl:catalogFetch,cooldownMs:0});
+ // Tester koneksi boleh dipakai bersama server (keyConnection) supaya status
+ // baca memakai hasil verifikasi terakhir tanpa fetch ulang; kalau tidak
+ // diberikan, engine memakai tester sendiri (cooldown 0).
+ const tester=connectionTester??createProviderConnectionTester({keyPools:keyPool,fetchImpl:catalogFetch,cooldownMs:0});
  const catalogs=new Map();
  async function channelModels(key,fresh=false){
   const cached=catalogs.get(key.id);
   if(cached?.pending)return cached.pending;
   if(!fresh&&cached&&Date.now()-cached.checked<30000)return cached.models;
-  const pending=tester.test({keyId:key.id}).then(result=>result.matchingVideoModels??[],()=>[]);
+  const pending=tester.test({keyId:key.id}).then(result=>result.matchingVideoModels??[],e=>{
+   // Dalam jendela cooldown tester bersama: pakai hasil verifikasi terakhir
+   // (dari tambah key / Periksa Koneksi) daripada mengembalikan kosong.
+   if(e?.code==='KEY_CHECK_COOLDOWN'){const c=tester.cached?.(key.id);if(c)return c.matchingVideoModels??[];}
+   return [];
+  });
   catalogs.set(key.id,{pending});
   const models=await pending;catalogs.set(key.id,{models,checked:Date.now()});return models;
  }
@@ -56,8 +58,8 @@ export function createAiideVideoEngine({root,keyPool,creditLedger=null,fetchImpl
  const ready=()=>{if(!initialized)throw bad('AIIDE_NOT_INITIALIZED',503);};
  const find=id=>{if(!jobId.test(id||''))throw bad('AIIDE_JOB_NOT_FOUND',404);const j=jobs.find(x=>x.id===id);if(!j)throw bad('AIIDE_JOB_NOT_FOUND',404);return j;};
  async function save(){if(ledger){ledger.write(jobs,{control,revision});return;}const tmp=join(folder,`.aiide-${randomBytes(8).toString('hex')}.tmp`);await writeFile(tmp,JSON.stringify({version:1,jobs,control,revision}),{flag:'wx',mode:0o600});await rename(tmp,index);}
- async function adapter(j){const provider=providerOf(j);const secret=await keyPool.getForInternalTask(j.keyId,'video',provider);if(provider!=='aiide')return channelAdapter(provider,secret,channelFetch);return createAiideVideoAdapter({apiKey:secret,modelId:j.source==='imported'?null:j.model||null,fetchImpl,networkAllowed:enabled||!!activation||readOnlyEnabled});}
- async function accounts(){const pool=await keyPool.list();return pool.pools.find(p=>p.id==='video')?.keys.filter(k=>k.provider==='aiide'&&k.enabled)||[];}
+ async function adapter(j){const provider=providerOf(j);const secret=await keyPool.getForInternalTask(j.keyId,'video',provider);return channelAdapter(provider,secret,channelFetch);}
+ async function accounts(){const pool=await keyPool.list();return pool.pools.find(p=>p.id==='video')?.keys.filter(k=>k.enabled)||[];}
  const dailyCap=key=>key?.dailyLimit===null?null:maxDaily;
  const usedToday=()=>jobs.filter(j=>j.source!=='imported'&&j.createdAt.slice(0,10)===clock()).length;
  function checkDispatch(key,hash){
@@ -120,8 +122,11 @@ export function createAiideVideoEngine({root,keyPool,creditLedger=null,fetchImpl
   try{
    const rawHost=new URL(url).hostname.toLowerCase();j.resultHost=rawHost;
    const provider=providerOf(j);
-   const hosts=provider==='aiide'?mediaHosts:[...(provider==='hubmodel'?[new URL(origins.hubmodel).hostname]:[]),...(channelMediaHosts[provider]??[])];
-   const transport=provider==='aiide'?fetchImpl:channelFetch;
+   // Host hasil yang diizinkan: origin provider channel + host tambahan
+   // per provider (channelMediaHosts). Job AIIDE lama tidak bisa lagi
+   // diunduh (tidak ada adapter) — lihat check().
+   const hosts=[new URL(origins[provider]).hostname,...(channelMediaHosts[provider]??[])];
+   const transport=channelFetch;
    let r;
    {
     const safe=approvedAiideResultUrl(url,hosts);
@@ -155,13 +160,8 @@ export function createAiideVideoEngine({root,keyPool,creditLedger=null,fetchImpl
    reserved=await keyPool.reserveForInternalDispatch('video',provider,{authorize:async key=>{
     // Model yang sakelar admin-nya OFF tidak dipakai dispatch (§5.3).
     if(!modelEnabled(control.routes[provider],j.model))throw bad('AIIDE_MODEL_NOT_AVAILABLE',409);
-    if(provider==='aiide'){
-     if(activation)await activation.authorize(key.id,j.model);
-     if(managed&&key.dailyLimit!==null&&jobs.filter(x=>x.sentAt?.slice(0,10)===clock()&&providerOf(x)==='aiide').length>=maxDaily)throw bad('AIIDE_ONE_JOB_PER_DAY',429);
-    }else{
-     const verified=await channelModels(key,true);
-     if(!verified.includes(j.model))throw bad('AIIDE_MODEL_NOT_AVAILABLE',409);
-    }
+    const verified=await channelModels(key,true);
+    if(!verified.includes(j.model))throw bad('AIIDE_MODEL_NOT_AVAILABLE',409);
    }});
   }catch(e){releaseWaiting(j);if(!managed)jobs.splice(jobs.indexOf(j),1);j.status='failed';j.errorCode=e.code??'VIDEO_PREFLIGHT_FAILED';await save();creditLedger?.release(j.id);if(!managed)throw e;return;}
   j.sentAt=new Date().toISOString();j.keyId=reserved.keyId;j.status='submission_unknown';delete j.input;
@@ -169,7 +169,7 @@ export function createAiideVideoEngine({root,keyPool,creditLedger=null,fetchImpl
   sending.add(j.id);
   return async()=>{
   try{
-   const a=provider==='aiide'?createAiideVideoAdapter({apiKey:reserved.secret,fetchImpl,networkAllowed:enabled||!!activation}):channelAdapter(provider,reserved.secret,channelFetch);
+   const a=channelAdapter(provider,reserved.secret,channelFetch);
    const r=await a.submit(plan);j.providerTaskId=r.providerTaskId;j.status='submitted';j.errorCode=null;
   }catch(e){j.errorCode='AIIDE_SUBMISSION_UNKNOWN';j.feedback=e.feedback??null;j.httpStatus=Number.isInteger(e.status)&&e.status>=400&&e.status<=599?e.status:null;}finally{sending.delete(j.id);}
   j.updatedAt=new Date().toISOString();await save();
@@ -229,14 +229,8 @@ export function createAiideVideoEngine({root,keyPool,creditLedger=null,fetchImpl
    for(const r of eligible){
     const key=await keyPool.preview('video',r.id);if(!key.selected)continue;
     const live=await channelModels(key.selected);
-    // AIIDE: hanya model rute default (2.5) — model AIIDE lain beda
-    // keluarga, jangan jadi fallback diam-diam. Provider lain: coba
-    // model yang ON sesuai urutan profil (routedModelId = yang pertama).
-    const candidates=r.id==='aiide'
-      ?[routedModelId(r.id)].filter((id)=>modelEnabled(r,id)&&live.includes(id))
-      :enabledRouteModels(r.id,r).filter((id)=>live.includes(id));
+    const candidates=enabledRouteModels(r.id,r).filter((id)=>live.includes(id));
     for(const model of candidates){
-     if(r.id==='aiide'&&activation&&!(await activation.status()).models.includes(model))continue;
      try{return compileVideo({...input,model},resolver,options);}catch(e){last=e;}
     }
    }
@@ -249,7 +243,7 @@ export function createAiideVideoEngine({root,keyPool,creditLedger=null,fetchImpl
    if(next.routes[input.provider].enabled){
     const key=(await keyPool.preview('video',input.provider)).selected;
     if(!key)throw bad('AIIDE_NO_ACTIVE_KEY',409);
-    if(input.provider!=='aiide'&&!(await channelModels(key,true)).length)throw bad('AIIDE_MODEL_NOT_AVAILABLE',409);
+    if(!(await channelModels(key,true)).length)throw bad('AIIDE_MODEL_NOT_AVAILABLE',409);
    }
    control=next;revision++;await save();return this.control();
   });},
@@ -271,7 +265,7 @@ export function createAiideVideoEngine({root,keyPool,creditLedger=null,fetchImpl
    releaseWaiting(j);j.status='cancelled';j.updatedAt=new Date().toISOString();await save();creditLedger?.release(j.id);return pub(j);
   });},
   async pump(){
-   if(!managed||closing||(!enabled&&!activation))return;
+   if(!managed||closing||(!enabled&&!online))return;
    const active=[];
    for(const id of jobs.filter(x=>x.status==='waiting').map(j=>j.id)){
     await serial(async()=>{
@@ -287,29 +281,17 @@ export function createAiideVideoEngine({root,keyPool,creditLedger=null,fetchImpl
   creditJob(id){const job=jobs.find(j=>j.id===id);return job?{released:job.released===true,state:sending.has(id)?'sending':job.status,taskId:job.providerTaskId}:null;},
   pendingIds(){return jobs.filter(j=>j.providerTaskId&&['submitted','queued','running','download_pending'].includes(j.status)&&Date.now()>=(j.retryAt??0)).map(j=>j.id);},
   motionJobs(projectId){ready();return jobs.filter(j=>j.projectId===projectId&&['motion_camera','motion_reference'].includes(j.source)).slice(-30).reverse().map(pub);},
-  async list(owner=null){ready();const pool=await keyPool.preview('video','aiide');const keys=await accounts();const readiness=activation?await activation.status():null;return {provider:'aiide',enabled:readiness?readiness.ready:enabled,readOnlyEnabled,capabilityVerified,credentialVerified:readiness?.ready||false,activationState:readiness?.state||'manual',availableModels:readiness?.models||[],autoActivation:!!activation,configured:keys.length>0,maxDaily:dailyCap(pool.selected),usedToday:usedToday(),autoRetry:false,costEstimate:'provider_quote_required',modelCompatibility:'AIIDE public contracts 2026-11-08; local tests only, live account unverified',availableAccounts:keys.map(k=>({id:k.id,label:k.label})),managed,occupied:jobs.filter(j=>ownerOf(j)===(owner??'local-admin')&&openJob(j)).length,jobs:[...new Set([...jobs.filter(j=>(!owner||ownerOf(j)===owner)&&openJob(j)),...jobs.filter(j=>!owner||ownerOf(j)===owner).slice(-30)])].sort((a,b)=>b.createdAt.localeCompare(a.createdAt)).map(pub)};},
-  // Import a task already created on AIIDE. Only GET status and GET media; no billable POST.
-  async importTask({providerTaskId,keyId}={},projectId=null){ready();if(!readOnlyEnabled)throw bad('AIIDE_READ_ONLY_IMPORT_DISABLED',403);
-   if(typeof providerTaskId!=='string'||!importedTaskId.test(providerTaskId))throw bad('AIIDE_TASK_ID_INVALID',422);
-   return serial(async()=>{
-    const existing=jobs.find(j=>providerOf(j)==='aiide'&&j.providerTaskId===providerTaskId);if(existing)return pub(existing);
-    if(!managed&&jobs.length>=500)throw bad('AIIDE_HISTORY_FULL',409);
-    const candidates=await accounts();const selected=keyId?candidates.find(k=>k.id===keyId):(candidates.length===1?candidates[0]:null);
-    if(!selected)throw bad(candidates.length>1?'AIIDE_SELECT_MATCHING_ACCOUNT':'AIIDE_ACCOUNT_NOT_AVAILABLE',409);
-    const secret=await keyPool.getForInternalTask(selected.id,'video','aiide');
-    const a=createAiideVideoAdapter({apiKey:secret,fetchImpl,networkAllowed:true});
-    // Verify visibility with the selected account before registering this task.
-    const result=await a.getStatus(providerTaskId);
-    const now=new Date().toISOString();const j={id:randomBytes(12).toString('hex'),model:'Video yang sudah ada',source:'imported',projectId,providerTaskId,keyId:selected.id,createdAt:now,updatedAt:now,status:result.state==='succeeded'?'download_pending':result.state,errorCode:result.errorCode||null};
-    jobs.push(j);await save();
-    if(result.state==='succeeded'){if(result.videoUrl)return download(j,result.videoUrl);j.errorCode='AIIDE_NO_VIDEO_URL';await save();}
-    return pub(j);
-   });
-  },
+  async list(owner=null){ready();const keys=await accounts();
+   // Model yang tersedia = gabungan katalog live semua key video aktif
+   // (cache 30 dtk di channelModels). Tanpa key -> tidak ada model.
+   const catalogs=await Promise.all(keys.map(k=>channelModels(k)));
+   const availableModels=[...new Set(catalogs.flat())];
+   const activationState=!keys.length?'no_available_key':!availableModels.length?'catalog_not_supported':'manual';
+   return {provider:'video',enabled:enabled||(online&&availableModels.length>0),capabilityVerified,credentialVerified:availableModels.length>0,activationState,availableModels,autoActivation:false,configured:keys.length>0,maxDaily:dailyCap(keys[0]??null),usedToday:usedToday(),autoRetry:false,costEstimate:'provider_quote_required',modelCompatibility:'Managed channel contracts (Hubmodel, 888API); live account unverified',availableAccounts:keys.map(k=>({id:k.id,label:k.label})),managed,occupied:jobs.filter(j=>ownerOf(j)===(owner??'local-admin')&&openJob(j)).length,jobs:[...new Set([...jobs.filter(j=>(!owner||ownerOf(j)===owner)&&openJob(j)),...jobs.filter(j=>!owner||ownerOf(j)===owner).slice(-30)])].sort((a,b)=>b.createdAt.localeCompare(a.createdAt)).map(pub)};},
   async submit({input,consent,expectedRequestHash,expectedQuote,actionId}={},projectId=null,source='local_generation',ownerId='local-admin'){
    ready();if(!['local_generation','motion_camera','motion_reference','workflow'].includes(source))throw bad('AIIDE_SOURCE_INVALID');
-   if(!enabled&&!activation)throw bad('AIIDE_VIDEO_DISABLED',403);
-   if(!activation&&!capabilityVerified)throw bad('AIIDE_MODEL_PROFILE_UNVERIFIED',403);
+   if(!enabled&&!online)throw bad('AIIDE_VIDEO_DISABLED',403);
+   if(!online&&!capabilityVerified)throw bad('AIIDE_MODEL_PROFILE_UNVERIFIED',403);
    if(consent!=='I_ACCEPT_PROVIDER_CHARGES')throw bad('AIIDE_COST_CONSENT_REQUIRED',403);
    if(actionId!=null&&!/^[a-zA-Z0-9_-]{16,80}$/.test(actionId))throw bad('VIDEO_ACTION_INVALID');
    const intentHash=createHash('sha256').update(JSON.stringify([input?.model,input?.mode,input?.prompt,input?.promptLanguage??'id',input?.resolution,input?.ratio,input?.duration,input?.generateAudio,input?.watermark,input?.draft,input?.seed,input?.assets?.map(r=>[r.assetId,r.role])])).digest('hex');
@@ -328,7 +310,6 @@ export function createAiideVideoEngine({root,keyPool,creditLedger=null,fetchImpl
     const clipKey=createHash('sha256').update(JSON.stringify([ownerId,projectId,plan.input.prompt,plan.input.duration,plan.input.assets.map(r=>[r.assetId,r.role])])).digest('hex');
     if(expectedQuote!==undefined&&route.quote!==expectedQuote)throw bad('VIDEO_QUOTE_CHANGED',409);
     if(managed&&(!route.enabled||(control.mode==='manual'&&provider!==control.manual)))throw bad('VIDEO_ROUTE_DISABLED',409);
-    if(!managed&&provider!=='aiide')throw bad('VIDEO_ROUTE_DISABLED',409);
     const {selected}=await keyPool.preview('video',provider);if(!selected)throw bad('AIIDE_NO_ACTIVE_KEY',409);
     if(!managed)checkDispatch(selected,plan.requestHash);
     if(managed){
@@ -352,7 +333,7 @@ export function createAiideVideoEngine({root,keyPool,creditLedger=null,fetchImpl
     return pub(j);
    });
   },
-  async check(id){ready();if(closing||(!enabled&&!activation&&!readOnlyEnabled))throw bad('AIIDE_STATUS_CHECK_DISABLED',403);
+  async check(id){ready();if(closing||(!enabled&&!online))throw bad('AIIDE_STATUS_CHECK_DISABLED',403);
    if(polling.has(id))return polling.get(id);
    const poll=async()=>{
    const j=find(id);if(j.status==='submission_unknown')throw bad('AIIDE_MANUAL_RECONCILIATION_REQUIRED',409);

@@ -263,7 +263,7 @@ export function validateWorkflow(v) {
     name: txt(r.name, 180),
     sha256: txt(r.sha256, 64),
   }));
-  d.qcSource = ["operator", "aiide"].includes(d.qcSource) ? d.qcSource : null;
+  d.qcSource = ["operator", "aiide", "studio"].includes(d.qcSource) ? d.qcSource : null;
   return Object.fromEntries(
     [
       "workflowVersion",

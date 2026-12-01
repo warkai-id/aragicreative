@@ -15,7 +15,7 @@ test("image capability uses image-only catalog on Creative key, refuses revoked/
   });
   const key = await pools.add({
     group: "creative",
-    provider: "aiide",
+    provider: "888api",
     label: "Image-only fixture",
     secret: "studio-capabilities-fixture-not-real",
     dailyLimit: 2,
@@ -72,18 +72,18 @@ test("Router A: tanpa key Creative, memakai key Video provider aktif", async (t)
   const pools = await fixturePools(t);
   const key = await pools.add({
     group: "video",
-    provider: "aiide",
+    provider: "888api",
     label: "Video-only fixture",
     secret: "router-a-video-only-fixture-not-real",
     dailyLimit: 5,
   });
   const cap = createStudioCapabilities({
     keyPools: pools,
-    fetchImpl: catalogFetch({ "www.aiide.com": ["gpt-image-2"] }),
-    routeProviders: () => ["aiide"],
+    fetchImpl: catalogFetch({ "888api.xin": ["gpt-image-2"] }),
+    routeProviders: () => ["888api"],
   });
   const status = await cap.status();
-  assert.equal(status.provider, "aiide");
+  assert.equal(status.provider, "888api");
   assert.equal(status.group, "video");
   assert.deepEqual(status.models, ["gpt-image-2"]);
   assert.equal((await cap.select({ service: "image" })).id, key.id);
@@ -100,25 +100,25 @@ test("Router A: provider aktif tanpa model gambar jatuh ke provider berikut yang
   });
   const aiideKey = await pools.add({
     group: "creative",
-    provider: "aiide",
-    label: "AIIDE creative fixture",
-    secret: "router-a-aiide-fixture-not-real",
+    provider: "888api",
+    label: "888API creative fixture",
+    secret: "router-a-888api-fixture-not-real",
     dailyLimit: 5,
   });
   const cap = createStudioCapabilities({
     keyPools: pools,
     fetchImpl: catalogFetch({
       "huatianli.cc": ["deepseek-chat", "Seedance2.5 · 720P（全参考）"],
-      "www.aiide.com": ["gpt-image-2"],
+      "888api.xin": ["gpt-image-2"],
     }),
-    routeProviders: () => ["hubmodel", "aiide"],
+    routeProviders: () => ["hubmodel", "888api"],
   });
-  // Gambar: Hubmodel tidak punya model gambar -> jatuh ke AIIDE.
+  // Gambar: Hubmodel tidak punya model gambar -> jatuh ke 888API.
   const image = await cap.status();
-  assert.equal(image.provider, "aiide");
+  assert.equal(image.provider, "888api");
   assert.deepEqual(image.models, ["gpt-image-2"]);
   assert.equal((await cap.select({ service: "image" })).id, aiideKey.id);
-  // LLM: Hubmodel punya deepseek-chat -> tetap Hubmodel, bukan AIIDE.
+  // LLM: Hubmodel punya deepseek-chat -> tetap Hubmodel, bukan 888API.
   const llm = await cap.status({ service: "llm" });
   assert.equal(llm.provider, "hubmodel");
   assert.deepEqual(llm.models, []);
@@ -127,7 +127,7 @@ test("Router A: provider aktif tanpa model gambar jatuh ke provider berikut yang
   await cap.authorize(hubKey, "deepseek-chat", { service: "llm" });
 });
 
-test("Router A: tidak ada provider bermodel -> no_available_key, bukan diam-diam AIIDE", async (t) => {
+test("Router A: tidak ada provider bermodel -> no_available_key, bukan fallback diam-diam", async (t) => {
   const pools = await fixturePools(t);
   await pools.add({
     group: "video",
@@ -141,7 +141,7 @@ test("Router A: tidak ada provider bermodel -> no_available_key, bukan diam-diam
     fetchImpl: catalogFetch({
       "huatianli.cc": ["Seedance2.5 · 720P（全参考）"],
     }),
-    routeProviders: () => ["hubmodel", "aiide"],
+    routeProviders: () => ["hubmodel", "888api"],
   });
   const image = await cap.status();
   assert.equal(image.configured, false);
@@ -150,27 +150,19 @@ test("Router A: tidak ada provider bermodel -> no_available_key, bukan diam-diam
   assert.equal(await cap.select({ service: "image" }), null);
 });
 
-test("Routing per-key: provider rute tanpa key jatuh kembali ke aiide (default lama)", async (t) => {
+test("Routing per-key: provider rute tanpa key -> no_available_key, tanpa fallback diam-diam", async (t) => {
   const pools = await fixturePools(t);
-  const aiideKey = await pools.add({
-    group: "video",
-    provider: "aiide",
-    label: "AIIDE video fixture",
-    secret: "router-a-aiide-fallback-fixture-not-real",
-    dailyLimit: 5,
-  });
-  // Konsol baru: manual default 888api, tanpa key 888api — hanya ada key aiide.
-  // Layanan gambar tidak boleh mati hanya karena provider rute video tidak
-  // punya key/model gambar.
+  // Konsol baru: manual default 888api, tanpa key 888api — tidak ada key
+  // video sama sekali. Layanan gambar jujur Nonaktif (no_available_key),
+  // bukan jatuh ke provider lain yang tidak aktif.
   const cap = createStudioCapabilities({
     keyPools: pools,
-    fetchImpl: catalogFetch({
-      "www.aiide.com": ["gpt-image-2"],
-    }),
+    fetchImpl: catalogFetch({}),
     routeProviders: () => ["888api"],
   });
   const image = await cap.status();
-  assert.equal(image.provider, "aiide");
-  assert.deepEqual(image.models, ["gpt-image-2"]);
-  assert.equal((await cap.select({ service: "image" })).id, aiideKey.id);
+  assert.equal(image.configured, false);
+  assert.equal(image.state, "no_available_key");
+  assert.equal(image.provider, null);
+  assert.equal(await cap.select({ service: "image" }), null);
 });

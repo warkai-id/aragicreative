@@ -62,7 +62,7 @@ async function run({ model, capabilities, pools, fetchImpl, credit = {} }) {
     operation: "analyse",
     model,
     keyPools: pools,
-    activation: { async status() { return { ready: true }; } },
+    online: true,
     creativeCapabilities: capabilities,
     fetchImpl,
     consent: "I_ACCEPT_PROVIDER_CHARGES",
@@ -104,7 +104,7 @@ test("Router A: model bukan LLM ditolak", async () => {
   await assert.rejects(
     run({
       model: "gpt-image-2",
-      capabilities: stubCapabilities({ provider: "aiide", keyId, catalogModels: ["gpt-image-2"] }),
+      capabilities: stubCapabilities({ provider: "hubmodel", keyId, catalogModels: ["gpt-image-2"] }),
       pools: stubPools(keyId),
       fetchImpl: async () => { throw new Error("must not fetch"); },
     }),

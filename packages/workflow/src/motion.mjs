@@ -38,10 +38,16 @@ export function compileMotion(prompt, value, settings, resolve) {
     bad("MOTION_PROMPT_INVALID");
   const image = resolve(s.imageId);
   if (!image || image.kind !== "image") bad("MOTION_CHARACTER_IMAGE_REQUIRED");
+  // Gerak Kamera dulu memakai mode AIIDE `image_to_video` + peran
+  // `first_frame`. Sejak AIIDE dihapus (1 Des 2026), gambar awal dikirim
+  // sebagai `reference_image` lewat mode `reference` channel
+  // (Hubmodel/888API) — promptnya sudah meminta gambar dipakai sebagai
+  // komposisi awal + referensi identitas, jadi perilakunya dekat; bedanya
+  // provider tidak lagi menerima first frame eksak.
   const assets = [
     {
       assetId: image.id,
-      role: s.mode === "camera" ? "first_frame" : "reference_image",
+      role: "reference_image",
     },
   ];
   let direction;
@@ -69,7 +75,7 @@ export function compileMotion(prompt, value, settings, resolve) {
   if (compiled.length > 4000) bad("MOTION_PROMPT_TOO_LONG");
   return {
     model: settings.model,
-    mode: s.mode === "camera" ? "image_to_video" : "reference",
+    mode: "reference",
     prompt: compiled,
     duration: settings.duration,
     ratio: settings.ratio,

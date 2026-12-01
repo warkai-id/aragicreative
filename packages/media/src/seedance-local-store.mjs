@@ -4,7 +4,7 @@ import {mkdir,readFile,writeFile,rename,open,lstat,rm} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
 import {randomBytes,createHash} from 'node:crypto';
 import {compileSeedanceRequest} from '../../providers/src/seedance.mjs';
-import {compileAiideRequest,validateProviderReference} from '../../providers/src/aiide-video-plan.mjs';
+import {validateProviderReference} from '../../providers/src/video-routes.mjs';
 import {execFile} from 'node:child_process';
 import {promisify} from 'node:util';
 const exec=promisify(execFile);

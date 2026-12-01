@@ -1,10 +1,9 @@
 import { createHash } from "node:crypto";
-import { AIIDE_MODELS } from "../../packages/providers/src/aiide-video-plan.mjs";
 import { profiles } from "../../packages/providers/src/video-routes.mjs";
 
 // Ratios currently supported by the CP002 clean-video renderer.
 const renderRatios = ["16:9", "9:16", "4:3", "1:1", "21:9", "48:9"];
-const models = [...profiles, ...AIIDE_MODELS];
+const models = [...profiles];
 export function previzTargets() {
   return models
     .filter(
