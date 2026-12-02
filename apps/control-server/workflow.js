@@ -1508,7 +1508,9 @@
               prior.job?.status || prior.status,
             );
         const quote=await api('/api/video/preview',{method:'POST',body:inputFor(c)});
-        window.aragiCredits?.quoted('wf-send',quote.quote);
+        // Estimasi live dari preview (D1–D4); fallback plafon (D6).
+        const liveEstimate=quote.estimate??null;
+        window.aragiCredits?.quoted('wf-send',liveEstimate??quote.quote,liveEstimate!=null);
         if (
           !confirm(
             (newTake ? "Buat take baru untuk " : "Kirim SATU clip ") +
@@ -1517,7 +1519,7 @@
               c.duration +
               " detik, " +
               c.shots.length +
-              " shot)" + (quote.quote?" · maks. Rp"+quote.quote.toLocaleString("id-ID"):"") + "?",
+              " shot)" + (liveEstimate!=null?" · Rp"+liveEstimate.toLocaleString("id-ID"):quote.quote?" · maks. Rp"+quote.quote.toLocaleString("id-ID"):"") + "?",
           )
         )
           return;
@@ -1529,7 +1531,7 @@
               shotId: c.shots[0].id,
               token: uid(),
               newTake,
-              settings:{...settings,expectedRequestHash:quote.requestHash,expectedQuote:quote.quote},
+              settings:{...settings,expectedRequestHash:quote.requestHash,expectedQuote:liveEstimate??quote.quote},
               consent: "I_ACCEPT_PROVIDER_CHARGES",
             },
           }),

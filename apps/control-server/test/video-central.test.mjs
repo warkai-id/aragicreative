@@ -192,7 +192,9 @@ test("central HTTP queue with two operators, duplicate tabs, durable FIFO, scope
       input: {...input(prompt),model:videoOffer.model},
       consent,
       actionId,
-      expectedQuote:15000,
+      // Harga live (2 Des 2026): lite 10 dtk flat Rp9.597 — bukan plafon
+      // route Rp15.000. Submit menolak expectedQuote != estimasi server.
+      expectedQuote:9597,
       ownerId: "forged",
     });
   assert.equal((await submit(a,"Unfunded","action-before-funding")).data.error,"CREDIT_INSUFFICIENT");
@@ -208,7 +210,7 @@ test("central HTTP queue with two operators, duplicate tabs, durable FIFO, scope
   assert.equal(tab1.status, 201);
   assert.equal(tab1.data.job.id, tab2.data.job.id);
   const jid = tab1.data.job.id;
-  assert.equal((await a("/api/credits/me")).data.held,15000);
+  assert.equal((await a("/api/credits/me")).data.held,9597);
   assert.equal((await b("/api/credits/me")).data.held,0);
   const b1 = (await submit(b, "Shot B", "action-b000000000001")).data.job;
   const a2 = (await submit(a, "Shot A2", "action-a000000000002")).data.job;
@@ -291,7 +293,10 @@ test("central HTTP queue with two operators, duplicate tabs, durable FIFO, scope
     (await admin("/api/video-control")).data.routes.find(
       (r) => r.id === "888api",
     ).credit,
-    60000,
+    // Kredit route berkurang sebesar estimasi yang dicadangkan per job
+    // (lite 10 dtk Rp9.597): 90000 - 9597 - 9597 = 70806; pembatalan
+    // mengembalikan cadangan job yang dibatalkan (bukan plafon Rp15.000).
+    70806,
   );
   await app.aiideVideo.check(b1.id);
   ambiguous = true;
@@ -323,7 +328,9 @@ test("central HTTP queue with two operators, duplicate tabs, durable FIFO, scope
     (await admin("/api/video-control")).data.routes.find(
       (r) => r.id === "888api",
     ).credit,
-    60000,
+    // Job "Uncertain shot" dicadangkan Rp9.597 lalu dikembalikan saat
+    // gagal (reconcile) — saldo kembali 70806 seperti sebelum job itu.
+    70806,
   );
 });
 

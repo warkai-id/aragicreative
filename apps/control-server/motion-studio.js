@@ -400,12 +400,15 @@
           method: "POST",
           body: request,
         });
-      window.aragiCredits?.quoted("motion-generate",preview.quote);
+      // Estimasi live dari preview (D1–D4); fallback plafon bila preview
+      // belum mengembalikan estimasi (D6).
+      const liveEstimate=preview.estimate??null;
+      window.aragiCredits?.quoted("motion-generate",liveEstimate??preview.quote,liveEstimate!=null);
       if (preview.missingReferences.length)
         throw Error("MOTION_PUBLIC_REFERENCES_REQUIRED");
       if (
         !confirm(
-          "Hasilkan satu klip gerak · tahan hingga Rp"+Number(preview.quote).toLocaleString("id-ID")+"?",
+          "Hasilkan satu klip gerak · "+(liveEstimate!=null?"tahan Rp"+liveEstimate.toLocaleString("id-ID"):"tahan hingga Rp"+Number(preview.quote).toLocaleString("id-ID"))+"?",
         )
       )
         return;
@@ -414,7 +417,7 @@
         body: {
           ...request,
           expectedRequestHash: preview.requestHash,
-          expectedQuote: preview.quote,
+          expectedQuote: liveEstimate??preview.quote,
           consent: "I_ACCEPT_PROVIDER_CHARGES",
         },
       });

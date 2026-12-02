@@ -1,5 +1,5 @@
 import {referenceDelivery} from './reference-delivery.mjs';
-import {operatorView,researchPrice,IDR_PER_CNY} from './operator-view.mjs';
+import {operatorView,researchPrice,researchVideoEstimate,researchRouteMinEstimate,IDR_PER_CNY} from './operator-view.mjs';
 import {warkaiBridge} from './warkai-previz.mjs';
 import {previzTargets,planPreviz} from './previz-plan.mjs';
 import {productionAccounts} from './production-accounts.mjs';
@@ -129,7 +129,16 @@ export function createLocalConsole({googleAuth=createGoogleAuth(),host='127.0.0.
 
     const visibility=member?{availableAccounts:[]}:{};
     if(!managedVideo)return {...data,...visibility,serverPolling:true};
-    const routes=policy.routes.filter(r=>r.enabled&&r.contractReady&&(policy.mode==='auto'||r.id===policy.manual)&&r.credit>=r.quote)
+    const routes=policy.routes.filter(r=>{
+      if(!r.enabled||!r.contractReady||(policy.mode!=='auto'&&r.id!==policy.manual))return false;
+      // Gerbang status memakai estimasi live (D4, amendemen audit 2 Des
+      // 2026): route tampil selama kredit cukup untuk klip termurahnya
+      // (min researchPrice model-model route pada durasi minimum), bukan
+      // selama kredit cukup untuk plafon. Bila tidak ada estimasi yang
+      // bisa dihitung, route tetap tampil — pemeriksaan akhir di submit.
+      const minEstimate=researchRouteMinEstimate(r.id,r);
+      return minEstimate===null||r.credit>=minEstimate;
+    })
       .sort((a,b)=>a.priority-b.priority);
     const ids=await Promise.all(routes.map(r=>aiideVideo.channelModelIds(r.id)));
     const availableModels=ids.flat();
@@ -219,13 +228,21 @@ export function createLocalConsole({googleAuth=createGoogleAuth(),host='127.0.0.
   }
   const image=await images.status(project);
   for(const m of image.models.filter(m=>image.enabled&&image.availableModels.includes(m.id))){
-   list.push({studio:'image',model:m.id,cap:quote('image',image.provider,m.id)?.cap??null,maxImages:m.maxReferences,size:m.sizes.join(' / ')});
+   // Estimasi gambar = tarif per-job yang tercatat (rate cap admin, dari
+   // dokumen provider: Hubmodel ¥0,2 ≈ Rp548, 888API ¥0,05 ≈ Rp137).
+   // Tidak ada plafon terpisah untuk gambar — yang ditahan persis tarif
+   // per-job ini, jadi estimate === cap (lihat /api/credits/estimate).
+   const imageRate=quote('image',image.provider,m.id);
+   list.push({studio:'image',model:m.id,cap:imageRate?.cap??null,estimate:imageRate?.cap??null,maxImages:m.maxReferences,size:m.sizes.join(' / ')});
   }
   {
    const creative=managedVideo?await studioCapabilities.status({service:'llm'}):null;
    if(creative){
    const available=creative.catalogModels??[];
-   for(const r of rates.filter(r=>r.studio==='workflow'&&r.provider===creative.provider&&available.includes(r.model)))list.push({studio:'workflow',model:r.model,cap:r.cap});
+   // Estimasi LLM = tarif per panggilan yang tercatat (rate cap admin,
+   // bermeter total_tokens saat settle) — sama seperti gambar,
+   // estimate === cap.
+   for(const r of rates.filter(r=>r.studio==='workflow'&&r.provider===creative.provider&&available.includes(r.model)))list.push({studio:'workflow',model:r.model,cap:r.cap,estimate:r.cap});
    }
   }
   list.push({studio:'previz',cap:0});
@@ -379,9 +396,18 @@ export function createLocalConsole({googleAuth=createGoogleAuth(),host='127.0.0.
      if(req.method==='POST'&&p==='/api/credits/estimate'){
        const body=await readJson(16000);
        let spec;
-       if(['image','workflow'].includes(body.studio)&&typeof body.model==='string'){const creative=await studioCapabilities.status({service:body.studio});spec={studio:body.studio,provider:creative.provider,model:body.model};}
+       // Workflow LLM dilayani service 'llm' (HANYA Hubmodel) — status()
+       // dengan service 'workflow' tidak pernah memilih key (select() hanya
+       // mengenal 'image'/'llm'), jadi tanpa pemetaan ini estimasi workflow
+       // selalu gagal CREDIT_RATE_MISSING dan analisis berbayar tidak bisa
+       // diotorisasi dari UI.
+       if(['image','workflow'].includes(body.studio)&&typeof body.model==='string'){const creative=await studioCapabilities.status({service:body.studio==='workflow'?'llm':body.studio});spec={studio:body.studio,provider:creative.provider,model:body.model};}
        else return fail(422,'CREDIT_INVALID');
-       return send(200,{cap:credits.estimate(spec),available:credits.balance(s.ownerId).available});
+       const cap=credits.estimate(spec);
+       // Estimasi live = tarif per-job yang tercatat (rate cap admin, dari
+       // dokumen provider): gambar/workflow tidak punya plafon terpisah —
+       // yang ditahan persis tarif per-job ini, jadi estimate === cap.
+       return send(200,{cap,estimate:cap,available:credits.balance(s.ownerId).available});
      }
      if(s.role!=='admin'||s.interfaceMode!=='admin')return fail(403,'ADMIN_REQUIRED');
      if(req.method==='GET'&&p==='/api/credits/admin'){
@@ -565,7 +591,7 @@ export function createLocalConsole({googleAuth=createGoogleAuth(),host='127.0.0.
     }
     return send(200,{...catalog,models:all});
    }
-   if(req.method==='POST'&&p==='/api/aiide-video/preview'){const input=await readJson(100000);checkRefs(input);await inspectInput(input);const plan=await aiideVideo.prepare(input,videoAsset);return send(200,{...(operator?{model:plan.model,mode:plan.mode,requestHash:plan.requestHash,missingReferences:plan.missingReferences}:plan),quote:aiideVideo.control().routes.find(r=>r.id===plan.provider)?.quote});}
+   if(req.method==='POST'&&p==='/api/aiide-video/preview'){const input=await readJson(100000);checkRefs(input);await inspectInput(input);const plan=await aiideVideo.prepare(input,videoAsset);return send(200,{...(operator?{model:plan.model,mode:plan.mode,requestHash:plan.requestHash,missingReferences:plan.missingReferences}:plan),quote:aiideVideo.control().routes.find(r=>r.id===plan.provider)?.quote,estimate:researchVideoEstimate(plan.model,plan.input.resolution,plan.input.duration)});}
    if(req.method==='POST'&&p==='/api/aiide-video/test'){const input=await readJson(100000);checkRefs(input);const plan=await aiideVideo.prepare(input,videoAsset);return send(200,{plan,checks:['contract'],outboundRequests:0});}
    if(req.method==='GET'&&p==='/api/aiide-video/drafts'){const projectId=await currentProject(),jobs=seedance.listJobs().filter(j=>(!member&&!j.projectId)||j.projectId===projectId);return send(200,{jobs:jobs.filter(j=>j.provider!=='volcengine'),legacyJobs:jobs.filter(j=>j.provider==='volcengine')});}
    if(req.method==='POST'&&p==='/api/aiide-video/drafts'){const input=await readJson(100000);checkRefs(input);await inspectInput(input);const plan=await aiideVideo.prepare(input,videoAsset);return send(201,await seedance.createJob(plan.input,{provider:plan.provider,projectId:await currentProject()}));}
@@ -582,7 +608,7 @@ export function createLocalConsole({googleAuth=createGoogleAuth(),host='127.0.0.
     const spec=normalizeMotionSpec(body.motionSpec),input=compileMotion(body.prompt,spec,body.settings||{},id=>{const a=seedance.resolveAsset(id);return a&&((!member&&!a.projectId)||a.projectId===projectId)?a:null;});
     for(const ref of input.assets)await seedance.inspectAsset(ref.assetId);
     const plan=await aiideVideo.prepare(input,videoAsset);
-    if(p.endsWith('/preview'))return send(200,{input,requestHash:plan.requestHash,missingReferences:plan.missingReferences,quote:aiideVideo.control().routes.find(r=>r.id===plan.provider)?.quote,projectId,paidCalls:0});
+    if(p.endsWith('/preview'))return send(200,{input,requestHash:plan.requestHash,missingReferences:plan.missingReferences,quote:aiideVideo.control().routes.find(r=>r.id===plan.provider)?.quote,estimate:researchVideoEstimate(plan.model,plan.input.resolution,plan.input.duration),projectId,paidCalls:0});
     if(body.expectedRequestHash!==plan.requestHash)return fail(409,'AIIDE_REQUEST_CHANGED');
     return send(202,{job:await aiideVideo.submit({input,consent:body.consent,expectedQuote:body.expectedQuote,expectedRequestHash:body.expectedRequestHash},projectId,'motion_'+spec.mode,s.ownerId)});
    }

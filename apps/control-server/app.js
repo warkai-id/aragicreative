@@ -483,9 +483,13 @@ $('sd-live').addEventListener('click',async()=>{
    }else submitError=videoText('Lampiran belum siap dikirim. Hubungi admin untuk mengaktifkan akses media studio.','Attachments are not ready. Ask your admin to enable studio media delivery.');
    return;
   }
-  window.aragiCredits?.quoted('sd-live',plan.quote);
-  if(!confirm(videoText('Hasilkan satu video','Generate one video')+(plan.quote?videoText(' · tahan hingga Rp',' · reserve up to Rp')+plan.quote.toLocaleString('id-ID'):'')+'?'))return;
-  const res=await api('/api/video/submit',{method:'POST',body:{input,actionId:videoAction(plan.requestHash),expectedQuote:plan.quote,expectedRequestHash:plan.requestHash,consent:'I_ACCEPT_PROVIDER_CHARGES'}});
+  // Estimasi live dari preview (D1–D4): tombol + dialog memakai estimasi;
+  // bila preview belum mengembalikan estimasi (server lama / tarif belum
+  // ada), kembali ke plafon seperti sebelumnya (D6).
+  const liveEstimate=plan.estimate??null;
+  window.aragiCredits?.quoted('sd-live',liveEstimate??plan.quote,liveEstimate!=null);
+  if(!confirm(videoText('Hasilkan satu video','Generate one video')+(liveEstimate!=null?videoText(' · tahan Rp',' · reserve Rp')+liveEstimate.toLocaleString('id-ID'):plan.quote?videoText(' · tahan hingga Rp',' · reserve up to Rp')+plan.quote.toLocaleString('id-ID'):'')+'?'))return;
+  const res=await api('/api/video/submit',{method:'POST',body:{input,actionId:videoAction(plan.requestHash),expectedQuote:liveEstimate??plan.quote,expectedRequestHash:plan.requestHash,consent:'I_ACCEPT_PROVIDER_CHARGES'}});
   sessionStorage.removeItem('aragi.video.action');sdPollCount=0;sdPollFailures=0;
   sdText('sd-live-status',res.job.status==='submission_unknown'?'Pengiriman belum pasti. Periksa riwayat pekerjaan sebelum mencoba lagi.':'Video sedang dibuat. Hasil akan muncul otomatis di kanan.');
   await sdRenderLiveJobs();

@@ -56,6 +56,10 @@ function defaultRoute(priority) {
     credit: null,
     // Auto-approve (Mode Go-Live): sakelar per-route, default MATI.
     autoApprove: false,
+    // Bentuk payload referensi (D9, 2 Des 2026): 'content' (content array
+    // + role, bawaan) atau 'legacy' (image_refs/video_refs/audio_refs).
+    // Hanya Hubmodel yang memakai nilai ini.
+    payloadShape: "content",
   };
 }
 // Stored control lama bisa berisi rute yang sudah dihapus
@@ -81,6 +85,10 @@ export function normalizeControl(control) {
         kept.priority <= 10
           ? kept.priority
           : index + 1,
+      // Nilai tersimpan yang tidak dikenal kembali ke 'content'.
+      payloadShape: ["content", "legacy"].includes(kept?.payloadShape)
+        ? kept.payloadShape
+        : "content",
     };
   }
   return {
@@ -106,9 +114,15 @@ export function settingsUpdate(current, input) {
     mode,
     manual,
     autoApprove,
+    payloadShape,
     models,
   } = input;
   if (autoApprove !== undefined && typeof autoApprove !== "boolean")
+    throw videoError("VIDEO_ROUTE_INVALID");
+  if (
+    payloadShape !== undefined &&
+    !["content", "legacy"].includes(payloadShape)
+  )
     throw videoError("VIDEO_ROUTE_INVALID");
   // Sakelar On/Off per model: kuncinya harus model provider itu, nilainya
   // {enabled:boolean}. Tanpa models = pertahankan yang tersimpan (klien
@@ -166,6 +180,10 @@ export function settingsUpdate(current, input) {
         quote,
         credit,
         autoApprove: autoApprove ?? currentRoute.autoApprove ?? false,
+        // Klien lama yang tidak mengirim payloadShape tidak boleh
+        // mengubahnya: pertahankan nilai sekarang (pola autoApprove).
+        payloadShape:
+          payloadShape ?? currentRoute.payloadShape ?? "content",
         ...(nextModels !== undefined
           ? { models: nextModels }
           : currentRoute.models !== undefined

@@ -265,6 +265,7 @@ function routeBodyFromSnapshot(provider, modelsOverride) {
     manual: controlSnapshot.manual,
     enabled: route.enabled,
     autoApprove: route.autoApprove === true,
+    payloadShape: route.payloadShape === "legacy" ? "legacy" : "content",
     limit: route.limit,
     priority: route.priority,
     quote: route.quote,
@@ -316,6 +317,9 @@ function paintRoute() {
   $("route-enabled").disabled = !r.contractReady;
   // Auto-approve (Mode Go-Live): sakelar per-route, default MATI.
   $("route-auto-approve").checked = r.autoApprove === true;
+  // Bentuk payload referensi (D9): 'content' bawaan, 'legacy' untuk rollback.
+  $("route-payload-shape").value =
+    r.payloadShape === "legacy" ? "legacy" : "content";
   for (const key of ["limit", "priority", "quote", "credit"])
     $("route-" + key).value = r[key] ?? "";
   $("route-message").textContent = r.contractReady
@@ -411,6 +415,7 @@ $("route-form").onsubmit = async (event) => {
     manual: $("route-manual").value,
     enabled: $("route-enabled").checked,
     autoApprove: $("route-auto-approve").checked,
+    payloadShape: $("route-payload-shape").value,
   };
   for (const key of ["limit", "priority", "quote"])
     body[key] = numeric("route-" + key);

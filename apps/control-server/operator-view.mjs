@@ -1,4 +1,5 @@
 import {createHmac} from 'node:crypto';
+import {modelEnabled} from './video-control.mjs';
 import {EIGHT_API_IMAGE_MODELS} from '../../packages/providers/src/888api-image-plan.mjs';
 import {profiles} from '../../packages/providers/src/video-routes.mjs';
 
@@ -128,4 +129,26 @@ export function researchPrice(id,resolution,seconds=5){
  if(rate==null)return null;
  const s=Math.min(30,Math.max(1,Math.floor(Number(seconds)||5)));
  return Math.round(rate*s*IDR_PER_CNY);
+}
+// Estimasi live satu klip video untuk preview/submit (harga live 2 Des 2026):
+// null bila durasi tidak valid atau tarif model belum ada di tabel harga —
+// pemanggil memakai fallback plafon (D6), bukan memblokir generate.
+export function researchVideoEstimate(model,resolution,seconds){
+ if(!Number.isInteger(seconds)||seconds<1||seconds>30)return null;
+ return researchPrice(model,resolution,seconds);
+}
+// Estimasi minimum satu route: tarif termurah di antara model-model route
+// yang sakelarnya ON, pada durasi minimum masing-masing (D4 amendemen audit
+// Dramasaku 2 Des 2026). Dipakai gerbang status: route tampil selama kredit
+// route cukup untuk klip termurah yang bisa di-generate, bukan selama
+// kredit cukup untuk plafon. null bila tidak satu pun model ON punya tarif
+// di tabel — route tetap tampil, pemeriksaan akhir tetap di submit (D6).
+export function researchRouteMinEstimate(provider,route){
+ let min=null;
+ for(const p of profiles.filter(p=>p.provider===provider)){
+  if(!modelEnabled(route,p.id))continue;
+  const est=researchPrice(p.id,null,p.minDuration);
+  if(est!=null&&(min===null||est<min))min=est;
+ }
+ return min;
 }

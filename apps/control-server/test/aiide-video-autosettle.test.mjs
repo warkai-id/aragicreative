@@ -106,7 +106,7 @@ test('auto-settle: sukses + MP4 terverifikasi -> settle measured, sisa hold dile
   const lot=await hubmodelFunded(h);
   await configure(h,'hubmodel',30000,32260);
   assert.equal((await h.call('/api/credits/me')).data.available,50000);
-  const {id,job}=await runJob(h,submitInput(MODEL_S),30000);
+  const {id,job}=await runJob(h,submitInput(MODEL_S),9597);
   assert.equal(job.status,'ready');
   assert.equal(Math.round(job.mediaDuration),1);
   assert.equal(job.needsSettlement,false);
@@ -139,31 +139,43 @@ test('overrun: biaya aktual > cap -> status overrun + approve admin via settle',
   const h=await harness();
   t.after(h.close);
   const lot=await hubmodelFunded(h);
-  await configure(h,'hubmodel',500,32260);
-  const {id,job}=await runJob(h,submitInput(MODEL_S),500);
-  assert.equal(job.status,'ready');
-  assert.equal(job.needsSettlement,false);
-  const admin=(await h.call('/api/credits/admin')).data;
-  const row=admin.usage.find(u=>u.job===id);
-  assert.equal(row.state,'overrun');
-  assert.equal(row.actual,960);
-  assert.equal(row.charged,null);
+  await configure(h,'hubmodel',30000,32260);
+  // Harga live (2 Des 2026): hold = estimasi S 10 dtk Rp9.597, bukan
+  // plafon route — overrun tidak lagi bisa dipicu lewat plafon rendah
+  // (plafon di bawah estimasi kini ditolak submit), melainkan lewat biaya
+  // aktual di atas estimasi yang ditahan. Settle manual di sini memakai
+  // quantity 30 (30 dtk × ¥0,35 = Rp28.791 > hold Rp9.597).
+  const submit=await h.call('/api/aiide-video/submit','POST',{input:submitInput(MODEL_S),consent:'I_ACCEPT_PROVIDER_CHARGES',expectedQuote:9597});
+  assert.equal(submit.status,201);
+  const id=submit.data.job.id;
+  assert.equal((await h.call('/api/credits/me')).data.held,9597);
+  // Job harus terkirim dulu (bukan 'waiting'): endpoint settle menolak
+  // job yang belum terkirim (CREDIT_NOT_SENT). Satu pump() mengirim job
+  // (status 'submitted') tanpa polling — auto-settle belum berjalan.
+  await h.app.aiideVideo.pump();
+  assert.equal(h.app.aiideVideo.job(id).status,'submitted');
+  const over=await h.call('/api/credits/settle','POST',{job:id,method:'measured',evidence:'task_hub_1',lot:lot.id,quantity:30,unitPrice:'0.35',blockSize:1});
+  assert.equal(over.status,200);
+  assert.equal(over.data.state,'overrun');
+  assert.equal(over.data.actual,28791);
+  assert.equal(over.data.charged,null);
   const me=(await h.call('/api/credits/me')).data;
-  assert.equal(me.held,500);
-  assert.equal(me.available,49500);
+  assert.equal(me.held,9597);
+  assert.equal(me.available,40403);
   // Settle tanpa approve tetap overrun (tidak diam-diam menagih lebih).
-  const keep=await h.call('/api/credits/settle','POST',{job:id,method:'measured',evidence:'task_hub_1',lot:lot.id,quantity:1,unitPrice:'0.35',blockSize:1});
+  const keep=await h.call('/api/credits/settle','POST',{job:id,method:'measured',evidence:'task_hub_1',lot:lot.id,quantity:30,unitPrice:'0.35',blockSize:1});
   assert.equal(keep.status,200);
   assert.equal(keep.data.state,'overrun');
-  assert.equal(keep.data.balance.available,49500);
-  // Admin approve: hanya cap yang dibebankan ke user (selisih beban studio).
-  const approved=await h.call('/api/credits/settle','POST',{job:id,method:'measured',evidence:'task_hub_1',lot:lot.id,quantity:1,unitPrice:'0.35',blockSize:1,approveOverrun:true});
+  assert.equal(keep.data.balance.available,40403);
+  // Admin approve: hanya estimasi yang ditahan yang dibebankan ke user
+  // (selisih beban studio).
+  const approved=await h.call('/api/credits/settle','POST',{job:id,method:'measured',evidence:'task_hub_1',lot:lot.id,quantity:30,unitPrice:'0.35',blockSize:1,approveOverrun:true});
   assert.equal(approved.status,200);
   assert.equal(approved.data.state,'settled');
-  assert.equal(approved.data.charged,500);
-  assert.equal(approved.data.balance.available,49500);
+  assert.equal(approved.data.charged,9597);
+  assert.equal(approved.data.balance.available,40403);
   assert.equal(approved.data.balance.held,0);
-  assert.equal(approved.data.balance.spent,500);
+  assert.equal(approved.data.balance.spent,9597);
 });
 
 test('provider gagal -> release() terpanggil, saldo kembali penuh',async t=>{
@@ -171,11 +183,13 @@ test('provider gagal -> release() terpanggil, saldo kembali penuh',async t=>{
   t.after(h.close);
   await hubmodelFunded(h);
   await configure(h,'hubmodel',30000,32260);
-  const submit=await h.call('/api/aiide-video/submit','POST',{input:submitInput(MODEL_S),consent:'I_ACCEPT_PROVIDER_CHARGES',expectedQuote:30000});
+  const submit=await h.call('/api/aiide-video/submit','POST',{input:submitInput(MODEL_S),consent:'I_ACCEPT_PROVIDER_CHARGES',expectedQuote:9597});
   assert.equal(submit.status,201);
   const id=submit.data.job.id;
-  assert.equal((await h.call('/api/credits/me')).data.held,30000);
-  assert.equal((await h.call('/api/video-control')).data.routes.find(r=>r.id==='hubmodel').credit,2260);
+  assert.equal((await h.call('/api/credits/me')).data.held,9597);
+  // Kredit route berkurang sebesar estimasi yang dicadangkan (Rp9.597),
+  // bukan plafon Rp30.000 — route tetap bisa dipakai job berikut.
+  assert.equal((await h.call('/api/video-control')).data.routes.find(r=>r.id==='hubmodel').credit,22663);
   h.setMode('failed');
   await h.app.aiideVideo.pump();
   const job=await h.app.aiideVideo.check(id);
@@ -200,7 +214,7 @@ test('888API lite flat: sukses -> settle measured per-submit ¥3,5 (Rp9.597), bu
   assert.equal((await h.call('/api/credits/request','POST',{id:'req-qa-50000-888',amount:50000})).status,201);
   assert.equal((await h.call('/api/credits/fund','POST',{owner:'local-admin',kind:'topup',amount:50000,reference:'ACC-qa-50000-888',related:'req-qa-50000-888',lot:lot.id})).status,200);
   await configure(h,'888api',30000,32260);
-  const {id,job}=await runJob(h,submitInput(MODEL_LITE),30000);
+  const {id,job}=await runJob(h,submitInput(MODEL_LITE),9597);
   assert.equal(job.status,'ready');
   assert.equal(job.needsSettlement,false);
   assert.equal(job.settleError,null);

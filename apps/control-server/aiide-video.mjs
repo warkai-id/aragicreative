@@ -12,6 +12,7 @@ import {join,resolve} from 'node:path';
 import {randomBytes,createHash} from 'node:crypto';
 import {isIP} from 'node:net';
 import {compileVideo,channelAdapter,origins,videoError} from '../../packages/providers/src/video-routes.mjs';
+import {researchVideoEstimate,researchRouteMinEstimate} from './operator-view.mjs';
 import {createProviderConnectionTester} from './provider-connection.mjs';
 import {terminal,ownerOf,providerOf,openJob,usesSlot,initialControl,settingsUpdate,routeSummary,queueInfo,modelProvider,normalizeControl,modelEnabled,enabledRouteModels} from './video-control.mjs';
 import {createLocalVideoStore} from '../../packages/media/src/local-store.mjs';
@@ -146,17 +147,33 @@ export function createAiideVideoEngine({root,keyPool,creditLedger=null,online=fa
   j.updatedAt=new Date().toISOString();await save();if(j.status==='ready'){await archive(j);await autoSettle(j);}return pub(j);
  }
  function releaseWaiting(j){
-  if(j.quote){control.routes[providerOf(j)].credit+=j.quote;j.released=true;revision++;}
+  // Refund = jumlah yang dicadangkan saat submit (estimasi live; job lama
+  // sebelum patch ini tidak punya field reserved -> fallback plafon yang
+  // dicadangkan saat itu). Harus sama dengan pengurang di submit supaya
+  // pembukuan kredit route seimbang.
+  if(j.quote){control.routes[providerOf(j)].credit+=(j.reserved??j.quote);j.released=true;revision++;}
   delete j.input;
+ }
+ // Bentuk payload referensi untuk satu route (D9, 2 Des 2026): setting
+ // runtime di route control, default 'content'. Hanya Hubmodel yang memakai
+ // nilai ini — compileVideo memaksa 'legacy' untuk provider lain. Nilai
+ // tersimpan yang tidak dikenal dinormalisasi ke 'content'.
+ function payloadShapeFor(provider){
+  return control.routes[provider]?.payloadShape==='legacy'?'legacy':'content';
  }
  async function claim(j){
   const provider=providerOf(j);
   let plan,reserved;
   try{
    if(creditLedger&&!creditLedger.canSend(j.id))throw bad('CREDIT_APPROVAL_REQUIRED',409);
-   plan=compileVideo(j.input,resolveAsset,{forDispatch:true});
+   // Bentuk payload dipakai dari job (diputuskan saat submit) — bukan dari
+   // setting live — supaya job yang menunggu tidak gagal bila admin mengubah
+   // sakelar di tengah jalan. Job lama (sebelum patch ini) tidak punya
+   // field ini: fallback 'content', bentuk satu-satunya sebelum patch.
+   const shape=j.payloadShape??'content';
+   plan=compileVideo(j.input,resolveAsset,{forDispatch:true,payloadShape:shape});
    if(plan.requestHash!==j.requestHash)throw bad('AIIDE_REQUEST_CHANGED',409);
-   if(dispatchAsset)plan=compileVideo(j.input,dispatchAsset,{forDispatch:true});
+   if(dispatchAsset)plan=compileVideo(j.input,dispatchAsset,{forDispatch:true,payloadShape:shape});
    reserved=await keyPool.reserveForInternalDispatch('video',provider,{authorize:async key=>{
     // Model yang sakelar admin-nya OFF tidak dipakai dispatch (§5.3).
     if(!modelEnabled(control.routes[provider],j.model))throw bad('AIIDE_MODEL_NOT_AVAILABLE',409);
@@ -221,9 +238,21 @@ export function createAiideVideoEngine({root,keyPool,creditLedger=null,online=fa
     // Model yang sakelar admin-nya OFF tidak bisa dipakai (§5.3) — sama
     // seperti model yang tidak ada di katalog live key.
     if(!modelEnabled(control.routes[modelProvider(input.model)],input.model))throw bad('AIIDE_MODEL_NOT_AVAILABLE',409);
-    return compileVideo(input,resolver,options);
+    // Bentuk payload ikut di plan supaya submit menyimpannya di job dan
+    // claim memakai bentuk yang sama (requestHash harus cocok).
+    const shape=['content','legacy'].includes(options.payloadShape)?options.payloadShape:payloadShapeFor(modelProvider(input.model));
+    const plan=compileVideo(input,resolver,{...options,payloadShape:shape});
+    plan.payloadShape=shape;
+    return plan;
    }
-   const eligible=routeSummary(control,jobs).filter(r=>r.enabled&&r.contractReady&&r.credit>=r.quote&&(control.mode==='auto'||r.id===control.manual))
+   // Gerbang status di prepare() sama seperti videoStatus (D4 amendemen):
+   // route kandidat bila kredit cukup untuk klip termurahnya, bukan untuk
+   // plafon; bila tidak ada estimasi, route tetap kandidat.
+   const eligible=routeSummary(control,jobs).filter(r=>{
+    if(!r.enabled||!r.contractReady||(control.mode!=='auto'&&r.id!==control.manual))return false;
+    const minEstimate=researchRouteMinEstimate(r.id,r);
+    return minEstimate===null||r.credit>=minEstimate;
+   })
     .sort((a,b)=>Number(a.running>=a.limit)-Number(b.running>=b.limit)||a.priority-b.priority);
    let last;
    for(const r of eligible){
@@ -231,7 +260,12 @@ export function createAiideVideoEngine({root,keyPool,creditLedger=null,online=fa
     const live=await channelModels(key.selected);
     const candidates=enabledRouteModels(r.id,r).filter((id)=>live.includes(id));
     for(const model of candidates){
-     try{return compileVideo({...input,model},resolver,options);}catch(e){last=e;}
+     try{
+      const shape=['content','legacy'].includes(options.payloadShape)?options.payloadShape:payloadShapeFor(r.id);
+      const plan=compileVideo({...input,model},resolver,{...options,payloadShape:shape});
+      plan.payloadShape=shape;
+      return plan;
+     }catch(e){last=e;}
     }
    }
    throw last??bad('VIDEO_NO_ROUTE',409);
@@ -301,6 +335,9 @@ export function createAiideVideoEngine({root,keyPool,creditLedger=null,online=fa
     return pub(replay);
    }
    const plan=await this.prepare(input,resolveAsset,{forDispatch:true});
+   // Estimasi live klip ini (model + durasi hasil prepare; untuk mode
+   // Otomatis = model yang dipilih route). null = tarif belum ada di tabel.
+   const estimate=researchVideoEstimate(plan.model,plan.input.resolution,plan.input.duration);
    if(expectedRequestHash!==undefined&&expectedRequestHash!==plan.requestHash)throw bad('AIIDE_REQUEST_CHANGED',409);
    return serial(async()=>{
     const prior=actionId&&jobs.find(j=>ownerOf(j)===ownerId&&j.actionId===actionId);
@@ -308,7 +345,20 @@ export function createAiideVideoEngine({root,keyPool,creditLedger=null,online=fa
     if(!managed&&jobs.length>=500)throw bad('AIIDE_HISTORY_FULL',409);
     const provider=plan.provider,route=control.routes[provider];
     const clipKey=createHash('sha256').update(JSON.stringify([ownerId,projectId,plan.input.prompt,plan.input.duration,plan.input.assets.map(r=>[r.assetId,r.role])])).digest('hex');
-    if(expectedQuote!==undefined&&route.quote!==expectedQuote)throw bad('VIDEO_QUOTE_CHANGED',409);
+    // Hold = estimasi live (2 Des 2026): klien harus mengirim estimasi
+    // server, bukan plafon route. Bila estimasi tidak diketahui (tarif
+    // belum ada di tabel), bandingkan dengan plafon route seperti
+    // sebelumnya (fallback D6). expectedQuote null/undefined dilewati di
+    // sini — mode managed tetap menolaknya di hold (CREDIT_QUOTE_CHANGED);
+    // konsol non-managed tanpa plafon tetap lolos.
+    const expected=estimate??route.quote;
+    if(expected!==null&&expectedQuote!=null&&expectedQuote!==expected)throw bad('VIDEO_QUOTE_CHANGED',409);
+    // Jumlah yang dicadangkan dari kredit route untuk klip ini = estimasi
+    // live (fallback plafon bila estimasi tidak diketahui). Disimpan di
+    // job.reserved supaya refund saat job gagal/batal memakai angka yang
+    // sama dengan pengurang di bawah. j.quote tetap plafon (penjaga
+    // komitmen + kompatibilitas) — lihat §5 spec.
+    const reserved=estimate??route.quote;
     if(managed&&(!route.enabled||(control.mode==='manual'&&provider!==control.manual)))throw bad('VIDEO_ROUTE_DISABLED',409);
     const {selected}=await keyPool.preview('video',provider);if(!selected)throw bad('AIIDE_NO_ACTIVE_KEY',409);
     if(!managed)checkDispatch(selected,plan.requestHash);
@@ -316,17 +366,28 @@ export function createAiideVideoEngine({root,keyPool,creditLedger=null,online=fa
      const dup=jobs.find(j=>ownerOf(j)===ownerId&&j.projectId===projectId&&j.requestHash===plan.requestHash&&openJob(j));
      if(dup)return pub(dup);
      if(jobs.filter(j=>ownerOf(j)===ownerId&&openJob(j)).length>=2)throw bad('VIDEO_ACCOUNT_FULL',429);
-     if(!route.quote||route.credit<route.quote)throw bad('VIDEO_BUDGET_REQUIRED',409);
+     // Gerbang kredit route memakai estimasi live (D4 amendemen): submit
+     // lolos selama kredit route cukup untuk klip ini, bukan untuk plafon.
+     // Bila estimasi tidak diketahui, bandingkan dengan plafon (D6).
+     if(!route.quote||route.credit<(estimate??route.quote))throw bad('VIDEO_BUDGET_REQUIRED',409);
+     // Plafon tetap langit-langit (D4): estimasi di atas plafon route
+     // ditolak, berapa pun sisa kredit route-nya.
+     if(estimate!==null&&estimate>route.quote)throw bad('VIDEO_CLIP_BUDGET',409);
      const committed=jobs.filter(j=>j.clipKey===clipKey&&!j.released).reduce((sum,j)=>sum+j.quote,0);
      if(committed+route.quote>50000)throw bad('VIDEO_CLIP_BUDGET',409);
 
     }
     const now=new Date().toISOString();
-    const j={id:randomBytes(12).toString('hex'),ownerId,projectId,source,clipKey,intentHash,provider,model:plan.model,mode:plan.mode,actionId,requestHash:plan.requestHash,input:plan.input,quote:managed?route.quote:0,createdAt:now,updatedAt:now,status:'waiting'};
-    creditLedger?.hold(j.id,ownerId,{studio:source.startsWith('motion_')?'motion':'video',provider,model:j.model,videoCap:route.quote},expectedQuote);
+    const j={id:randomBytes(12).toString('hex'),ownerId,projectId,source,clipKey,intentHash,provider,model:plan.model,mode:plan.mode,actionId,requestHash:plan.requestHash,input:plan.input,quote:managed?route.quote:0,reserved:managed?reserved:0,payloadShape:plan.payloadShape??payloadShapeFor(provider),createdAt:now,updatedAt:now,status:'waiting'};
+    // videoCap di sini = JUMLAH YANG DITAHAN (estimasi live; plafon tetap
+    // di route.quote untuk akuntansi kredit route). Ledger menyimpan jumlah
+    // ini di usage.cap: kolom "Ditahan", saldo tertahan, dan ambang overrun
+    // (actual > estimasi) semuanya mengikuti estimasi. Bila estimasi tidak
+    // diketahui, tahan plafon seperti sebelumnya.
+    creditLedger?.hold(j.id,ownerId,{studio:source.startsWith('motion_')?'motion':'video',provider,model:j.model,videoCap:estimate??route.quote},expectedQuote);
     const price=snapshotPrice(provider,j.model);
     if(price)j.price={...price,at:now};
-    if(managed){route.credit-=route.quote;revision++;}
+    if(managed){route.credit-=reserved;revision++;}
     jobs.push(j);
     try{await save();}catch(error){jobs.pop();releaseWaiting(j);creditLedger?.release(j.id);throw error;}
     if(!managed){const send=await claim(j);if(send)await send();}
