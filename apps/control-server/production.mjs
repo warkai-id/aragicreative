@@ -1,7 +1,7 @@
 import {normalizeMotionSpec} from '../../packages/workflow/src/motion.mjs';
 import {normalizeImageSpec,compileImagePrompt} from '../../packages/workflow/src/image.mjs';
 /** Durable local team workflow. Reviews are named operator attestations, not remote RBAC. */
-import {mkdir,readFile,open,rename,stat,rm,chmod} from 'node:fs/promises';
+import {mkdir,readFile,open,readdir,rename,stat,rm,chmod} from 'node:fs/promises';
 import {createReadStream} from 'node:fs';
 import {join,resolve} from 'node:path';
 import {randomBytes,createHash} from 'node:crypto';
@@ -16,6 +16,12 @@ const blank=()=>({revision:0,briefs:[],reviews:[],timeline:{clips:[],audioAssetI
 export function createProductionStore({root,workspace,assets,execImpl=exec}){
  const folder=resolve(root),file=join(folder,'production.json');let projects={},chain=Promise.resolve(),renderBusy=false;
  const renderSources=new Set();
+ // Auto-reset 72 jam (penyamaan Mas 2 Des 2026 09:58 WIB): render film lokal
+ // ikut terhapus 72 jam sejak selesai (finishedAt) — tanpa pengecualian.
+ const RESULT_TTL_MS=72*3600*1000;
+ // Penjaga in-use (D5): id render yang file-nya sedang dialirkan — dilewati
+ // sapuan ini, dihapus sapuan berikutnya setelah tidak dipakai.
+ const activeMedia=new Set();
  const serial=fn=>{const p=chain.then(fn);chain=p.catch(()=>{});return p;};
  async function persist(){const path=file+'.'+randomBytes(8).toString('hex')+'.tmp',f=await open(path,'wx',0o600);try{await f.writeFile(JSON.stringify({schema:1,projects}));await f.sync();}finally{await f.close();}await rename(path,file);}
  async function context(){const saved=await workspace.read(),w=saved?.workspace;return {w,key:saved?.projectId||null,hash:w?portableHash(w.input):null};}
@@ -104,7 +110,54 @@ export function createProductionStore({root,workspace,assets,execImpl=exec}){
    }).catch(e=>{if(acquired){renderBusy=false;renderSources.clear();}throw e;});
    void runRender(state.projectId,start.job,start.timeline);return state;
   },
-  async media(id){if(!/^[a-f0-9]{24}$/.test(id))throw bad('RENDER_NOT_FOUND',404);const {key}=await context(),p=projects[key],j=p?.renders.find(x=>x.id===id&&x.status==='ready');if(!j)throw bad('RENDER_NOT_FOUND',404);const path=join(folder,id+'.mp4'),s=await stat(path);if(s.size!==j.bytes)throw bad('RENDER_INTEGRITY_FAILED',409);return {path,size:s.size,stream:createReadStream(path)};},
+  async media(id){if(!/^[a-f0-9]{24}$/.test(id))throw bad('RENDER_NOT_FOUND',404);const {key}=await context(),p=projects[key],j=p?.renders.find(x=>x.id===id&&x.status==='ready');if(!j)throw bad('RENDER_NOT_FOUND',404);const path=join(folder,id+'.mp4');let s;try{s=await stat(path);}catch{throw bad('RENDER_NOT_FOUND',404);}if(s.size!==j.bytes)throw bad('RENDER_INTEGRITY_FAILED',409);activeMedia.add(id);const stream=createReadStream(path);stream.once('close',()=>activeMedia.delete(id));return {path,size:s.size,stream,cleanup:()=>activeMedia.delete(id)};},
+  // Auto-reset 72 jam (D3 penyamaan 09:58 WIB): hapus render ready yang
+  // berumur >72 jam sejak finishedAt (fallback createdAt) — entri + file.
+  // Render yang sedang dibuat (status rendering) atau sedang dialirkan
+  // dilewati sapuan ini saja (D5, penundaan). File yatim — MP4 di folder
+  // production tanpa entri render (mis. entri terpotong batas 30 render) —
+  // yang berumur >72 jam (mtime) ikut dihapus.
+  async expireRenders({now=Date.now()}={}){
+   return serial(async()=>{
+    let renders=0,orphans=0;
+    for(const p of Object.values(projects)){
+     const kept=[];
+     for(const j of p.renders||[]){
+      if(j.status==='ready'&&!activeMedia.has(j.id)){
+       const at=Date.parse(j.finishedAt||j.createdAt);
+       if(Number.isFinite(at)&&at+RESULT_TTL_MS<=now){
+        try{await rm(join(folder,j.id+'.mp4'),{force:true});}catch{}
+        renders++;continue;
+       }
+      }
+      kept.push(j);
+     }
+     if(kept.length!==(p.renders||[]).length)p.renders=kept;
+    }
+    const known=new Set(Object.values(projects).flatMap(p=>(p.renders||[]).map(j=>j.id)));
+    for(const name of await readdir(folder)){
+     if(!/^[a-f0-9]{24}\.mp4$/.test(name))continue;
+     const id=name.slice(0,-4);
+     if(known.has(id)||activeMedia.has(id))continue;
+     let s;try{s=await stat(join(folder,name));}catch{continue;}
+     if(s.isFile()&&s.mtimeMs+RESULT_TTL_MS<=now){
+      try{await rm(join(folder,name),{force:true});orphans++;}catch{}
+     }
+    }
+    if(renders||orphans)await persist();
+    return {deleted:renders+orphans,renders,orphans};
+   });
+  },
+  // Deadline render berikutnya untuk schedule() (D2); null bila tidak ada.
+  nextRenderExpiry(){
+   const deadlines=[];
+   for(const p of Object.values(projects))for(const j of p.renders||[]){
+    if(j.status!=='ready'||activeMedia.has(j.id))continue;
+    const at=Date.parse(j.finishedAt||j.createdAt);
+    if(Number.isFinite(at))deadlines.push(at+RESULT_TTL_MS);
+   }
+   return deadlines.length?Math.min(...deadlines):null;
+  },
   async exportState(){const s=await api.state();return {briefs:s.briefs,reviews:s.reviews,timeline:s.timeline,events:s.events};},
   async importState(key,data){return serial(async()=>{const p={...blank(),...clone(data),renders:[]};p.revision=(projects[key]?.revision||0)+1;event(p,'Paket proyek diimpor — review perlu dikonfirmasi penerima');projects[key]=p;await persist();});}
  };

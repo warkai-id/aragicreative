@@ -598,7 +598,7 @@ export function createLocalConsole({googleAuth=createGoogleAuth(),host='127.0.0.
    if(req.method==='GET'&&/^\/api\/aiide-video\/drafts\/[a-f0-9]{24}$/.test(p)){const job=await seedance.getJob(p.split('/')[4]);if(job.provider==='volcengine')return fail(404,'JOB_NOT_FOUND');return send(200,{job});}
    if(req.method==='GET'&&p==='/api/production')return send(200,await production.state());
    if(req.method==='POST'&&/^\/api\/production\/(brief|review|timeline|render)$/.test(p)){const input=await readJson(30000);return send(p.endsWith('/render')?202:200,await edit(()=>production[p.split('/')[3]](input)));}
-   if(req.method==='GET'&&/^\/api\/production\/renders\/[a-f0-9]{24}\/media$/.test(p)){const media=await production.media(p.split('/')[4]);res.writeHead(200,{'content-type':'video/mp4','content-length':media.size,'content-disposition':'inline; filename=aragi-film-lokal.mp4',...security});media.stream.pipe(res);return;}
+   if(req.method==='GET'&&/^\/api\/production\/renders\/[a-f0-9]{24}\/media$/.test(p)){const media=await production.media(p.split('/')[4]);res.writeHead(200,{'content-type':'video/mp4','content-length':media.size,'content-disposition':'inline; filename=aragi-film-lokal.mp4',...security});res.once('close',()=>{media.stream.destroy();media.cleanup?.();});media.stream.pipe(res);return;}
    if(req.method==='GET'&&p==='/api/project-package/export'){let skipped=0;const data=await edit(()=>packages.export({onMissingDrafts:n=>{skipped=n;}}));const body=JSON.stringify(data);res.writeHead(200,{'content-type':'application/json; charset=utf-8','content-disposition':'attachment; filename=aragi-project.studio.json','x-skipped-video-drafts':String(skipped),'content-length':Buffer.byteLength(body),...security});res.end(body);return;}
    if(req.method==='POST'&&p==='/api/project-package/preview')return send(200,packages.preview(await readJson(95_000_000)));
    if(req.method==='POST'&&p==='/api/project-package/import'){const input=await readJson(95_000_000);return send(200,await edit(()=>packages.import(input)));}
@@ -718,9 +718,11 @@ export function createLocalConsole({googleAuth=createGoogleAuth(),host='127.0.0.
  });
  async function cleanAssets(){
   await seedance.expireAssets(id=>production.isRenderSource(id)||aiideVideo.usesAsset(id));
+  await aiideVideo.expireResults();
+  await production.expireRenders();
   await production.pruneMissingAssets();
   await images.cleanup();
-  for(const entry of operatorWorkspaces.values()){const tools=await entry;await tools.production.pruneMissingAssets();await tools.images.cleanup();}
+  for(const entry of operatorWorkspaces.values()){const tools=await entry;await tools.production.expireRenders();await tools.production.pruneMissingAssets();await tools.images.cleanup();}
  }
  return {server,keyPools,demo,seedance,workspace,aiideVideo,production,packages,workflow,images,listen:async()=>{if(external&&await password.verify('654321'))throw Error('CHANGE_DEFAULT_PASSWORD_BEFORE_PUBLIC_ACCESS');await seedance.init();await images.init();await aiideVideo.init();await production.init();
   if(managedVideo){
@@ -736,6 +738,13 @@ export function createLocalConsole({googleAuth=createGoogleAuth(),host='127.0.0.
   function schedule(){
    if(!server.listening)return;
    const deadlines=seedance.listAssets().filter(a=>a.expiresAt&&!production.isRenderSource(a.id)&&!aiideVideo.usesAsset(a.id)).map(a=>Date.parse(a.expiresAt)-Date.now());
+   // Deadline MP4 job + render film lokal ikut membangunkan sapuan (D2).
+   // Sapuan operator tetap jalan tiap siklus (maks 60 detik) meski
+   // deadline-nya tidak dihitung di sini (workspace operator dimuat malas).
+   const resultExpiry=aiideVideo.nextResultExpiry();
+   if(resultExpiry!==null)deadlines.push(resultExpiry-Date.now());
+   const renderExpiry=production.nextRenderExpiry();
+   if(renderExpiry!==null)deadlines.push(renderExpiry-Date.now());
    const delay=Math.max(1000,Math.min(60_000,...deadlines));
    timer=setTimeout(async()=>{
     try{await edit(cleanAssets);}catch{console.error('Pembersihan aset gagal. Akan dicoba kembali.');}

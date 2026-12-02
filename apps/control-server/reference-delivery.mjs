@@ -3,7 +3,10 @@ import {createHmac,timingSafeEqual} from 'node:crypto';
 const hour=3600_000;
 export function referenceDelivery(origin,key,assets,now=Date.now){
  const signature=(asset,until)=>createHmac('sha256',key).update(['aragi-reference-v1',origin,asset.id,asset.sha256,until].join('|')).digest('hex');
- const deadline=asset=>asset.retention==='project_master'?Infinity:Date.parse(asset.createdAt)+72*hour;
+ const deadline=asset=>Date.parse(asset.createdAt)+72*hour;
+// Koreksi Mas 2 Des 2026 09:49 WIB: project_master TIDAK lagi mendapat
+// deadline tak terbatas — URL referensi bertanda tangan kedaluwarsa 72 jam
+// seperti aset lain.
  function resolve(asset,signed=false){
   if(!origin||!asset||asset.providerReference)return asset;
   const until=Math.min(now()+hour,deadline(asset));

@@ -26,16 +26,23 @@ test('72 hours per upload, manual removal is project scoped, interrupted cleanup
  assert.deepEqual(store.listAssets(),[]);
 });
 
-test('project master survives its upload expiry and restart, and still supports explicit deletion',async()=>{
+test('project master ikut terhapus 72 jam seperti aset lain (koreksi Mas 09:49 WIB), dan tetap mendukung hapus manual',async()=>{
  const root=await mkdtemp(join(tmpdir(),'ds-master-retention-'));let now=Date.now();
  const store=createSeedanceLocalStore({root,clock:()=>now});
  try{
   await store.init();
   const bytes=Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000b49444154789c636000020000050001a5f645400000000049454e44ae426082','hex');
   const a=await store.addAsset(bytes,'master.png',{projectId:'project-a'});
-  await store.pinMaster(a.id,'project-a');now+=73*3600000;await store.expireAssets();
-  assert(store.resolveAsset(a.id));assert.equal(store.listAssets()[0].expiresAt,null);
-  const reopened=createSeedanceLocalStore({root,clock:()=>now});await reopened.init();await reopened.expireAssets();assert(reopened.resolveAsset(a.id));
-  await reopened.removeAsset(a.id,'project-a');assert(!reopened.resolveAsset(a.id));
+  await store.pinMaster(a.id,'project-a');
+  // Master kini punya tanggal kedaluwarsa nyata, bukan null/Infinity.
+  assert.equal(store.listAssets()[0].expiresAt,new Date(Date.parse(a.createdAt)+72*3600000).toISOString());
+  now+=72*3600000-1;await store.expireAssets();assert(store.resolveAsset(a.id));
+  now++;await store.expireAssets();assert(!store.resolveAsset(a.id));assert.deepEqual(store.listAssets(),[]);
+  await assert.rejects(access(join(root,a.id+'.bin')),{code:'ENOENT'});
+  // Penghapusan bertahan setelah restart.
+  const reopened=createSeedanceLocalStore({root,clock:()=>now});await reopened.init();await reopened.expireAssets();assert(!reopened.resolveAsset(a.id));
+  // Hapus manual tetap berfungsi sebelum kedaluwarsa.
+  const b=await store.addAsset(bytes,'master2.png',{projectId:'project-a'});
+  await store.pinMaster(b.id,'project-a');await store.removeAsset(b.id,'project-a');assert(!store.resolveAsset(b.id));
  }finally{await rm(root,{recursive:true,force:true});}
 });

@@ -120,7 +120,7 @@ function videoMessage(code) {
   return feedbackMessages[code] ? videoText(...feedbackMessages[code]) : code;
 }
 function videoProgress(job) {
-  const id = job.status,
+  const id = job.mediaExpired ? "media_expired" : job.status,
     minutes = Math.floor(
       Math.max(0, Date.now() - Date.parse(job.sentAt || job.createdAt)) / 60000,
     );
@@ -156,6 +156,10 @@ function videoProgress(job) {
     ),
     cancelled: videoText("Dibatalkan", "Cancelled"),
     ready: videoText("Siap diputar dan diunduh", "Ready to play and download"),
+    media_expired: videoText(
+      "Video terhapus (72 jam)",
+      "Video removed (72 hours)",
+    ),
     failed: videoText("Gagal", "Failed"),
     expired: videoText("Kedaluwarsa", "Expired"),
   };
