@@ -15,7 +15,31 @@ import {
   imageRequestBody,
   EIGHT_API_IMAGE_MODELS,
 } from "../../packages/providers/src/888api-image-plan.mjs";
+import {
+  compileHubmodelImage,
+  hubmodelImageRequestBody,
+  HUBMODEL_IMAGE_MODELS,
+} from "../../packages/providers/src/hubmodel-image-plan.mjs";
 import { approvedAiideResultUrl } from "./aiide-video.mjs";
+// Plan gambar per provider (2 Des 2026): Hubmodel aktif perdana (gpt-image-2
+// ¥0,2 ≈ Rp548, maks 16 referensi, total 50 MB), 888API disiapkan nonaktif
+// (gpt-image-2 ¥0,05 ≈ Rp137, maks 10 referensi, total 20 MB). Model yang
+// sama (gpt-image-2), plan berbeda per provider: endpoint, field edit
+// (`image[]` Hubmodel vs `image` 888API), dan batas referensi.
+const IMAGE_PLANS = Object.freeze({
+  hubmodel: {
+    models: HUBMODEL_IMAGE_MODELS,
+    compile: compileHubmodelImage,
+    requestBody: hubmodelImageRequestBody,
+  },
+  "888api": {
+    models: EIGHT_API_IMAGE_MODELS,
+    compile: compile888ApiImage,
+    requestBody: imageRequestBody,
+  },
+});
+const imagePlanFor = (provider) =>
+  IMAGE_PLANS[provider] ?? IMAGE_PLANS.hubmodel;
 const bad = (code, status = 422) =>
     Object.assign(Error(code), { code, status }),
   idPattern = /^[a-f0-9]{24}$/;
@@ -331,7 +355,9 @@ export function createImageEngine({
         keyId: connection.keyId || null,
         keyLabel: connection.keyLabel || null,
         availableModels: connection.models,
-        models: EIGHT_API_IMAGE_MODELS,
+        // Model untuk pilihan UI = model provider yang terpilih (bila ada
+        // key); tanpa key, model provider aktif-perdana (Hubmodel).
+        models: imagePlanFor(connection.provider).models,
         autoRetry: false,
         liveVerified: false,
         jobs: jobs
@@ -341,8 +367,14 @@ export function createImageEngine({
           .map(pub),
       };
     },
-    preview(input, projectId) {
-      const plan = compile888ApiImage(input, (id) => {
+    // Preview memvalidasi dengan plan provider yang akan dipakai (key
+    // terpilih; tanpa key, provider aktif-perdana) — batas referensi
+    // berbeda per provider, jadi plan harus dipilih sebelum validasi.
+    async preview(input, projectId) {
+      const key = enabled
+        ? await capabilities.select({ service: "image" })
+        : null;
+      const plan = imagePlanFor(key?.provider).compile(input, (id) => {
         const a = assets.resolveAsset(id);
         return a && (!a.projectId || a.projectId === projectId) ? a : null;
       });
@@ -376,7 +408,13 @@ export function createImageEngine({
       if (consent !== "I_ACCEPT_PROVIDER_CHARGES")
         throw bad("IMAGE_COST_CONSENT_REQUIRED", 403);
       if (!idPattern.test(token || "")) throw bad("IMAGE_TOKEN_INVALID");
-      const plan = compile888ApiImage(input, (id) => {
+      // Key dipilih DULU: plan (endpoint, batas referensi, field edit)
+      // mengikuti provider key yang terpilih, bukan sebaliknya.
+      const key = await capabilities.select({ service: "image" });
+      if (!key) throw bad("IMAGE_KEY_REQUIRED", 409);
+      if (expectedKeyId !== key.id) throw bad("IMAGE_ACCOUNT_CHANGED", 409);
+      const imagePlan = imagePlanFor(key.provider);
+      const plan = imagePlan.compile(input, (id) => {
         const a = assets.resolveAsset(id);
         return a && (!a.projectId || a.projectId === projectId) ? a : null;
       });
@@ -404,12 +442,9 @@ export function createImageEngine({
         )
           throw bad("IMAGE_DUPLICATE_PENDING", 409);
         for (const f of plan.files) await assets.inspectAsset(f.id);
-        const request = await imageRequestBody(plan, (id) =>
+        const request = await imagePlan.requestBody(plan, (id) =>
           assets.readAsset(id),
         );
-        const key = await capabilities.select({ service: "image" });
-        if (!key) throw bad("IMAGE_KEY_REQUIRED", 409);
-        if (expectedKeyId !== key.id) throw bad("IMAGE_ACCOUNT_CHANGED", 409);
         const id = randomBytes(12).toString("hex");
         let reserved;
         reserveCredit?.(id, {studio:'image', provider:key.provider,model:plan.input.model}, approvedCap);

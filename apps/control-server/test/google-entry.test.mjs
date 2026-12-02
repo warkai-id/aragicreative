@@ -49,6 +49,6 @@ test('Google registration, returning sessions, old workspace linking and admin r
   assert.equal(revoked.status,200);
   assert.equal((await get('/api/workspace',linked.cookie)).status,401);
   assert.equal((await google.login(origin,'legacy-user')).location,'/?auth=revoked');
-  assert.equal((await get('/api/keys',cookie)).status,200);
+  assert.equal((await get('/api/keys',cookie)).status,404);
   assert.equal((await (await get('/api/health',cookie)).json()).paidCallsEnabled,false);
 });

@@ -5,12 +5,16 @@
  * is skipped for that service, never silently replaced by another provider. */
 import { createProviderConnectionTester } from "./provider-connection.mjs";
 import { EIGHT_API_IMAGE_MODELS } from "../../packages/providers/src/888api-image-plan.mjs";
+import { HUBMODEL_IMAGE_MODELS } from "../../packages/providers/src/hubmodel-image-plan.mjs";
 // Model gambar yang diketahui per provider — HANYA dari katalog live yang
 // sudah diverifikasi. Provider tanpa entri di sini dianggap tidak punya
 // model gambar sampai Fase 0 mencatat katalognya (lihat spec Router A).
-// Gambar: 888API (gpt-image-2, dokumen resmi 888API). Hubmodel tidak punya
-// model gambar terverifikasi — tanpa entri = tidak ada layanan gambar.
-const IMAGE_MODELS_BY_PROVIDER = Object.freeze({ "888api": EIGHT_API_IMAGE_MODELS });
+// Gambar: gpt-image-2 di Hubmodel (¥0,2 ≈ Rp548) dan 888API (¥0,05 ≈
+// Rp137) — dokumen resmi masing-masing provider, 2 Des 2026.
+const IMAGE_MODELS_BY_PROVIDER = Object.freeze({
+  hubmodel: HUBMODEL_IMAGE_MODELS,
+  "888api": EIGHT_API_IMAGE_MODELS,
+});
 const CREATIVE_GROUPS = ["creative", "video"];
 export function isLlmModel(model) {
   return (
@@ -24,11 +28,11 @@ export function createStudioCapabilities({
   fetchImpl = fetch,
   clock = Date.now,
   // Urutan provider aktif, mengikuti route video (prioritas tertinggi dulu).
-  // Default mengikuti prioritas rute (888api, hubmodel) untuk pemakaian
-  // non-managed. allowVideoKey dihapus (Router A): kelompok Creative/Video
-  // tidak lagi menggerbang routing — parameter lama diabaikan bila masih
-  // dikirim.
-  routeProviders = () => ["888api", "hubmodel"],
+  // Default mengikuti prioritas rute (hubmodel, 888api) — Hubmodel aktif
+  // perdana, 888API disiapkan nonaktif (2 Des 2026). allowVideoKey
+  // dihapus (Router A): kelompok Creative/Video tidak lagi menggerbang
+  // routing — parameter lama diabaikan bila masih dikirim.
+  routeProviders = () => ["hubmodel", "888api"],
 } = {}) {
   const tester = createProviderConnectionTester({
       keyPools,
@@ -55,10 +59,14 @@ export function createStudioCapabilities({
   // service: "image" | "llm" | undefined. Dengan service, hanya key yang
   // katalog live-nya berisi model untuk layanan itu yang dikembalikan
   // (fallback antar provider per A3); tanpa service, key pertama yang ada.
+  // LLM HANYA Hubmodel (2 Des 2026): 888API tidak punya /v1/chat/completions
+  // (hanya Responses/Messages API) — key 888API tidak pernah dipilih untuk
+  // layanan llm, meski katalognya berisi model yang lolos filter isLlmModel.
   async function select({ service } = {}) {
     const list = await candidates();
     if (!service) return list[0] ?? null;
     for (const key of list) {
+      if (service === "llm" && key.provider !== "hubmodel") continue;
       const result = await check(key);
       if (result.state !== "connected") continue;
       const ids = result.modelIds || [];

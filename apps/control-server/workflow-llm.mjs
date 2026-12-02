@@ -20,6 +20,30 @@ const bad = (code, status = 422) =>
 // untuk chat — pemakaian LLM-nya Nonaktif dengan pesan jelas (A3), bukan
 // dialihkan diam-diam ke provider lain.
 const LLM_CHAT_ORIGINS = { ...origins };
+// Model LLM default (2 Des 2026): kandidat termurah dulu menurut harga
+// docs Hubmodel (input/1 jt token), glm-5.3-flash pilihan utama; bila
+// tidak ada kandidat di katalog live, pakai model katalog pertama yang
+// lolos filter isLlmModel. Harga gpt-5.4-mini / claude tidak tercantum di
+// docs — tidak masuk daftar kandidat.
+export const LLM_DEFAULT_CANDIDATES = Object.freeze([
+  "glm-5.3-flash",
+  "deepseek-v4-flash",
+  "deepseek-v4.1-flash",
+  "minimax-m3",
+  "qwen3.8-27b",
+  "gpt-6-sol",
+  "gpt-5.6-sol",
+  "glm-5.3",
+  "deepseek-v4-pro",
+  "gpt-6-astra",
+  "kimi-k3",
+]);
+export function pickDefaultLlmModel(catalogModels = []) {
+  const ids = Array.isArray(catalogModels) ? catalogModels : [];
+  for (const candidate of LLM_DEFAULT_CANDIDATES)
+    if (ids.includes(candidate) && isLlmModel(candidate)) return candidate;
+  return ids.find((id) => isLlmModel(id)) ?? null;
+}
 const schema =
   'Return JSON only. Fields: assets [{id,name,kind:character|environment|prop|audio,description,choice:"",assetId:null,sha256:null}], scenes [{id,title,summary}], shots [{id,sceneId,title,description,duration:integer seconds,dialogue,camera,audio,assetIds:[asset requirement IDs],storyboardAssetId:null,prompt:"",direction:{purpose,size,framing,angle,move,attention,cue,why,start:0-100,end:0-100,startState,propState,performanceNotes,endState,locked:false}}], hardGoals [{id,text}]. Durations must sum exactly to target.duration. Preserve screenplay dialogue and chronology. Mark creative proposals in descriptions. Use only the supplied directorVocabulary values for direction purpose/size/framing/angle/move. Start and end are percentages of that shot, with end after start for moving shots. No profileSnapshot or locked approvals. Every scene and shot has a unique ID. Use at most 80 assets, 80 scenes, 120 shots. Each shot 1–60 seconds.';
 export async function runWorkflowLlm({

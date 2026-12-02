@@ -141,10 +141,11 @@ export const origins = {
   hubmodel: "https://huatianli.cc",
 };
 export const routeNames = {
-  // Urutan = prioritas awal rute (888api=1, hubmodel=2) — spec
-  // routing per-key 1 Des 2026; AIIDE dihapus 1 Des 2026 (fokus 2 provider).
-  "888api": "Seedance 2.5 888API",
+  // Urutan = prioritas awal rute (hubmodel=1, 888api=2) — penyesuaian
+  // 2 provider 2 Des 2026: Hubmodel aktif perdana, 888API disiapkan
+  // nonaktif. AIIDE dihapus 1 Des 2026 (fokus 2 provider).
   hubmodel: "Seedance 2.5 Route 3",
+  "888api": "Seedance 2.5 888API",
 };
 export function videoError(code, status = 422) {
   return Object.assign(new Error(code), { code, status });

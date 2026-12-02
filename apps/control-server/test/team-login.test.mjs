@@ -14,11 +14,11 @@ test('team password rotation, restart, session revocation and provider routing',
  const options={port,teamLogin:true,adminToken:'unrelated-private-operator-token',vaultKey:randomBytes(32).toString('base64'),vaultFile:join(root,'vault'),keyTestFetchImpl:async(url,request)=>{
   assert.equal(request.method,'GET');assert.equal(request.redirect,'manual');
   calls.push(new URL(url).hostname);
-  if(url==='https://api.openai.com/v1/models'){
-   assert.equal(request.headers.authorization,'Bearer sk-proj-mock-project-secret');return Response.json({data:[{id:'model-one'}]});
+  if(url==='https://huatianli.cc/v1/models'){
+   assert.equal(request.headers.authorization,'Bearer sk-hubmodel-mock-key-1234567890');return Response.json({data:[{id:'seedance2.5-S（全参考）'}]});
   }
-  assert.equal(url,'https://generativelanguage.googleapis.com/v1beta/models');
-  assert.equal(request.headers['x-goog-api-key'],'AIza'+'X'.repeat(35));return Response.json({models:[{name:'models/demo'}]});
+  assert.equal(url,'https://888api.xin/v1/models');
+  assert.equal(request.headers.authorization,'Bearer sk-888api-mock-key-1234567890');return Response.json({data:[{id:'seedance2.5-720-max'}]});
  }};
  let app=createLocalConsole(options);
  const close=()=>new Promise(resolve=>app.server.close(resolve));
@@ -38,10 +38,10 @@ test('team password rotation, restart, session revocation and provider routing',
  for(const weak of ['a1!','abcdef','12345!', 'team12','abc12 '])assert.equal((await change('654321',weak,first)).status,422);
  const unknown=await request('key-pools',{secret:'sk-ambiguous-example-key'},first);
  assert.equal(unknown.status,422);assert.equal((await unknown.json()).error,'KEY_PROVIDER_REQUIRED');assert.deepEqual(calls,[]);
- for(const secret of ['sk-proj-mock-project-secret','AIza'+'X'.repeat(35)]){
-  const r=await request('key-pools',{secret},first);assert.equal(r.status,201);assert.equal((await r.json()).connection.state,'connected');
+ for(const [provider,secret] of [['hubmodel','sk-hubmodel-mock-key-1234567890'],['888api','sk-888api-mock-key-1234567890']]){
+  const r=await request('key-pools',{secret,provider},first);assert.equal(r.status,201);assert.equal((await r.json()).connection.state,'connected');
  }
- assert.deepEqual(calls,['api.openai.com','generativelanguage.googleapis.com']);
+ assert.deepEqual(calls,['huatianli.cc','888api.xin']);
  assert.equal(keyOnboardingInput({secret:'opaque-demo-key',provider:'hubmodel'}).group,'video');
  assert.equal((await change('654321',next,first)).status,200);
  for(const s of [first,second])assert.equal((await request('production',null,s)).status,401);

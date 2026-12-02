@@ -13,7 +13,11 @@ export const usesSlot = (job) =>
 // Plafon per klip (Rp50.000, diputuskan 30 Nov 2026; sebelumnya Rp30.000).
 export const clipLimit = 50000;
 
-// Routing per-key (spec 1 Des 2026): model yang bisa dipakai dari satu
+// Versi skema control tersimpan. v2 (2 Des 2026): prioritas awal
+// Hubmodel=1, 888API=2. Control tanpa versi ini dimigrasikan otomatis:
+// prioritas dihitung ulang dari urutan routeNames (reorder eksplisit
+// operator yang sudah berversi dihormati).
+export const CONTROL_SCHEMA_VERSION = 2;
 // provider = daftar statis di bawah; admin mengontrol On/Off per model
 // (route.models, default ON). Model yang tidak ada di katalog live key
 // tetap tidak akan tampil — penyaringan live ada di channelModelIds.
@@ -55,11 +59,15 @@ function defaultRoute(priority) {
   };
 }
 // Stored control lama bisa berisi rute yang sudah dihapus
-// atau belum berisi rute baru (888api). Normalisasi: tambah rute yang
+// atau belum berisi rute baru. Normalisasi: tambah rute yang
 // hilang (default), buang rute yang tidak ada di routeNames, perbaiki
 // mode/manual yang tidak valid — tanpa mengubah pilihan admin yang lain.
+// Migrasi v2: control tanpa CONTROL_SCHEMA_VERSION mendapat prioritas
+// dihitung ulang dari urutan routeNames (Hubmodel=1, 888API=2); control
+// yang sudah berversi mempertahankan prioritas eksplisit operator.
 export function normalizeControl(control) {
   const input = control && typeof control === "object" ? control : {};
+  const migrated = input.version === CONTROL_SCHEMA_VERSION;
   const routes = {};
   for (const [index, id] of Object.keys(routeNames).entries()) {
     const kept = input.routes?.[id];
@@ -67,6 +75,7 @@ export function normalizeControl(control) {
       ...defaultRoute(index + 1),
       ...(kept && typeof kept === "object" ? kept : {}),
       priority:
+        migrated &&
         Number.isInteger(kept?.priority) &&
         kept.priority >= 1 &&
         kept.priority <= 10
@@ -75,13 +84,14 @@ export function normalizeControl(control) {
     };
   }
   return {
+    version: CONTROL_SCHEMA_VERSION,
     mode: ["auto", "manual"].includes(input.mode) ? input.mode : "manual",
-    manual: Object.hasOwn(routeNames, input.manual) ? input.manual : "888api",
+    manual: Object.hasOwn(routeNames, input.manual) ? input.manual : "hubmodel",
     routes,
   };
 }
 export function initialControl() {
-  return normalizeControl({ mode: "manual", manual: "888api", routes: {} });
+  return normalizeControl({ mode: "manual", manual: "hubmodel", routes: {} });
 }
 export function settingsUpdate(current, input) {
   if (!input || !Object.hasOwn(routeNames, input.provider))

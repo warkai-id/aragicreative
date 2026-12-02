@@ -10,7 +10,6 @@ import {createProjectPackages} from '../project-package.mjs';
 import {createWorkflowStore} from '../workflow-store.mjs';
 import {createSeedanceLocalStore} from '../../../packages/media/src/seedance-local-store.mjs';
 import {compileVideo} from '../../../packages/providers/src/video-routes.mjs';
-import {createLocalTtsEngine} from '../tts-engine.mjs';
 import {createLocalConsole} from '../server.mjs';
 const creative={projectName:'Internal handoff QA',screenplay:'INT. STUDIO - DAY\nRANI\nAku pulang.\nRani masuk ke studio.',visualStyle:'Cinematic warm light',characters:[{name:'RANI',appearance:'Adult with dark hair',wardrobe:'Red jacket'}],shotsPerScene:1,durationSec:5};
 const video=await readFile(new URL('../../../fixtures/fixture-video.mp4',import.meta.url));
@@ -20,9 +19,8 @@ const checksum=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex');
 async function harness(){
  const root=await mkdtemp(join(tmpdir(),'studio-internal-')),workspace=createWorkspaceStore({file:join(root,'workspace.json')}),assets=createSeedanceLocalStore({root:join(root,'assets')});await assets.init();
  const production=createProductionStore({root:join(root,'production'),workspace,assets});await production.init();
- const tts=createLocalTtsEngine({root:join(root,'voice'),loadApiKey:async()=>null});await tts.init();
- const packages=createProjectPackages({root,workspace,assets,production,tts});await workspace.save(creative);const projectId=(await workspace.read()).projectId;
- return {root,workspace,assets,production,tts,packages,projectId,expected:async()=>{const s=await production.state();return {expectedProjectHash:s.projectHash,expectedRevision:s.revision};},close:()=>rm(root,{recursive:true,force:true})};
+ const packages=createProjectPackages({root,workspace,assets,production});await workspace.save(creative);const projectId=(await workspace.read()).projectId;
+ return {root,workspace,assets,production,packages,projectId,expected:async()=>{const s=await production.state();return {expectedProjectHash:s.projectHash,expectedRevision:s.revision};},close:()=>rm(root,{recursive:true,force:true})};
 }
 test('video drafts restore complete settings, frames and their order after restart; local transport needs no key',async()=>{
  const h=await harness();try{
@@ -64,20 +62,19 @@ test('film renders reviewed real local media to playable MP4, preserves inputs a
   await h.production.timeline({...await h.expected(),clips:[{assetId:a.id,start:0,duration:1.5}],audioAssetId:null});assert.equal((await h.production.state()).renders[0].current,false);
  }finally{await h.close();}
 });
-test('team package round-trip includes media, ordered drafts, narration, review notes; excludes secrets and requires recipient review',async()=>{
+test('team package round-trip includes media, ordered drafts, review notes; excludes secrets and requires recipient review',async()=>{
  const source=await harness(),target=await harness();try{
   const a=await source.assets.addAsset(png,'frame.png',{projectId:source.projectId});await source.assets.bindReference(a.id,'https://cdn.example.com/private.png?signature=DO-NOT-EXPORT');
   await source.production.brief({...await source.expected(),kind:'image',prompt:'Hand-painted room.'});
   await source.production.review({...await source.expected(),assetId:a.id,reviewer:'Art director',decision:'approved',note:'Use this frame'});
   await source.production.timeline({...await source.expected(),clips:[{assetId:a.id,start:0,duration:2}],audioAssetId:null});
   await source.assets.createJob({model:'seedance2.5-S（全参考）',mode:'reference',prompt:'Gentle camera movement.',duration:5,resolution:'720p',ratio:'16:9',generateAudio:false,assets:[{assetId:a.id,role:'reference_image'}]},{provider:'hubmodel',projectId:source.projectId});
-  await source.tts.draft({provider:'openai',voice:'coral',language:'id',speed:1.25,text:'Narasi untuk tim.'},{projectId:source.projectId});
   await writeFile(join(source.root,'keys.enc.json'),'SECRET-DO-NOT-EXPORT');
-  const bundle=await source.packages.export(),raw=JSON.stringify(bundle);assert.ok(!raw.includes('DO-NOT-EXPORT'));assert.equal(bundle.payload.assets.length,1);assert.equal(bundle.payload.voiceDrafts[0].text,'Narasi untuk tim.');
+  const bundle=await source.packages.export(),raw=JSON.stringify(bundle);assert.ok(!raw.includes('DO-NOT-EXPORT'));assert.equal(bundle.payload.assets.length,1);
   const state=await target.production.state();await target.packages.import({bundle,replace:true,expectedCurrentInputHash:state.projectHash,expectedProductionRevision:state.revision});
   const result=await target.production.state();assert.equal(result.projectId,source.projectId);assert.equal(result.approvedAssets,0);assert.equal(result.reviews[0].decision,'revision');assert.equal(result.briefs[0].prompt,'Hand-painted room.');
   assert.notEqual(result.timeline.clips[0].assetId,a.id);assert.deepEqual((await target.assets.readAsset(result.timeline.clips[0].assetId)).bytes,png);
-  assert.equal((await target.tts.exportDrafts(source.projectId))[0].text,'Narasi untuk tim.');assert.equal(target.assets.listJobs()[0].provider,'hubmodel');
+  assert.equal(target.assets.listJobs()[0].provider,'hubmodel');
   assert.equal(target.assets.listAssets()[0].providerReference,undefined);await assert.rejects(target.production.render({...await target.expected()}),{code:'MEDIA_REVIEW_REQUIRED'});
  }finally{await source.close();await target.close();}
 });
@@ -102,7 +99,7 @@ test('new HTTP routes require session/CSRF; configured API key and successful lo
   await post('/api/key-pools',{group:'video',provider:'hubmodel',label:'Fake local test',secret:'dummy-internal-api-key'});
   const input={model:'seedance2.5-720p-lite',mode:'text_to_video',prompt:'A car drives away.',duration:5,resolution:'720p',ratio:'16:9',assets:[],generateAudio:false};
   const local=await post('/api/aiide-video/test',input);assert.equal(local.status,200);assert.equal(local.data.outboundRequests,0);
-  assert.equal((await post('/api/aiide-video/submit',{input,consent:'I_ACCEPT_PROVIDER_CHARGES'})).status,403);assert.equal((await post('/api/tts/generate',{input:{text:'test'},consent:'I_ACCEPT_PROVIDER_CHARGES'})).status,403);
+  assert.equal((await post('/api/aiide-video/submit',{input,consent:'I_ACCEPT_PROVIDER_CHARGES'})).status,403);assert.equal((await post('/api/tts/generate',{input:{text:'test'},consent:'I_ACCEPT_PROVIDER_CHARGES'})).status,404);
   assert.equal((await(await fetch(base+'/api/health')).json()).paidCallsEnabled,false);assert.equal(hits,0);
  }finally{await new Promise(r=>app.server.close(r));await rm(root,{recursive:true,force:true});}
 });
@@ -127,7 +124,7 @@ test('deleted library media detaches from reviews and timeline, drafts stay edit
 
 test('v2 team package preserves cinematic workflow and remaps references without transferring QC approval',async()=>{
  const source=await harness(),target=await harness();try{
-  for(const h of [source,target]){h.workflow=createWorkflowStore({root:join(h.root,'workflow'),workspace:h.workspace,assets:h.assets});h.packages=createProjectPackages({root:h.root,workspace:h.workspace,assets:h.assets,production:h.production,tts:h.tts,workflow:h.workflow});}
+  for(const h of [source,target]){h.workflow=createWorkflowStore({root:join(h.root,'workflow'),workspace:h.workspace,assets:h.assets});h.packages=createProjectPackages({root:h.root,workspace:h.workspace,assets:h.assets,production:h.production,workflow:h.workflow});}
   const file=await source.assets.addAsset(png,'character.png',{projectId:source.projectId});await source.assets.bindReference(file.id,'https://cdn.example.com/private.png?signature=DO-NOT-EXPORT');
   let r=await source.workflow.state(),d=r.data;d.title='Cinematic handoff';d.brief='An adult returns to a studio.';d.productionProfile.visualGenre='Film fantasi';d.clipFormat='auto';d.assets=[{id:'hero',name:'Rani',kind:'character',description:'Approved design',choice:'existing',assetId:file.id,sha256:file.sha256}];d.scenes=[{id:'scene1',title:'Arrival',summary:''}];d.shots=[{id:'shot1',sceneId:'scene1',title:'Door',description:'Rani enters.',duration:5,assetIds:['hero'],direction:{locked:true,move:'Slow push-in'}}];d.target.duration=5;d.referenceLibrary=[{id:'ref1',assetId:file.id,sha256:file.sha256,name:file.name,requirementId:'hero',scope:'mapped',role:'identity'}];
   await source.workflow.save({projectId:r.projectId,expectedRevision:r.revision,data:d});

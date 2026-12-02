@@ -19,7 +19,6 @@ export function previzTargets() {
       maxSeconds: m.maxDuration,
       maxVideoReferences: m.maxVideos,
       resolutions: m.resolutions,
-      referenceSeconds: ["seedance", "sora"].includes(m.family) ? 15 : null,
     }));
 }
 const invalid = (code) => Object.assign(new Error(code), { code, status: 422 });

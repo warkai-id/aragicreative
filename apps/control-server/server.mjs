@@ -10,24 +10,20 @@ import {createStudioCapabilities,isLlmModel} from './studio-capabilities.mjs';
 import {importImage} from './image-import.mjs';
 import {createWorkflowStore,localWorkflowPlan,validateWorkflow,workflowTimeline,reconcileWorkflowReferences} from './workflow-store.mjs';
 import {extractWorkflowDocument} from './workflow-documents.mjs';
-import {runWorkflowLlm} from './workflow-llm.mjs';
+import {runWorkflowLlm,pickDefaultLlmModel} from './workflow-llm.mjs';
 import {teamPassword,validTeamPassword} from './team-password.mjs';
-/** Aragi local operator console. Loopback-only; paid video/TTS requires explicit opt-in. */
+/** Aragi local operator console. Loopback-only; paid video requires explicit opt-in. */
 import http from 'node:http';
 import {createReadStream} from 'node:fs';
 import {readFile,mkdir,writeFile} from 'node:fs/promises';
 import {randomBytes,timingSafeEqual,createHash} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {dirname,join,resolve} from 'node:path';
-import {createEncryptedVault} from '../../packages/security/src/vault.mjs';
 import {createEncryptedKeyPools} from '../../packages/security/src/key-pools.mjs';
 import {createOfflineDemo} from './demo-engine.mjs';
 import {createWorkspaceStore,portableHash} from './workspace.mjs';
-import {seedanceCatalog,compileSeedanceRequest} from '../../packages/providers/src/seedance.mjs';
 import {createSeedanceLocalStore} from '../../packages/media/src/seedance-local-store.mjs';
-import {createLocalLiveEngine} from './local-live.mjs';
 import {createAiideVideoEngine} from './aiide-video.mjs';
-import {createLocalTtsEngine} from './tts-engine.mjs';
 import {keyOnboardingInput} from './key-onboarding.mjs';
 import {createProviderConnectionTester} from './provider-connection.mjs';
 import {createGoogleAuth} from './google-auth.mjs';
@@ -42,8 +38,8 @@ const dir=dirname(fileURLToPath(import.meta.url));
 const operatorEndpoints=new Set(['/api/workspace','/api/workspace/preview','/api/workspace/save','/api/workspace/import','/api/workspace/export',
       '/api/workflow','/api/workflow/example','/api/workflow/save','/api/workflow/approve','/api/workflow/rollback','/api/workflow/master','/api/workflow/reference','/api/workflow/reference/remove','/api/workflow/storyboard','/api/workflow/dispatch','/api/workflow/analyse','/api/workflow/documents','/api/workflow/export',
       '/api/production','/api/production/brief','/api/production/review','/api/images/status','/api/images/preview','/api/images/generate','/api/image-studio/import',
-      '/api/motion/status','/api/motion/preview','/api/motion/generate','/api/tts/status','/api/tts/draft','/api/tts/preview','/api/tts/generate','/api/previz/targets','/api/previz/document','/api/previz/plan','/api/logout','/api/aiide-video/catalog','/api/aiide-video/status','/api/aiide-video/preview','/api/aiide-video/submit','/api/seedance/assets','/api/aiide-video/drafts','/api/aiide-video/test']);
-export function createLocalConsole({googleAuth=createGoogleAuth(),host='127.0.0.1',port=4184,teamLogin=false,adminToken=process.env.DRAMASAKU_LOCAL_ADMIN_TOKEN,vaultKey=process.env.DRAMASAKU_VAULT_KEY_B64,vaultFile=process.env.DRAMASAKU_VAULT_FILE||resolve(dir,'../../.local-private/credentials.enc.json'),demo=null,assetRoot,liveEnabled=false,capabilityVerified=false,liveFetchImpl=fetch,aiideAutoActivate=false,aiideVideoEnabled=false,aiideVideoCapabilityVerified=false,ttsEnabled=false,ttsCapabilityVerified=false,ttsFetchImpl=fetch,keyTestFetchImpl=fetch,workflowLlmFetchImpl=fetch,imageFetchImpl=fetch,imageEnabled=false,imageMediaHosts=[],publicOrigin=null,managedVideo=false,channelFetch=fetch,channelMediaHosts={},warkaiPort=Number(process.env.WARKAI_PORT||4318)}={}){
+      '/api/motion/status','/api/motion/preview','/api/motion/generate','/api/previz/targets','/api/previz/document','/api/previz/plan','/api/logout','/api/aiide-video/catalog','/api/aiide-video/status','/api/aiide-video/preview','/api/aiide-video/submit','/api/seedance/assets','/api/aiide-video/drafts','/api/aiide-video/test']);
+export function createLocalConsole({googleAuth=createGoogleAuth(),host='127.0.0.1',port=4184,teamLogin=false,adminToken=process.env.DRAMASAKU_LOCAL_ADMIN_TOKEN,vaultKey=process.env.DRAMASAKU_VAULT_KEY_B64,vaultFile=process.env.DRAMASAKU_VAULT_FILE||resolve(dir,'../../.local-private/credentials.enc.json'),demo=null,assetRoot,aiideAutoActivate=false,aiideVideoEnabled=false,aiideVideoCapabilityVerified=false,keyTestFetchImpl=fetch,workflowLlmFetchImpl=fetch,imageFetchImpl=fetch,imageEnabled=false,imageMediaHosts=[],publicOrigin=null,managedVideo=false,channelFetch=fetch,channelMediaHosts={},warkaiPort=Number(process.env.WARKAI_PORT||4318)}={}){
  if(!['127.0.0.1','::1'].includes(host))throw Error('Local operator console refuses public bind');
  if(typeof adminToken!=='string'||adminToken.length<20)throw Error('Set DRAMASAKU_LOCAL_ADMIN_TOKEN (20+ chars); not committed to repository');
  let external=null;
@@ -65,13 +61,11 @@ export function createLocalConsole({googleAuth=createGoogleAuth(),host='127.0.0.
    canSend:id=>credits.canSend(id),hold:(...args)=>credits.hold(...args),release:id=>credits.release(id),
    settle:input=>credits.settle(input),lotForOwner:(owner,provider)=>credits.lotForOwner(owner,provider)
  }:null;
- const vault=createEncryptedVault({file:vaultFile,key:vaultKey});
  const keyPools=createEncryptedKeyPools({file:resolve(dirname(vaultFile),'key-pools.enc.json'),key:vaultKey});
  const keyConnection=createProviderConnectionTester({keyPools,fetchImpl:keyTestFetchImpl});
  const seedance=createSeedanceLocalStore({root:assetRoot||resolve(dirname(vaultFile),'seedance-assets')});
  const delivery=referenceDelivery(external?.origin,vaultKey,seedance);
  const videoAsset=id=>delivery.resolve(seedance.resolveAsset(id));
- const live=createLocalLiveEngine({root:resolve(dirname(vaultFile),'live-video'),loadApiKey:()=>vault.getForServerOnly('volcengine_las'),fetchImpl:liveFetchImpl,enabled:liveEnabled,capabilityVerified,maxDaily:1});
  const aiideVideo=createAiideVideoEngine({creditLedger:billing,priceVideo:({provider,model})=>{
   // Tarif Hubmodel dari hubmodelDocsPrice + tarif 888API dari
   // eightApiDocsPrice (keduanya didefinisikan di bawah dalam scope yang
@@ -92,9 +86,8 @@ export function createLocalConsole({googleAuth=createGoogleAuth(),host='127.0.0.
  // (Aktif + contractReady + mode auto/manual, urut prioritas) — tanpa gerbang
  // kredit per klip video (gambar/LLM punya tarif sendiri). Kalau tidak ada
  // route aktif, dipakai provider manual yang dipilih admin.
- const creativeRouteProviders=()=>{const policy=aiideVideo.control();const ordered=policy.routes.filter(r=>r.enabled&&r.contractReady&&(policy.mode==='auto'||r.id===policy.manual)).sort((a,b)=>a.priority-b.priority).map(r=>r.id);return ordered.length?ordered:[policy.manual??'888api'];};
+ const creativeRouteProviders=()=>{const policy=aiideVideo.control();const ordered=policy.routes.filter(r=>r.enabled&&r.contractReady&&(policy.mode==='auto'||r.id===policy.manual)).sort((a,b)=>a.priority-b.priority).map(r=>r.id);return ordered.length?ordered:[policy.manual??'hubmodel'];};
  const studioCapabilities=createStudioCapabilities({keyPools,fetchImpl:keyTestFetchImpl,routeProviders:creativeRouteProviders});
- const tts=createLocalTtsEngine({root:resolve(dirname(vaultFile),'tts-audio'),loadApiKey:slot=>vault.getForServerOnly(slot),fetchImpl:ttsFetchImpl,enabled:ttsEnabled,capabilityVerified:ttsCapabilityVerified,maxDaily:1});
  function creativeWorkspace(root, assets, ownerId=null){
   const workspace=createWorkspaceStore({file:resolve(root,'creative-workspace.json')});
   const images=createImageEngine({observeCredit:billing&&((id,data)=>credits.observe(id,data)),reserveCredit:billing&&((id,spec,cap)=>billing.hold(id,ownerId??'local-admin',spec,cap)),releaseCredit:billing?.release,root:resolve(root,'image-jobs'),assets,keyPools,capabilities:studioCapabilities,fetchImpl:imageFetchImpl,enabled:imageEnabled,allowedMediaHosts:imageMediaHosts});
@@ -127,12 +120,13 @@ export function createLocalConsole({googleAuth=createGoogleAuth(),host='127.0.0.
    }
    return operatorWorkspaces.get(ownerId);
  }
- const packages=createProjectPackages({root:dirname(vaultFile),workspace,assets:seedance,production,tts,workflow});
+ const packages=createProjectPackages({root:dirname(vaultFile),workspace,assets:seedance,production,workflow});
  let edits=Promise.resolve();const edit=fn=>{const p=edits.then(fn);edits=p.catch(()=>{});return p;};
  const workspaceProject=async()=>(await workspace.read())?.projectId||null;
  const inspectInput=async input=>{for(const ref of input?.assets||[])await seedance.inspectAsset(ref.assetId);return input;};
  async function videoStatus(owner,member=false){
     const data=await aiideVideo.list(owner),policy=aiideVideo.control();
+
     const visibility=member?{availableAccounts:[]}:{};
     if(!managedVideo)return {...data,...visibility,serverPolling:true};
     const routes=policy.routes.filter(r=>r.enabled&&r.contractReady&&(policy.mode==='auto'||r.id===policy.manual)&&r.credit>=r.quote)
@@ -182,10 +176,6 @@ export function createLocalConsole({googleAuth=createGoogleAuth(),host='127.0.0.
  }
  const security={ 'cache-control':'no-store, max-age=0','x-content-type-options':'nosniff','x-frame-options':'DENY','referrer-policy':'no-referrer','permissions-policy':'camera=(), microphone=(), geolocation=()', 'content-security-policy':"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' blob:; media-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"};
  const presentation=operatorView(vaultKey);
- async function voiceRoute(){
-  const state=await tts.list();
-  return (state.providers.find(p=>p.liveAvailable&&p.configured)||state.providers.find(p=>p.configured)||state.providers[0]).id;
- }
  // Harga docs Hubmodel (https://huatianli.cc/docs/, dibaca 25 Nov 2026), kurs ¥1=Rp2.742.
  // Flat per-submit; konflik flat vs per-detik katalog ditampilkan sebagai catatan.
  const hubmodelDocsPrice={
@@ -200,10 +190,12 @@ export function createLocalConsole({googleAuth=createGoogleAuth(),host='127.0.0.
   'seedance2.5-S（全参考）':{cny:0.35,perSecond:true,note:'Katalog live: ¥0,35/dtk · 30 dtk ¥10,50 ≈ Rp28.791 (terbukti Tes 02)'},
   'seedance-2.5 · 720P · 澜驰B(¥7.5)':{cny:7.5,perSecond:false,note:'Katalog live: flat ¥7,5/request · 30 dtk ¥7,50 ≈ Rp20.565 (di bawah batas Rp50.000/klip; belum terbukti job live)'},
  };
- // Harga docs 888API (https://888api.xin, kartu harga resmi; terakhir
- // dibaca langsung 26 Nov 2026, dikonfirmasi tidak berubah 30 Nov 2026
- // di cek mingguan; re-verifikasi ronde ini GAGAL — situs timeout).
- // Lite/max FLAT per request (bukan per detik); flash per-detik.
+ // Harga docs 888API (https://888api.xin, kartu harga resmi + live pricing
+ // GET /api/pricing dibaca ulang 2 Des 2026: max ¥5 KEMBALI di harga live;
+ // lite TIDAK ADA di harga live — profil lite tetap ada di kode, tapi
+ // JANGAN diaktifkan sampai Periksa Koneksi membuktikan model ada di
+ // katalog live key). Lite/max FLAT per request (bukan per detik);
+ // flash per-detik.
  // Kontak resmi HANYA grup WeChat + QQ 1062453479 (email 888api@outlook.com
  // + QQ 618199808 BELUM terverifikasi — jangan dipakai sebagai fakta).
  const eightApiDocsPrice={
@@ -220,7 +212,7 @@ export function createLocalConsole({googleAuth=createGoogleAuth(),host='127.0.0.
    const route=policy.routes.find(r=>r.id===m.provider);
    for(const resolution of m.resolutions){
     const hub=hubmodelDocsPrice[m.id]??eightApiDocsPrice[m.id];
-    const info={model:m.id,resolution,ratios:m.ratioOptions,audioSeconds:m.maxAudios&&m.family!=='external'?30:null,cap:route.quote,estimate:researchPrice(m.id,resolution),...(hub?{estimateCny:hub.cny,idrPerCny:IDR_PER_CNY,priceBasis:hub.perSecond?'per-second':'docs-flat',...(hub.note?{priceNote:hub.note}:{})}:{}),maxImages:m.maxImages,maxVideos:m.maxVideos,maxAudios:m.maxAudios,minSeconds:Math.max(4,m.minDuration),maxSeconds:m.maxDuration,referenceSeconds:['seedance','sora'].includes(m.family)?15:null};
+    const info={model:m.id,resolution,ratios:m.ratioOptions,audioSeconds:m.maxAudios&&m.family!=='external'?30:null,cap:route.quote,estimate:researchPrice(m.id,resolution),...(hub?{estimateCny:hub.cny,idrPerCny:IDR_PER_CNY,priceBasis:hub.perSecond?'per-second':'docs-flat',...(hub.note?{priceNote:hub.note}:{})}:{}),maxImages:m.maxImages,maxVideos:m.maxVideos,maxAudios:m.maxAudios,minSeconds:Math.max(4,m.minDuration),maxSeconds:m.maxDuration};
     list.push({studio:'video',...info});
     if(m.modes.includes('reference')&&m.maxVideos)list.push({studio:'motion',...info,maxImages:1,maxVideos:1,maxAudios:0});
    }
@@ -229,8 +221,6 @@ export function createLocalConsole({googleAuth=createGoogleAuth(),host='127.0.0.
   for(const m of image.models.filter(m=>image.enabled&&image.availableModels.includes(m.id))){
    list.push({studio:'image',model:m.id,cap:quote('image',image.provider,m.id)?.cap??null,maxImages:m.maxReferences,size:m.sizes.join(' / ')});
   }
-  const speech=await tts.list(),voices=speech.providers.filter(p=>p.liveAvailable&&p.configured);
-  for(const voice of admin?voices:voices.slice(0,1)){const rate=quote('voice',voice.id,'gpt-4o-mini-tts');list.push({studio:'voice',...(admin?{provider:voice.id}:{}),cap:rate?.cap??null,block:rate?.basis==='characters'?rate.block:null});}
   {
    const creative=managedVideo?await studioCapabilities.status({service:'llm'}):null;
    if(creative){
@@ -291,7 +281,7 @@ export function createLocalConsole({googleAuth=createGoogleAuth(),host='127.0.0.
    if(req.method==='GET'&&p==='/previz.js'){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8',...security});res.end(await readFile(join(dir,'previz.js')));return;}
    if(req.method==='GET'&&p==='/credits.js'){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8',...security});res.end(await readFile(join(dir,'credits.js')));return;}
    if(req.method==='GET'&&p==='/app.js'){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8',...security});res.end(await readFile(join(dir,'app.js')));return;}
-   if(req.method==='GET'&&p==='/api/health')return send(200,{ok:true,mode:'local_operator',production:false,paidCallsEnabled:(liveEnabled&&capabilityVerified)||(aiideVideoEnabled&&aiideVideoCapabilityVerified)||(aiideAutoActivate&&await videoKeyVerified())||(ttsEnabled&&ttsCapabilityVerified)});
+   if(req.method==='GET'&&p==='/api/health')return send(200,{ok:true,mode:'local_operator',production:false,paidCallsEnabled:(aiideVideoEnabled&&aiideVideoCapabilityVerified)||(aiideAutoActivate&&await videoKeyVerified())});
    if(req.method==='GET'&&p==='/motion-studio.js'){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8',...security});res.end(await readFile(join(dir,'motion-studio.js')));return;}
    if(req.method==='GET'&&p==='/image-studio.js'){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8',...security});res.end(await readFile(join(dir,'image-studio.js')));return;}
    if(req.method==='GET'&&p==='/workflow.js'){res.writeHead(200,{'content-type':'text/javascript; charset=utf-8',...security});res.end(await readFile(join(dir,'workflow.js')));return;}
@@ -329,7 +319,7 @@ export function createLocalConsole({googleAuth=createGoogleAuth(),host='127.0.0.
      }
      res.writeHead(303,{...security,location,'set-cookie':cookies});res.end();return;
    }
-   if(req.method==='GET'&&p==='/api/session')return send(200,{authenticated:!!s,creditEnabled:!!credits,googleEnabled:googleAuth.enabled,role:s?.role??null,interfaceMode:s?.interfaceMode??null,csrf:s?.csrf??null,offlineOnly:!aiideAutoActivate&&!aiideVideoEnabled&&!liveEnabled&&!ttsEnabled&&!imageEnabled});
+   if(req.method==='GET'&&p==='/api/session')return send(200,{authenticated:!!s,creditEnabled:!!credits,googleEnabled:googleAuth.enabled,role:s?.role??null,interfaceMode:s?.interfaceMode??null,csrf:s?.csrf??null,offlineOnly:!aiideAutoActivate&&!aiideVideoEnabled&&!imageEnabled});
    if(req.method==='POST'&&p==='/api/login'){
      const body=await readJson();
      return await edit(async()=>{
@@ -389,8 +379,7 @@ export function createLocalConsole({googleAuth=createGoogleAuth(),host='127.0.0.
      if(req.method==='POST'&&p==='/api/credits/estimate'){
        const body=await readJson(16000);
        let spec;
-       if(body.studio==='voice'){if(operator)body.input={...body.input,provider:await voiceRoute()};const plan=tts.preview(body.input);spec={studio:'voice',provider:plan.provider,model:plan.model,quantity:plan.characters};}
-       else if(['image','workflow'].includes(body.studio)&&typeof body.model==='string'){const creative=await studioCapabilities.status({service:body.studio});spec={studio:body.studio,provider:creative.provider,model:body.model};}
+       if(['image','workflow'].includes(body.studio)&&typeof body.model==='string'){const creative=await studioCapabilities.status({service:body.studio});spec={studio:body.studio,provider:creative.provider,model:body.model};}
        else return fail(422,'CREDIT_INVALID');
        return send(200,{cap:credits.estimate(spec),available:credits.balance(s.ownerId).available});
      }
@@ -437,11 +426,9 @@ export function createLocalConsole({googleAuth=createGoogleAuth(),host='127.0.0.
     if(asset&&seedance.resolveAsset(asset[1])?.projectId!==s.ownerId)return fail(404,'ASSET_NOT_FOUND');
     if(job&&aiideVideo.job(job[1]).ownerId!==s.ownerId)return fail(404,'AIIDE_JOB_NOT_FOUND');
     const ownedCreativeRoute=/^\/api\/(?:workflow\/documents\/[a-f0-9]{24}|images\/jobs\/[a-f0-9]{24}\/(?:media|check))$/.test(p);
-    const speech=/^\/api\/tts\/jobs\/([a-f0-9]{24})\/(?:audio|draft|attach)$/.exec(p);
-    if(speech&&!tts.ownedBy(speech[1],s.ownerId))return fail(404,'TTS_JOB_NOT_FOUND');
     const removeAsset=req.method==='DELETE'&&/^\/api\/seedance\/assets\/([a-f0-9]{24})$/.exec(p);
     if(removeAsset&&seedance.resolveAsset(removeAsset[1])?.projectId!==s.ownerId)return fail(404,'ASSET_NOT_FOUND');
-    if(!asset&&!job&&!draft&&!speech&&!removeAsset&&!ownedCreativeRoute&&!previzBatch&&!operatorEndpoints.has(p))return fail(403,'ADMIN_REQUIRED');
+    if(!asset&&!job&&!draft&&!removeAsset&&!ownedCreativeRoute&&!previzBatch&&!operatorEndpoints.has(p))return fail(403,'ADMIN_REQUIRED');
    }
    if(req.method==='POST'&&p==='/api/video-control/reconcile')return send(200,await aiideVideo.reconcile(await readJson()));
    if(req.method==='GET'&&p==='/api/video-control')return send(200,{...aiideVideo.control(),accounts:await accounts.list(),jobs:(await aiideVideo.list()).jobs});
@@ -470,8 +457,8 @@ export function createLocalConsole({googleAuth=createGoogleAuth(),host='127.0.0.
    if(req.method==='GET'&&p==='/api/workflow'){
     const state=await workflow.state(),live=await videoStatus(s.ownerId,s.interfaceMode==='user');
     state.dispatches=state.dispatches.map(d=>{if(!d.jobId)return d;try{return {...d,job:aiideVideo.job(d.jobId)};}catch{return d;}});
-    let llmModels=[],llmProvider=null;if(managedVideo){const creative=await studioCapabilities.status({service:'llm'});llmProvider=creative.provider??null;llmModels=(creative.catalogModels||[]).filter(isLlmModel);}
-    return send(200,{...state,live,llmModels,llmProvider});
+    let llmModels=[],llmProvider=null,llmDefaultModel=null;if(managedVideo){const creative=await studioCapabilities.status({service:'llm'});llmProvider=creative.provider??null;llmModels=(creative.catalogModels||[]).filter(isLlmModel);llmDefaultModel=pickDefaultLlmModel(creative.catalogModels||[]);}
+    return send(200,{...state,live,llmModels,llmProvider,llmDefaultModel});
    }
    if(req.method==='GET'&&p==='/api/previz/targets')return send(200,{targets:previzTargets(),renderer:publicRequest?'local_only':'assisted_local'});
    if(req.method==='POST'&&p==='/api/previz/document'){
@@ -519,12 +506,12 @@ export function createLocalConsole({googleAuth=createGoogleAuth(),host='127.0.0.
      if(data.rubric.length!==10)return fail(422,'WORKFLOW_RUBRIC_REQUIRED');
      const result=await runWorkflowLlm({checkCredit:checkAnalysis,observeCredit:observeAnalysis,reserveCredit:reserveAnalysis,data,operation:'qc',model:body.model,keyPools,online:aiideAutoActivate,creativeCapabilities:studioCapabilities,fetchImpl:workflowLlmFetchImpl,consent:body.consent});
      data=validateWorkflow({...data,scores:result.scores,hardChecks:result.hardChecks,qcSource:'studio'});
-    }else if(['aiide','studio'].includes(body.mode)){
+    }else if(body.mode==='studio'){
      const result=await runWorkflowLlm({checkCredit:checkAnalysis,observeCredit:observeAnalysis,reserveCredit:reserveAnalysis,data,operation:'analyse',model:body.model,keyPools,online:aiideAutoActivate,creativeCapabilities:studioCapabilities,fetchImpl:workflowLlmFetchImpl,consent:body.consent});
      data=validateWorkflow(reconcileWorkflowReferences(data,{...data,assets:result.assets,scenes:result.scenes,shots:result.shots,hardGoals:result.hardGoals,scores:[],hardChecks:[],qcSource:null}));
     }else data=validateWorkflow(localWorkflowPlan(data));
     if(!workflowTimeline(data).valid)return fail(422,'WORKFLOW_DURATION_MISMATCH');
-    return send(200,await edit(()=>workflow.save({...body,data,note:body.operation==='qc'?'Review QC':['aiide','studio'].includes(body.mode)?'Mapping':'Kerangka mapping lokal'})));
+    return send(200,await edit(()=>workflow.save({...body,data,note:body.operation==='qc'?'Review QC':body.mode==='studio'?'Mapping':'Kerangka mapping lokal'})));
     }finally{workflowOperations.delete(operationKey);}
 
    }
@@ -565,19 +552,6 @@ export function createLocalConsole({googleAuth=createGoogleAuth(),host='127.0.0.
      const imported=await edit(()=>workspace.importPortable(input.project,{replace:input.replace===true,expectedCurrentInputHash:input.expectedCurrentInputHash??null}));return send(200,{workspace:imported});
    }
    if(req.method==='GET'&&p==='/api/image/status'){const s=await images.status(await currentProject());return send(200,{...s,liveAvailable:s.enabled&&s.availableModels.length>0,paidCalls:false});}
-   if(req.method==='GET'&&p==='/api/seedance/catalog')return send(200,seedanceCatalog());
-   if(req.method==='GET'&&p==='/api/tts/status'){const state=await tts.list(),projectId=await currentProject();state.jobs=state.jobs.filter(j=>(!member&&!j.projectId)||j.projectId===projectId);if(operator){const selected=state.providers.find(p=>p.liveAvailable&&p.configured)||state.providers.find(p=>p.configured)||state.providers[0];return send(200,{enabled:state.enabled,available:selected.configured&&selected.liveAvailable,maxDaily:state.maxDaily,usedToday:state.usedToday,jobs:state.jobs});}return send(200,state);}
-   const speechInput=async()=>{const input=await readJson(16000);if(operator)input.provider=await voiceRoute();return input;};
-   if(req.method==='POST'&&p==='/api/tts/preview')return send(200,tts.preview(await speechInput()));
-   if(req.method==='POST'&&p==='/api/tts/draft')return send(201,{job:await tts.draft(await speechInput(),{projectId:await currentProject()})});
-   if(req.method==='GET'&&/^\/api\/tts\/jobs\/[a-f0-9]{24}\/draft$/.test(p))return send(200,{draft:await tts.readDraft(p.split('/')[4])});
-   if(req.method==='POST'&&p==='/api/tts/generate'){const body=await readJson(16000);if(operator)body.input={...body.input,provider:await voiceRoute()};return send(201,{job:await tts.generate(body,{projectId:await currentProject(),reserveCredit,releaseCredit:billing?.release,observeCredit:billing&&((id,data)=>credits.observe(id,data))})});}
-   if(req.method==='GET'&&/^\/api\/tts\/jobs\/[a-f0-9]{24}\/audio$/.test(p)){
-     const audio=await tts.audio(p.split('/')[4]);res.writeHead(200,{'content-type':'audio/mpeg','content-length':audio.size,'content-disposition':'inline; filename="aragi-narration.mp3"',...security});audio.stream.pipe(res);return;
-   }
-   if(req.method==='POST'&&/^\/api\/tts\/jobs\/[a-f0-9]{24}\/attach$/.test(p)){
-     const audio=await tts.audio(p.split('/')[4]);const asset=await seedance.addAsset(audio.bytes,'dramasaku-voiceover.mp3',{projectId:await currentProject()});return send(201,{asset});
-   }
    if(req.method==='GET'&&p==='/api/aiide-video/catalog'){
     const catalog=videoCatalog();
     if(!managedVideo)return send(200,catalog);
@@ -617,11 +591,11 @@ export function createLocalConsole({googleAuth=createGoogleAuth(),host='127.0.0.
      if(s.interfaceMode==='user')delete state.keyLabel;
      return send(200,state);
    }
-   if(req.method==='POST'&&p==='/api/images/preview')return send(200,images.preview(await readJson(12000),await currentProject()));
+   if(req.method==='POST'&&p==='/api/images/preview')return send(200,await images.preview(await readJson(12000),await currentProject()));
    if(req.method==='POST'&&p==='/api/images/generate')return send(202,{job:await images.generate(await readJson(16000),await currentProject())});
    if(req.method==='POST'&&/^\/api\/images\/jobs\/[a-f0-9]{24}\/check$/.test(p))return send(200,{job:await images.check(p.split('/')[4],await currentProject())});
    if(req.method==='GET'&&/^\/api\/images\/jobs\/[a-f0-9]{24}\/media$/.test(p)){const {asset,bytes}=await images.media(p.split('/')[4],await currentProject());res.writeHead(200,{'content-type':asset.mime,'content-length':bytes.length,'content-disposition':u.searchParams.get('download')==='1'?'attachment; filename="aragi-image-'+p.split('/')[4]+'.'+(asset.mime==='image/jpeg'?'jpg':asset.mime==='image/webp'?'webp':'png')+'"':'inline',...security});res.end(bytes);return;}
-   if(req.method==='GET'&&p==='/api/studio/status')return send(200,{version:'0.8.0',mode:'local_internal',tools:await localTools(),paidVideoEnabled:aiideVideoEnabled&&aiideVideoCapabilityVerified,paidTtsEnabled:ttsEnabled&&ttsCapabilityVerified,paidImageEnabled:imageEnabled&&(await images.status(await currentProject())).availableModels.length>0,modelCount:profiles.length,sharing:'portable_package',maxPackageMediaBytes:64*1024*1024,multiUser:false});
+   if(req.method==='GET'&&p==='/api/studio/status')return send(200,{version:'0.8.0',mode:'local_internal',tools:await localTools(),paidVideoEnabled:aiideVideoEnabled&&aiideVideoCapabilityVerified,paidImageEnabled:imageEnabled&&(await images.status(await currentProject())).availableModels.length>0,modelCount:profiles.length,sharing:'portable_package',maxPackageMediaBytes:64*1024*1024,multiUser:false});
    if(req.method==='GET'&&p==='/api/aiide-video/status')return send(200,await videoStatus(s.ownerId,s.interfaceMode==='user'));
    if(req.method==='POST'&&p==='/api/aiide-video/submit'){const body=await readJson(100000);checkRefs(body?.input);await inspectInput(body?.input);return send(201,{job:await aiideVideo.submit(body,await currentProject(),'local_generation',s.ownerId)});}
    if(req.method==='POST'&&/^\/api\/aiide-video\/jobs\/[a-f0-9]{24}\/check$/.test(p))return send(200,{job:managedVideo?aiideVideo.job(p.split('/')[4]):await aiideVideo.check(p.split('/')[4])});
@@ -651,11 +625,6 @@ export function createLocalConsole({googleAuth=createGoogleAuth(),host='127.0.0.
      }else res.writeHead(200,{...headers,'content-length':info.size});
      res.once('close',()=>stream.destroy());stream.on('error',()=>res.destroy());stream.pipe(res);return;
    }
-   if(req.method==='GET'&&p==='/api/live/status')return send(200,await live.list());
-   if(managedVideo&&p==='/api/live/submit')return fail(409,'VIDEO_ROUTE_DISABLED');
-   if(req.method==='POST'&&p==='/api/live/submit')return send(201,{job:await live.submit(await readJson(16000))});
-   if(req.method==='POST'&&/^\/api\/live\/jobs\/[a-f0-9]{24}\/check$/.test(p))return send(200,{job:await live.check(p.split('/')[4])});
-   if(req.method==='GET'&&/^\/api\/live\/jobs\/[a-f0-9]{24}\/media$/.test(p)){const info=await live.mediaPath(p.split('/')[4]);res.writeHead(200,{'content-type':'video/mp4','content-length':info.size,'content-disposition':'inline; filename=aragi-live.mp4',...security});info.stream.pipe(res);return;}
    if(req.method==='DELETE'&&/^\/api\/seedance\/assets\/[a-f0-9]{24}$/.test(p)){
     return await edit(async()=>{
      if(aiideVideo.usesAsset(p.split('/')[4]))return fail(409,'VIDEO_REFERENCE_IN_QUEUE');
@@ -685,17 +654,11 @@ export function createLocalConsole({googleAuth=createGoogleAuth(),host='127.0.0.
    }
    if(req.method==='GET'&&p==='/api/seedance/jobs')return send(200,{jobs:seedance.listJobs()});
    if(req.method==='GET'&&/^\/api\/seedance\/jobs\/[a-f0-9]{24}$/.test(p))return send(200,{job:await seedance.getJob(p.split('/')[4])});
-   if(req.method==='POST'&&p==='/api/seedance/preview'){
-      const input=await readJson();const plan=compileSeedanceRequest(input,id=>seedance.resolveAsset(id));return send(200,plan);
-   }
-   if(req.method==='POST'&&p==='/api/seedance/jobs'){
-      const input=await readJson();const created=await seedance.createJob(input);return send(201,created);
-   }
    if(req.method==='GET'&&p==='/api/key-pools')return send(200,await keyPools.list());
    if(req.method==='POST'&&p==='/api/key-pools'){
      const input=await readJson(),key=await keyPools.add(keyOnboardingInput(input));
      let connection=null;
-     if(key.group==='video'||(!input.group&&['openai','google'].includes(key.provider))){
+     if(key.group==='video'){
        try{connection=await keyConnection.test({keyId:key.id});}
        catch(e){connection={state:'unavailable',errorCode:e.code||'KEY_CHECK_UNAVAILABLE',matchingVideoModels:[]};}
      }
@@ -713,13 +676,6 @@ export function createLocalConsole({googleAuth=createGoogleAuth(),host='127.0.0.
    }
    if(req.method==='POST'&&p==='/api/key-pools/update')return send(200,{key:await keyPools.update(await readJson())});
    if(req.method==='DELETE'&&/^\/api\/key-pools\/[a-f0-9]{24}$/.test(p)){const id=p.split('/')[3];return send(200,await aiideVideo.removeKey(id));}
-   if(req.method==='GET'&&p==='/api/keys')return send(200,{slots:await vault.list(),usage:'encrypted-local-only; actual paid integrations disabled'});
-   if(req.method==='POST'&&p==='/api/keys'){
-      const {slot,secret}=await readJson();await vault.put(slot,secret);return send(200,{slot,configured:true,secretReturned:false});
-   }
-   if(req.method==='DELETE'&&p.startsWith('/api/keys/')){
-     const slot=p.slice('/api/keys/'.length);await vault.remove(slot);return send(200,{slot,configured:false});
-   }
    if(req.method==='GET'&&p==='/api/demo/state'){
      const {selectedTakes, ...state}=demo.getState();return send(200,{...state,selectedTakes:selectedTakes?.map(t=>({shotId:t.shotId,decision:t.decision}))??[]});
    }
@@ -740,7 +696,7 @@ export function createLocalConsole({googleAuth=createGoogleAuth(),host='127.0.0.
   await images.cleanup();
   for(const entry of operatorWorkspaces.values()){const tools=await entry;await tools.production.pruneMissingAssets();await tools.images.cleanup();}
  }
- return {server,vault,keyPools,demo,seedance,workspace,live,aiideVideo,tts,production,packages,workflow,images,listen:async()=>{if(external&&await password.verify('654321'))throw Error('CHANGE_DEFAULT_PASSWORD_BEFORE_PUBLIC_ACCESS');await seedance.init();await images.init();await live.init();await aiideVideo.init();await tts.init();await production.init();
+ return {server,keyPools,demo,seedance,workspace,aiideVideo,production,packages,workflow,images,listen:async()=>{if(external&&await password.verify('654321'))throw Error('CHANGE_DEFAULT_PASSWORD_BEFORE_PUBLIC_ACCESS');await seedance.init();await images.init();await aiideVideo.init();await production.init();
   if(managedVideo){
     credits=openCredits(join(dirname(vaultFile),'internal-credit.sqlite'));
     for(const u of credits.pendingVideo()){

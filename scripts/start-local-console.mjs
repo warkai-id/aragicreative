@@ -39,7 +39,7 @@ if((existsSync(googleFile)||clientId||clientSecret)&&!(clientId&&clientSecret))c
 const googleAuth=createGoogleAuth({clientId,clientSecret});
 const offline=process.env.STUDIO_OFFLINE!=='0';
 const videoOnly=process.env.ARAGI_LOCAL_VIDEO_ONLY==='1';
-const app=createLocalConsole({googleAuth,port,publicOrigin:process.env.ARAGI_PUBLIC_ORIGIN||null,managedVideo:true,channelMediaHosts:{hubmodel:(process.env.ARAGI_HUBMODEL_MEDIA_HOSTS||'').split(',').map(host=>host.trim().toLowerCase()).filter(Boolean)},teamLogin:true,adminToken:s.token,vaultKey:s.key,vaultFile:resolve(root,'.local-private','credentials.enc.json'),liveEnabled:false,capabilityVerified:false,imageEnabled:!offline&&!videoOnly,imageMediaHosts:(process.env.ARAGI_IMAGE_MEDIA_HOSTS||'').split(',').map(x=>x.trim()).filter(Boolean),aiideAutoActivate:!offline,aiideVideoEnabled:false,aiideVideoCapabilityVerified:false,ttsEnabled:false,ttsCapabilityVerified:false});
+const app=createLocalConsole({googleAuth,port,publicOrigin:process.env.ARAGI_PUBLIC_ORIGIN||null,managedVideo:true,channelMediaHosts:{hubmodel:(process.env.ARAGI_HUBMODEL_MEDIA_HOSTS||'').split(',').map(host=>host.trim().toLowerCase()).filter(Boolean)},teamLogin:true,adminToken:s.token,vaultKey:s.key,vaultFile:resolve(root,'.local-private','credentials.enc.json'),imageEnabled:!offline&&!videoOnly,imageMediaHosts:(process.env.ARAGI_IMAGE_MEDIA_HOSTS||'').split(',').map(x=>x.trim()).filter(Boolean),aiideAutoActivate:!offline,aiideVideoEnabled:false,aiideVideoCapabilityVerified:false});
 await app.listen();
 console.log('\nARAGI LOCAL OPERATOR CONSOLE (DEVELOPMENT ONLY)');
 console.log(`Open: http://127.0.0.1:${port}`);
@@ -49,5 +49,4 @@ if(process.platform==='win32')console.warn('Windows: review NTFS permissions on 
 console.log('Managed video: '+(offline?'OFFLINE':'valid key, model catalog, enabled route, and consent required'));
 if(process.env.ARAGI_PUBLIC_ORIGIN)console.log(`Reference delivery aktif: ${process.env.ARAGI_PUBLIC_ORIGIN} (URL referensi bertanda tangan, berlaku 1 jam)`);
 console.log('Video: check readiness in Video Studio; no generation occurs at startup.');
-console.log('Voice TTS: DISABLED — local release lock');
 console.log('Publishing remains disabled. Use Ctrl+C to stop.\n');

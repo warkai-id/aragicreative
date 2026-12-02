@@ -11,13 +11,13 @@ import {
 
 // Routing per-key (spec 1 Des 2026, disetujui Mas Ardi) + fokus 2 provider
 // (AIIDE dihapus 1 Des 2026):
-// - Hanya 2 rute: 888api (prioritas 1), hubmodel (2).
+// - Hanya 2 rute: hubmodel (prioritas 1), 888api (2).
 // - Profil provider yang dihapus tidak ada lagi di kode.
 // - Payload: kunci selalu `duration` + `aspect_ratio`, refs URL polos
 //   (bentuk `{url,name}` dan kunci `seconds`/`ratio` ikut terhapus).
 
-test('routeNames: hanya 2 rute, urutan prioritas 888api=1, hubmodel=2', () => {
-  assert.deepEqual(Object.keys(routeNames), ['888api', 'hubmodel']);
+test('routeNames: hanya 2 rute, urutan prioritas hubmodel=1, 888api=2', () => {
+  assert.deepEqual(Object.keys(routeNames), ['hubmodel', '888api']);
   assert.deepEqual(
     [...new Set(profiles.map((m) => m.provider))].sort(),
     ['888api', 'hubmodel'],

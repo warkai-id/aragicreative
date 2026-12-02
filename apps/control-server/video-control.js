@@ -8,8 +8,8 @@ const feedbackMessages = {
     "Both account slots are in use.",
   ],
   VIDEO_CLIP_BUDGET: [
-    "Total komitmen biaya klip melebihi Rp30.000.",
-    "Total committed clip cost exceeds Rp30,000.",
+    "Total komitmen biaya klip melebihi Rp50.000.",
+    "Total committed clip cost exceeds Rp50,000.",
   ],
   AIIDE_POLL_UNAVAILABLE: [
     "Status sementara belum dapat dibaca. Engine akan mengecek kembali.",
@@ -104,8 +104,8 @@ const feedbackMessages = {
     "Add an active video key for this provider.",
   ],
   VIDEO_ROUTE_INVALID: [
-    "Periksa harga, saldo, dan kapasitas. Maksimum Rp30.000 per klip.",
-    "Check price, balance and capacity. The clip limit is Rp30,000.",
+    "Periksa harga, saldo, dan kapasitas. Maksimum Rp50.000 per klip.",
+    "Check price, balance and capacity. The clip limit is Rp50,000.",
   ],
   VIDEO_QUOTE_CHANGED: [
     "Estimasi biaya berubah. Tinjau ulang.",

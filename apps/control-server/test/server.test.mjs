@@ -2,7 +2,7 @@ import test from 'node:test';import assert from 'node:assert/strict';
 import {mkdtemp,rm} from 'node:fs/promises';import {tmpdir} from 'node:os';import {join} from 'node:path';import {randomBytes} from 'node:crypto';
 import {createLocalConsole} from '../server.mjs';
 const ROOT='http://127.0.0.1:';
-test('local operator console: auth, CSRF, vault masking, mock workflow',async()=>{
+test('local operator console: auth, CSRF, key vault removed, mock workflow',async()=>{
  const dir=await mkdtemp(join(tmpdir(),'dramasaku-console-'));const secret='local-demo-operator-token-for-tests-1234';
  const port=40000+Math.floor(Math.random()*10000);const app=createLocalConsole({port,adminToken:secret,vaultKey:randomBytes(32).toString('base64'),vaultFile:join(dir,'secrets.enc.json')});
  await app.listen();const origin=ROOT+port;
@@ -14,20 +14,24 @@ test('local operator console: auth, CSRF, vault masking, mock workflow',async()=
  };
  try{
    assert.equal((await call('/api/keys')).status,401);
+   assert.equal((await call('/api/key-pools')).status,401);
    assert.equal((await call('/api/health')).data.paidCallsEnabled,false);
    assert.equal((await call('/api/login',{method:'POST',body:{token:'wrong'},headers:{origin:'https://evil.test'}})).status,403);
    assert.equal((await call('/api/login',{method:'POST',body:{token:'wrong'}})).status,401);
    const login=await call('/api/login',{method:'POST',body:{token:secret}});assert.equal(login.status,200);csrf=login.data.csrf;assert.match(login.headers.get('set-cookie'),/HttpOnly/);
    assert.equal((await call('/api/keys',{method:'POST',body:{slot:'video',secret:'sample-video-key-value-123'},headers:{'x-dramasaku-csrf':'wrong'}})).status,403);
-   assert.equal((await call('/api/keys',{method:'POST',body:{slot:'video',secret:'sample-video-key-value-123'}})).status,200);
-   const keys=await call('/api/keys');assert.equal(keys.data.slots.video.configured,true);assert(!JSON.stringify(keys.data).includes('sample-video-key-value-123'));
-   assert.equal((await call('/api/keys',{method:'POST',body:{slot:'arbitrary',secret:'sample-video-key-value-123'}})).status,422);
+   // Rute /api/keys dihapus (2 Des 2026): tidak ada lagi slot vault —
+   // kunci provider hanya lewat /api/key-pools, dan secret tidak pernah
+   // kembali ke klien.
+   assert.equal((await call('/api/keys',{method:'POST',body:{slot:'video',secret:'sample-video-key-value-123'}})).status,404);
+   assert.equal((await call('/api/keys')).status,404);
+   const added=await call('/api/key-pools',{method:'POST',body:{group:'video',provider:'hubmodel',label:'Masked',secret:'sample-video-key-value-123'}});
+   assert.equal(added.status,201);assert(!JSON.stringify(added.data).includes('sample-video-key-value-123'));
    for(const action of ['plan','approve','review','export','render','publish'])assert.equal((await call(`/api/demo/${action}`,{method:'POST'})).status,200,`step ${action}`);
    const state=await call('/api/demo/state');assert.equal(state.data.step,'completed_dry_run');assert.equal(state.data.manifest.entries.length,4);assert.equal(state.data.publishing.networkCalls,0);
    const video=await fetch(origin+'/api/demo/final.mp4',{headers:{cookie}});assert.equal(video.status,200);assert.equal(video.headers.get('content-type'),'video/mp4');assert((await video.arrayBuffer()).byteLength>1000);
    assert.equal((await call('/api/demo/render',{method:'POST'})).status,422);
-   assert.equal((await call('/api/keys/video',{method:'DELETE'})).status,200);
-   assert.equal((await call('/api/keys')).data.slots.video.configured,false);
+   assert.equal((await call('/api/keys/video',{method:'DELETE'})).status,404);
  }finally{await new Promise(resolve=>app.server.close(resolve));await rm(dir,{recursive:true,force:true});}
 });
 test('server refuses public binding and missing administrative secrets',()=>{

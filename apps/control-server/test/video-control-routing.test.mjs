@@ -13,20 +13,20 @@ import {
 
 // Routing per-key (spec 1 Des 2026, disetujui Mas Ardi) + fokus 2 provider
 // (AIIDE dihapus 1 Des 2026):
-// - 2 rute, prioritas 888api=1, hubmodel=2; manual default 888api.
+// - 2 rute, prioritas hubmodel=1, 888api=2; manual default hubmodel.
 // - Sakelar On/Off per model di entri control rute (default ON).
 // - Plafon per klip Rp50.000 (sebelumnya Rp30.000).
 // - Pemuatan control: tambah rute yang hilang, buang rute yang tidak ada,
 //   perbaiki manual/mode — tanpa mengubah pilihan admin yang lain.
 
-test('initialControl: 2 rute, prioritas 888api=1, hubmodel=2, manual 888api, plafon 50000', () => {
+test('initialControl: 2 rute, prioritas hubmodel=1, 888api=2, manual hubmodel, plafon 50000', () => {
   assert.equal(clipLimit, 50000);
   const control = initialControl();
   assert.equal(control.mode, 'manual');
-  assert.equal(control.manual, '888api');
-  assert.deepEqual(Object.keys(control.routes), ['888api', 'hubmodel']);
-  assert.equal(control.routes['888api'].priority, 1);
-  assert.equal(control.routes.hubmodel.priority, 2);
+  assert.equal(control.manual, 'hubmodel');
+  assert.deepEqual(Object.keys(control.routes), ['hubmodel', '888api']);
+  assert.equal(control.routes.hubmodel.priority, 1);
+  assert.equal(control.routes['888api'].priority, 2);
   for (const route of Object.values(control.routes)) {
     assert.equal(route.enabled, false);
     assert.equal(route.quote, null);
@@ -53,7 +53,7 @@ test('normalizeControl: tambah rute hilang + buang rute tak dikenal + pertahanka
     },
   };
   const next = normalizeControl(stored);
-  assert.deepEqual(Object.keys(next.routes), ['888api', 'hubmodel']);
+  assert.deepEqual(Object.keys(next.routes), ['hubmodel', '888api']);
   assert.equal(next.manual, 'hubmodel');
   assert.equal(next.routes.hubmodel.enabled, true);
   assert.equal(next.routes.hubmodel.quote, 30000);
@@ -61,15 +61,16 @@ test('normalizeControl: tambah rute hilang + buang rute tak dikenal + pertahanka
   assert.equal(next.routes.hubmodel.autoApprove, true);
   assert.deepEqual(next.routes.hubmodel.models, { 'seedance2.5-S（全参考）': { enabled: false } });
   assert.equal(next.routes['888api'].enabled, false);
-  assert.equal(next.routes['888api'].priority, 1);
+  assert.equal(next.routes['888api'].priority, 2);
+  assert.equal(next.routes.hubmodel.priority, 1);
   assert.equal(next.routes['888api'].quote, null);
 });
 
-test('normalizeControl: manual/mode tidak valid diperbaiki ke 888api/manual', () => {
+test('normalizeControl: manual/mode tidak valid diperbaiki ke hubmodel/manual', () => {
   const next = normalizeControl({ mode: 'bogus', manual: 'rute-lama', routes: {} });
   assert.equal(next.mode, 'manual');
-  assert.equal(next.manual, '888api');
-  assert.equal(normalizeControl({ mode: 'auto', manual: 'aiide', routes: {} }).manual, '888api');
+  assert.equal(next.manual, 'hubmodel');
+  assert.equal(normalizeControl({ mode: 'auto', manual: 'aiide', routes: {} }).manual, 'hubmodel');
 });
 
 const baseInput = (over = {}) => ({

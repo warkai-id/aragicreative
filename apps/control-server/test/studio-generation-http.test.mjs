@@ -31,7 +31,7 @@ test("Studio Image HTTP generates from references into downloadable assets; Moti
       imagePosts++;
       assert(url.endsWith("/images/edits"));
       assert(opts.body instanceof FormData);
-      assert.equal(opts.body.getAll("image").length, 1);
+      assert.equal(opts.body.getAll("image[]").length, 1);
       return Response.json({ data: [{ b64_json: png.toString("base64") }] });
     },
     channelFetch: async (url, opts) => {

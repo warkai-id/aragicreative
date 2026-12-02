@@ -5,18 +5,16 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {randomBytes} from 'node:crypto';
 import {createLocalConsole} from '../server.mjs';
-import {createLocalTtsEngine} from '../tts-engine.mjs';
 import {createAiideVideoEngine} from '../aiide-video.mjs';
 import vm from 'node:vm';
 import {compileWorkspace} from '../workspace.mjs';
-import {VIDEO_PROMPT_MAX_CHARS} from '../../../packages/providers/src/seedance.mjs';
 
 const input={projectName:'Initial story',screenplay:'INT. STUDIO - DAY\nRANI\nAku pulang.\nRani membuka pintu.',visualStyle:'Natural cinematic light',characters:[{name:'RANI',appearance:'Dark hair',wardrobe:'Red jacket'}],shotsPerScene:2,durationSec:5};
 async function harness(){
  const root=await mkdtemp(join(tmpdir(),'ds019-fixes-'));
  const port=35000+Math.floor(Math.random()*20000),origin=`http://127.0.0.1:${port}`;
  let calls=0;const denyNetwork=async()=>{calls++;throw Error('External network forbidden in regression');};
- const app=createLocalConsole({port,adminToken:'disposable-fix-regression-operator-token',vaultKey:randomBytes(32).toString('base64'),vaultFile:join(root,'vault.enc'),liveFetchImpl:denyNetwork,channelFetch:denyNetwork,ttsFetchImpl:denyNetwork});
+ const app=createLocalConsole({port,adminToken:'disposable-fix-regression-operator-token',vaultKey:randomBytes(32).toString('base64'),vaultFile:join(root,'vault.enc'),channelFetch:denyNetwork});
  await app.listen();let cookie='',csrf='';
  async function request(path,method='GET',body,includeCsrf=true){
   const response=await fetch(origin+path,{method,headers:{...(cookie?{cookie}:{}),...(method==='POST'?{origin,'content-type':'application/json',...(includeCsrf?{'x-dramasaku-csrf':csrf}:{})}: {})},...(body===undefined?{}:{body:JSON.stringify(body)})});
@@ -43,37 +41,6 @@ test('F1: stale saves and simultaneous first saves return conflicts without over
   assert.deepEqual(results.map(r=>r.status).sort(),[200,409]);
   const winner=results.find(r=>r.status===200);assert.equal((await empty.request('/api/workspace')).body.saved.workspace.input.projectName,winner.body.workspace.input.projectName);
  }finally{await empty.close();}
-});
-
-test('F5: narration and voice settings restore after engine restart; legacy drafts remain readable as metadata',async()=>{
- const h=await harness();try{
-  const speech={provider:'openai',voice:'nova',language:'en',speed:1.25,text:'  Narasi lengkap: café, 東京, dan dialog asli.  '};
-  const draft=await h.request('/api/tts/draft','POST',speech);assert.equal(draft.status,201);assert.equal(draft.body.job.draftAvailable,true);
-  const id=draft.body.job.id;
-  const unauthorized=await fetch(`http://127.0.0.1:${h.app.server.address().port}/api/tts/jobs/${id}/draft`);assert.equal(unauthorized.status,401);
-  const restarted=createLocalTtsEngine({root:join(h.root,'tts-audio'),loadApiKey:async()=>null,fetchImpl:async()=>{throw Error('Forbidden');}});await restarted.init();
-  assert.deepEqual((await restarted.readDraft(id)).input,{...speech,text:speech.text.trim()});
-  assert.deepEqual((await h.request(`/api/tts/jobs/${id}/draft`)).body.draft.input,{...speech,text:speech.text.trim()});
-  assert.equal(JSON.stringify((await h.request('/api/tts/status')).body).includes('Narasi lengkap'),false,'list does not expose narration text');
-  if(process.platform!=='win32')assert.equal((await stat(join(h.root,'tts-audio',`${id}.draft.json`))).mode&0o077,0);
-  const file=join(h.root,'tts-audio','tts-index.json');const index=JSON.parse(await readFile(file,'utf8'));
-  delete index.entries[0].hasDraftText;await writeFile(file,JSON.stringify(index));
-  const legacy=createLocalTtsEngine({root:join(h.root,'tts-audio'),loadApiKey:async()=>null});await legacy.init();
-  assert.equal((await legacy.list()).jobs[0].draftAvailable,false);
-  await assert.rejects(legacy.readDraft(id),{code:'TTS_DRAFT_TEXT_UNAVAILABLE'});
-  assert.equal(h.calls(),0);
- }finally{await h.close();}
-});
-
-test('F5: corrupted narration is refused and drafting stays free even when generation is requested',async()=>{
- const h=await harness();try{
-  const speech={provider:'openai',voice:'coral',language:'id',speed:1,text:'Teks narasi yang disimpan.'};
-  const draft=(await h.request('/api/tts/draft','POST',speech)).body.job;
-  await writeFile(join(h.root,'tts-audio',`${draft.id}.draft.json`),JSON.stringify({version:1,input:{...speech,text:'Teks diubah tanpa versi.'}}));
-  assert.equal((await h.request(`/api/tts/jobs/${draft.id}/draft`)).status,409);
-  assert.equal((await h.request('/api/tts/generate','POST',{input:speech,consent:'I_ACCEPT_PROVIDER_CHARGES'})).status,403);
-  assert.equal(h.calls(),0);
- }finally{await h.close();}
 });
 
 test('F3: legacy succeeded checkpoints recover without network or resubmission and preserve task identity',async()=>{
@@ -118,7 +85,7 @@ test('F2: terminal/error jobs cannot block polling older active jobs; poller onl
   vm.createContext(context);vm.runInContext(polling,context);
   context.snapshot={jobs:[{id:'blocked',...blocker},{id:'older-running',status:'running'}]};
   vm.runInContext('sdQueuePoll(snapshot)',context);assert.equal(timers.length,1);
-  await timers.shift()();assert.equal(calls.length,1);assert.equal(calls[0].path,'/api/aiide-video/jobs/older-running/check');
+  await timers.shift()();assert.equal(calls.length,1);assert.equal(calls[0].path,'/api/video/jobs/older-running/check');
   assert.equal(calls[0].options.method,'POST');assert.deepEqual(JSON.parse(JSON.stringify(calls[0].options.body)),{});
   assert.equal(calls.some(c=>c.path.includes('submit')),false);
  }
@@ -130,24 +97,34 @@ test('F4: long storyboard prompts remain intact and can be edited into a valid v
  const h=await harness();try{
   const longInput={...input,screenplay:'INT. STUDIO - DAY\nRANI\nDialog ini tidak boleh berubah.\n'+('Deskripsi panjang aksi Rani. '.repeat(180))};
   const compiled=compileWorkspace(longInput),original=compiled.prompts[0].prompt;
-  assert(original.length>VIDEO_PROMPT_MAX_CHARS);assert.match(original,/Dialog ini tidak boleh berubah/);
+  assert(original.length>4000);assert.match(original,/Dialog ini tidak boleh berubah/);
   const source=await readFile(new URL('../app.js',import.meta.url),'utf8');
   const helper=source.slice(source.indexOf('function transferVideoPrompt('),source.indexOf('function renderWorkspace('));
   function element(tag){return {tag,children:[],value:'',events:{},attributes:{},append(...nodes){this.children.push(...nodes);},setAttribute(k,v){this.attributes[k]=v;},addEventListener(k,fn){this.events[k]=fn;}};}
-  const catalog=(await h.request('/api/seedance/catalog')).body;let navigation=null;const destination={value:'untouched'};
+  // Katalog video kini /api/aiide-video/catalog (promptMaxChars 20000);
+  // katalog seedance lama (/api/seedance/catalog) sudah dihapus.
+  const catalog=(await h.request('/api/aiide-video/catalog')).body;let navigation=null;const destination={value:'untouched'};
   const context={document:{createElement:element},sdCatalog:catalog,sdPromptPaint(){},$:()=>destination,openView:view=>{navigation=view;},sdText:()=>{}};vm.createContext(context);vm.runInContext(helper,context);
   context.prompt=original;const ui=vm.runInContext('createStoryboardPromptEditor(prompt,"SC-001-SH-01")',context);
   const editor=ui.children[0].children[0],counter=ui.children[1],button=ui.children[2];
-  assert.equal(editor.value,original,'never silently truncate the story or dialogue');assert.equal(button.disabled,true);assert.match(counter.textContent,/Ringkas/);
-  assert.equal(vm.runInContext('transferVideoPrompt(prompt,"image-status")',context),false,'other Studio transfers enforce the same boundary');
-  button.events.click();assert.equal(destination.value,'untouched');assert.equal(navigation,null);
+  assert.equal(editor.value,original,'never silently truncate the story or dialogue');
+  // Prompt ~6 ribu karakter masih di bawah batas video 20000: transfer jalan.
+  assert.equal(button.disabled,false);assert.doesNotMatch(counter.textContent,/Ringkas/);
+  assert.equal(vm.runInContext('transferVideoPrompt(prompt,"image-status")',context),true,'transfer works under the video cap');
+  button.events.click();assert.equal(destination.value,original);assert.equal(navigation,'video-studio');
+  // Di atas batas 20000: editor menolak transfer sampai prompt diringkas.
+  const overlong='x'.repeat(catalog.promptMaxChars+1);
+  editor.value=overlong;editor.events.input();assert.equal(button.disabled,true);assert.match(counter.textContent,/Ringkas/);
+  button.events.click();assert.equal(destination.value,original);assert.equal(navigation,'video-studio');
+  context.overlong=overlong;
+  assert.equal(vm.runInContext('transferVideoPrompt(overlong,"image-status")',context),false,'other Studio transfers enforce the same boundary');
   const edited='Wide shot. Rani membuka pintu. Red jacket. Dialogue RANI: Dialog ini tidak boleh berubah.';
   editor.value=edited;editor.events.input();assert.equal(button.disabled,false);button.events.click();assert.equal(destination.value,edited);assert.equal(navigation,'video-studio');
   assert.equal(compiled.prompts[0].prompt,original);assert.equal(compiled.input.screenplay,longInput.screenplay.trim());
   const video={model:catalog.models[0].id,mode:'text_to_video',prompt:edited,ratio:'16:9',resolution:'720p',duration:5,assets:[]};
-  assert.equal((await h.request('/api/seedance/preview','POST',{...video,prompt:original})).status,422);
-  assert.equal((await h.request('/api/seedance/preview','POST',video)).status,200);
-  assert.equal((await h.request('/api/seedance/jobs','POST',video)).status,201);
+  assert.equal((await h.request('/api/aiide-video/preview','POST',{...video,prompt:overlong})).status,422);
+  assert.equal((await h.request('/api/aiide-video/preview','POST',video)).status,200);
+  assert.equal((await h.request('/api/aiide-video/drafts','POST',video)).status,201);
   editor.value=' ';editor.events.input();assert.equal(button.disabled,true);
   assert.equal(h.calls(),0);
  }finally{await h.close();}

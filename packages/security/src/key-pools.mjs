@@ -7,7 +7,7 @@ import {dirname,resolve,basename,join} from 'node:path';
 import {validateVaultKey} from './vault.mjs';
 
 const GROUPS=['creative','video'];
-const PROVIDERS=['aiide','888api','hubmodel','volcengine','google','openai','other'];
+const PROVIDERS=['888api','hubmodel'];
 const STRATEGIES=['priority','round_robin'];
 const bad=(code)=>Object.assign(new Error(code),{code,status:422});
 const today=()=>new Date().toISOString().slice(0,10);
@@ -18,8 +18,7 @@ const validInt=(value,min,max,code)=>{
 const validGroup=(value)=>{if(!GROUPS.includes(value))throw bad('INVALID_KEY_GROUP');return value;};
 const validProvider=(value)=>{if(!PROVIDERS.includes(value))throw bad('INVALID_KEY_PROVIDER');return value;};
 const validStrategy=(value)=>{if(!STRATEGIES.includes(value))throw bad('INVALID_ROUTING_STRATEGY');return value;};
-function validateDailyLimit(value,group,provider){
- if(value===null&&group==='video'&&provider==='aiide')return;
+function validateDailyLimit(value){
  validInt(value,1,100000,'INVALID_DAILY_LIMIT');
 }
 const remaining=(item,day)=>item.dailyLimit===null?null:item.dailyLimit-(item.usageDay===day?item.usedToday:0);
@@ -52,7 +51,12 @@ export function createEncryptedKeyPools({file,key,clock=today}={}){
      const st=await stat(filename);if(!st.isFile()||st.size>1_000_000)throw bad('KEY_POOL_DATA_INVALID');
      const data=JSON.parse(await readFile(filename,'utf8'));
      if(data.version!==1||!Array.isArray(data.items)||!data.policies||!data.cursor||data.items.length>50)throw bad('KEY_POOL_DATA_INVALID');
-     for(const item of data.items){validGroup(item.group);validProvider(item.provider);decode(item.id,item.secret);}
+     // Kunci lama dari provider yang sudah dieliminasi (mis. aiide) tetap
+     // bisa dibaca/dihapus, tapi tidak pernah dipilih: eligible() hanya
+     // mencocokkan provider yang diminta, dan add()/preview()/reserve()
+     // menolak provider di luar PROVIDERS. Validasi di sini sengaja longgar
+     // supaya satu item lama tidak merusak seluruh pool.
+     for(const item of data.items){validGroup(item.group);if(typeof item.provider!=='string'||!item.provider)throw bad('KEY_POOL_DATA_INVALID');decode(item.id,item.secret);}
      return data;
    }catch(e){if(e.code==='ENOENT')return fresh();throw e;}
  }
@@ -79,7 +83,7 @@ export function createEncryptedKeyPools({file,key,clock=today}={}){
      validGroup(group);validProvider(provider);
      if(typeof label!=='string'||label.trim().length<2||label.length>80)throw bad('INVALID_KEY_LABEL');
      if(typeof secret!=='string'||secret.trim().length<12||secret.length>8192||secret.includes('\0'))throw bad('INVALID_KEY_SECRET');
-     validateDailyLimit(dailyLimit,group,provider);validInt(priority,1,10,'INVALID_PRIORITY');
+     validateDailyLimit(dailyLimit);validInt(priority,1,10,'INVALID_PRIORITY');
      if(typeof enabled!=='boolean')throw bad('INVALID_ENABLED_FLAG');
      return serialize(async()=>{
        const data=await read();if(data.items.length>=50)throw bad('KEY_POOL_FULL');
@@ -95,7 +99,7 @@ export function createEncryptedKeyPools({file,key,clock=today}={}){
      if(priority!==undefined)validInt(priority,1,10,'INVALID_PRIORITY');
      if(enabled!==undefined&&typeof enabled!=='boolean')throw bad('INVALID_ENABLED_FLAG');
      return serialize(async()=>{const data=await read(),item=data.items.find(i=>i.id===id);if(!item)throw bad('KEY_NOT_FOUND');
-       if(dailyLimit!==undefined){validateDailyLimit(dailyLimit,item.group,item.provider);item.dailyLimit=dailyLimit;}if(priority!==undefined)item.priority=priority;if(enabled!==undefined)item.enabled=enabled;
+       if(dailyLimit!==undefined){validateDailyLimit(dailyLimit);item.dailyLimit=dailyLimit;}if(priority!==undefined)item.priority=priority;if(enabled!==undefined)item.enabled=enabled;
        await save(data);return mask(item,clock());});
    },
    async remove(id){if(typeof id!=='string'||!/^[a-f0-9]{24}$/.test(id))throw bad('INVALID_KEY_ID');

@@ -65,8 +65,8 @@ async function wait(engine, project = "project-a") {
   }
   assert.fail("Image mock did not settle");
 }
-function request(x, input, token = "a".repeat(24)) {
-  const preview = x.engine.preview(input, "project-a");
+async function request(x, input, token = "a".repeat(24)) {
+  const preview = await x.engine.preview(input, "project-a");
   return {
     input,
     token,
@@ -83,7 +83,7 @@ test("text and local-file image requests return actual local previews/download b
       prompt: "Natural cinematic portrait.",
       references: [],
     };
-  const req = request(x, input);
+  const req = await request(x, input);
   await assert.rejects(
     x.engine.generate({ ...req, consent: null }, "project-a"),
     { code: "IMAGE_COST_CONSENT_REQUIRED" },
@@ -103,7 +103,7 @@ test("text and local-file image requests return actual local previews/download b
   });
   input.references = [ref.id];
   input.prompt = "@Image 1 at the window.";
-  await x.engine.generate(request(x, input, "b".repeat(24)), "project-a");
+  await x.engine.generate(await request(x, input, "b".repeat(24)), "project-a");
   job = await wait(x.engine);
   assert.equal(job.status, "ready");
   assert.equal(x.posts(), 2);
@@ -115,7 +115,7 @@ test("text and local-file image requests return actual local previews/download b
   );
   const restarted = x.make();
   await restarted.init();
-  await restarted.generate(request(x, input, "b".repeat(24)), "project-a");
+  await restarted.generate(await request(x, input, "b".repeat(24)), "project-a");
   assert.equal(x.posts(), 2);
   await assert.rejects(restarted.media(job.id, "another-project"), {
     code: "IMAGE_JOB_NOT_FOUND",
@@ -132,7 +132,7 @@ test("ambiguous image POSTs are never retried after restart, changed account/pro
       prompt: "A studio interior.",
       references: [],
     },
-    req = request(x, input);
+    req = await request(x, input);
   await assert.rejects(
     x.engine.generate({ ...req, expectedProjectId: "other" }, "project-a"),
     { code: "PROJECT_CHANGED_RELOAD" },
@@ -167,7 +167,7 @@ test("unapproved image result domains cannot fetch remote content or trigger a s
       }),
   });
   const input = { model: "gpt-image-2", prompt: "A room." };
-  await x.engine.generate(request(x, input), "project-a");
+  await x.engine.generate(await request(x, input), "project-a");
   const job = await wait(x.engine);
   assert.equal(job.status, "download_pending");
   assert.equal(job.resultHost, "unverified.example");
@@ -180,7 +180,7 @@ test("unapproved image result domains cannot fetch remote content or trigger a s
 test("image restart recovers a saved result without paid resubmission and cleans expired private staging", async (t) => {
   const x = await harness(t);
   const input = { model: "gpt-image-2", prompt: "Recovery fixture." };
-  await x.engine.generate(request(x, input), "project-a");
+  await x.engine.generate(await request(x, input), "project-a");
   const job = await wait(x.engine);
   assert.equal(job.status, "ready");
   const path = join(x.root, "jobs", "jobs.json"),

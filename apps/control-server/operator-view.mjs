@@ -37,7 +37,7 @@ export function operatorView(secret){
   return {...pick(m,capabilityFields),id:token(m.id),label:label(m.id),...(m.variants?{variants:m.variants.map(model)}:{}),
     ...(shortInfo?{shortInfo}:{}),
     ...(price30s!=null?{price30s}:{}),
-    family:external?'external':'studio',referenceSeconds:['seedance','sora'].includes(m.family)?15:null};
+    family:external?'external':'studio'};
  }
  function serialize(obj,field=''){
   if(Array.isArray(obj))return obj.map(x=>serialize(x,field));
@@ -85,8 +85,10 @@ export function operatorView(secret){
 //   lewat job live (jangan klaim terbukti).
 // Lanchi B: flat ¥7,5/request (katalog live, 30 Nov 2026) — estimasi sama
 // untuk semua durasi (5 dtk = 30 dtk = ¥7,50 ≈ Rp20.565).
-// 888API (888api.xin, kartu harga resmi; terakhir terverifikasi 26 Nov 2026,
-// dikonfirmasi tidak berubah 30 Nov 2026; re-verifikasi ronde ini gagal):
+// 888API (888api.xin, kartu harga resmi + live pricing GET /api/pricing
+// dibaca ulang 2 Des 2026: max ¥5 KEMBALI di harga live; lite TIDAK ADA
+// di harga live — profil lite tetap ada di kode, tapi jangan diaktifkan
+// sampai Periksa Koneksi membuktikan lite ada di katalog live key):
 // lite flat ¥3,5/request (4–30 dtk) ≈ Rp9.597; max flat ¥5/request
 // ≈ Rp13.710; flash per-detik ¥0,20 (30 dtk = ¥6 ≈ Rp16.452).
 // The active route's booking cap is separate (clipLimit, video-control.mjs).

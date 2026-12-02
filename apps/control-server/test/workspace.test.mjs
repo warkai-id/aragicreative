@@ -48,7 +48,7 @@ test('one authenticated local UI serves creative planning and Seedance under a s
   assert.equal(production.data.plan.projectName,'First film');
   assert.equal(production.data.plan.shots.length,2);
   assert.equal(production.data.plan.story.scenes[0].heading,'INT. ROOM - DAY');
-  assert.equal((await call('/api/seedance/catalog')).r.status,200);
+  assert.equal((await call('/api/seedance/catalog')).r.status,404);
   assert.equal((await call('/api/workspace/save','POST',{...sample,shotsPerScene:8})).r.status,422);
   assert.equal((await call('/api/workspace/preview','POST',{...sample,characters:[{name:'ALI',appearance:'Adult',wardrobe:'blue'}]})).r.status,422);
   assert.equal((await call('/api/seedance/paid-submit','POST',{})).r.status,404);

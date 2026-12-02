@@ -54,7 +54,7 @@ test("balances the tail and enforces each reference model contract", () => {
   const hubmodel = targets.find((t) => t.id === "Seedance2.5 · 720P稳定（301按秒）");
   assert.equal(hubmodel.maxVideoReferences, 10);
   assert.equal(hubmodel.maxSeconds, 30);
-  assert.equal(hubmodel.referenceSeconds, null);
+  assert.equal("referenceSeconds" in hubmodel, false);
   for (const seconds of [0, 3601, 5.1])
     assert.throws(() => plan({ seconds }), { code: "PREVIZ_DURATION" });
   for (const story of ["", null, "x".repeat(24001)])

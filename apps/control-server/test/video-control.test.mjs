@@ -26,7 +26,7 @@ test("Router A: initialControl tidak lagi membawa shareCreative", () => {
   const control = initialControl();
   assert.equal("shareCreative" in control, false);
   assert.equal(control.mode, "manual");
-  assert.equal(control.manual, "888api");
+  assert.equal(control.manual, "hubmodel");
 });
 
 test("Router A: settingsUpdate mengabaikan shareCreative (boolean) tanpa gagal", () => {

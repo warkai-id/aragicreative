@@ -175,6 +175,11 @@
       live = r.live;
       llmModels = r.llmModels || [];
       llmProvider = r.llmProvider || null;
+      // Model analisis default dari server (glm-5.3-flash bila ada di
+      // katalog live, kalau tidak model termurah yang lolos filter) —
+      // diterapkan saat belum ada pilihan tersimpan, mengikuti pola
+      // settings.model di bawah.
+      if (!data.model && r.llmDefaultModel) data.model = r.llmDefaultModel;
       conflict = false;
       dirty = false;
       if (!selectedShot || !data.shots.some((s) => s.id === selectedShot))
@@ -304,8 +309,14 @@
         data.model,
       ) +
       '</select><p class="helptext">Dipakai: ' +
-      h(llmProvider || "—") +
-      (data.model ? " · " + h(data.model) : " · pilih model") +
+      // Nama provider + ID model hanya untuk admin; pengguna biasa hanya
+      // melihat label generik (nama provider tidak masuk UI user).
+      (adminView()
+        ? h(llmProvider || "—") +
+          (data.model ? " · " + h(data.model) : " · pilih model")
+        : data.model
+          ? "Analisis terpilih"
+          : "pilih model") +
       ". Biaya analisis dan tinjauan ditampilkan sebelum dikirim.</p>"
     );
   }

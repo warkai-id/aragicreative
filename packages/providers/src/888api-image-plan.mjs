@@ -59,11 +59,12 @@ export function compile888ApiImage(input, resolve = () => null) {
   });
   if (files.reduce((n, f) => n + f.bytes, 0) > model.maxReferenceBytes)
     bad("IMAGE_REFERENCES_MAX_20MB");
-  const allowed = new Set(files.map((f, i) => "@Image " + (i + 1)));
+  // Tag referensi kanonik: @Image1 (tanpa spasi) — sama seperti Buat Video.
+  const allowed = new Set(files.map((f, i) => "@Image" + (i + 1)));
   for (const tag of prompt.matchAll(/@(image|audio|video)\s*(\d+)\b/gi)) {
     if (
       tag[1].toLowerCase() !== "image" ||
-      !allowed.has("@Image " + Number(tag[2]))
+      !allowed.has("@Image" + Number(tag[2]))
     )
       bad("IMAGE_REFERENCE_TAG_UNBOUND");
   }
