@@ -163,7 +163,7 @@ const GATE_FIX_LABELS = {
   "provider-credit": ["Perbaiki di Provider & Kredit", "Fix in Providers & Credit"],
   assets: ["Lihat Aset", "View Assets"],
   history: ["Lihat Riwayat", "View History"],
-  wallet: ["Lihat Kredit saya", "View My Credit"],
+  wallet: ["Buka Pengelolaan Kredit", "Open Credit Management"],
   reload: ["Muat ulang halaman", "Reload page"],
 };
 const GATE_FIX_HREF = {
@@ -171,7 +171,7 @@ const GATE_FIX_HREF = {
   "provider-credit": "#provider-credit",
   assets: "#assets",
   history: "#history",
-  wallet: "#wallet",
+  wallet: "#credit-admin",
 };
 // Jalur perbaiki yang hanya bisa dipakai admin — operator melihat teks
 // "Hubungi admin", bukan tautan ke halaman yang tidak bisa dibukanya.

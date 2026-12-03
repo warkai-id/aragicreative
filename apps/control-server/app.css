@@ -107,6 +107,7 @@
 .gate-head strong{font-size:13px}
 .gate-badge.gate-ok{border-color:#2c5a44;background:#12241c;color:#8fe3b8}
 .gate-badge.gate-blocked{border-color:#5a2c2c;background:#241214;color:#f9a7ab}
+#engine-readiness-badge{margin-left:6px}
 .gate-row{display:flex;gap:10px;align-items:flex-start}
 .gate-mark{flex:none;width:20px;height:20px;border-radius:50%;display:grid;place-items:center;font-size:11px;font-weight:800}
 .gate-mark.ok{background:#12241c;color:#8fe3b8}

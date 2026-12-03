@@ -18,6 +18,8 @@
     gateInputHash = null,
     gateLocalHash = null,
     gateAt = 0;
+  // Alasan gerbang terakhir yang ditulis ke #motion-status (item 6 spec).
+  let gateStatusReason = "";
   const message = (e) =>
     ({
       MOTION_CONTROL_NOT_SUPPORTED:
@@ -222,19 +224,21 @@
   }
   function renderGate(g) {
     gate = g;
-    renderVideoGate($("motion-gate"), g, {
-      admin: adminView(),
-      fixOverrides: {
-        4: {
-          label: ["Periksa arahan", "Check direction"],
-          run: () => {
-            const p = $("motion-prompt");
-            p?.focus();
-            p?.scrollIntoView?.();
-          },
-        },
-      },
-    });
+    // Kesiapan Engine (item 6): panel gerbang dihapus dari Studio Gerak.
+    // Bila gerbang gagal, tulis SATU alasan krusial ke #motion-status;
+    // bila lolos, hapus hanya bila baris masih memuat alasan terakhir ini.
+    const statusEl = $("motion-status");
+    if (g && !g.pass && statusEl) {
+      gateStatusReason = gateFirstReason(g);
+      statusEl.textContent = gateStatusReason;
+    } else if (
+      statusEl &&
+      gateStatusReason &&
+      statusEl.textContent === gateStatusReason
+    ) {
+      statusEl.textContent = "";
+      gateStatusReason = "";
+    }
     paintGenerateButton();
   }
   function scheduleGate() {

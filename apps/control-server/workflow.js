@@ -81,6 +81,8 @@
     gateLocalHash = null,
     gateAt = 0,
     lastIssues = [];
+  // Alasan gerbang terakhir yang ditulis ke #wf-status (item 6 spec).
+  let gateStatusReason = "";
   function status(s) {
     const el = q("#wf-status");
     if (el) el.textContent = s;
@@ -1326,7 +1328,7 @@
           ) +
           '</select><label for="wf-vmode">Mode</label><select id="wf-vmode"></select><label for="wf-vratio">Rasio klip</label><select id="wf-vratio"></select><label for="wf-vres">Resolusi klip</label><select id="wf-vres"></select><label class="wf-check"><input type="checkbox" id="wf-vaudio" ' +
           (settings.generateAudio ? "checked" : "") +
-          '>Generate audio jika didukung model</label><p class="helptext" id="wf-provider-note"></p><div id="wf-gate" class="gate-panel" aria-live="polite"></div><button type="button" id="wf-checkclip" class="ghost">Cek pengaturan lokal</button><button type="button" id="wf-send" ' +
+          '>Generate audio jika didukung model</label><p class="helptext" id="wf-provider-note"></p><button type="button" id="wf-checkclip" class="ghost">Cek pengaturan lokal</button><button type="button" id="wf-send" ' +
           (!record.approvalValid || clip.issues.length ? "disabled" : "") +
           ">Generate SATU clip · berbayar</button></details>") +
       '<h3>Hasil dari Workflow</h3><div id="wf-results">' +
@@ -1535,40 +1537,40 @@
     }
     function renderGate(g) {
       gate = g;
-      renderVideoGate(q("#wf-gate"), g, {
-        admin: adminView(),
-        fixOverrides: {
-          4: {
-            label: ["Periksa pengaturan clip", "Check clip settings"],
-            run: () => {
-              const el = q("#wf-vmodel");
-              el?.focus();
-              el?.scrollIntoView?.();
-            },
-          },
-        },
-      });
+      // Kesiapan Engine (item 6): panel gerbang dihapus dari Workflow.
+      // Bila gerbang gagal, tulis SATU alasan krusial ke #wf-status;
+      // bila lolos, hapus hanya bila baris masih memuat alasan terakhir ini.
+      if (g && !g.pass) {
+        gateStatusReason = gateFirstReason(g);
+        status(gateStatusReason);
+      } else if (gateStatusReason) {
+        const el = q("#wf-status");
+        if (el && el.textContent === gateStatusReason) status("");
+        gateStatusReason = "";
+      }
       paintSendButton();
     }
     function scheduleGate() {
-      const panel = q("#wf-gate");
-      if (!panel || !currentClip()) return;
+      // Kesiapan Engine (item 6): panel #wf-gate dihapus — tidak ada lagi
+      // guard panel. render() membangun ulang DOM tiap kali; bila gate
+      // tersimpan masih berlaku untuk input ini, pulihkan gate itu
+      // (jangan turunkan ke gate lokal yang cek 5–7-nya pending).
+      // Bila tidak ada gate tersimpan yang berlaku dan sinyal lokal tidak
+      // berubah, tombol kirim hasil render ulang tetap harus dikunci ulang
+      // oleh gate (paintSendButton) — template hanya menonaktifkan tombol
+      // bila approval/issue bermasalah.
+      if (!currentClip()) return;
       const local = localGate();
       const localSig = JSON.stringify(
         local.checks.slice(0, 4).map((c) => [c.id, c.status, c.code]),
       );
-      // render() membangun ulang DOM tiap kali — panel baru kosong.
-      // Bila gate tersimpan masih berlaku untuk input ini, pulihkan gate
-      // itu (jangan turunkan ke gate lokal yang cek 5–7-nya pending).
-      if (
-        !panel.hasChildNodes() &&
-        gate &&
-        gateInputHash === JSON.stringify(inputFor(currentClip()))
-      ) {
+      if (gate && gateInputHash === JSON.stringify(inputFor(currentClip()))) {
         renderGate(gate);
       } else if (localSig !== gateLocalHash) {
         gateLocalHash = localSig;
         renderGate(local);
+      } else {
+        paintSendButton();
       }
       clearTimeout(gateTimer);
       gateTimer = setTimeout(() => {
@@ -1576,8 +1578,8 @@
       }, 750);
     }
     async function refreshGate() {
-      const panel = q("#wf-gate");
-      if (!panel || !currentClip() || gateBusy) return;
+      // Kesiapan Engine (item 6): guard panel dihapus bersama #wf-gate.
+      if (!currentClip() || gateBusy) return;
       const local = localGate();
       if (local.firstFailure) {
         renderGate(local);

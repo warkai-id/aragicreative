@@ -1,6 +1,6 @@
 let csrf=null,studioRole=null,studioInterface=null;
 const adminView=()=>studioRole==='admin'&&studioInterface==='admin';
-const adminViews=new Set(['credit-admin','credentials','provider-credit','team-password','audit']);
+const adminViews=new Set(['credit-admin','credentials','provider-credit','team-password','audit','engine-readiness']);
 const $=id=>document.getElementById(id);
 const stages={idle:'Belum dimulai',awaiting_approval:'Menunggu persetujuan',awaiting_take_review:'Rencana disetujui',ready_to_export:'Hasil ditinjau',ready_to_render:'Siap diproses',ready_to_publish_dry_run:'Video contoh tersedia',completed_dry_run:'Simulasi selesai'};
 const notify=(s)=>{$('status').textContent=s;if(!$('auth').hidden)$('auth-message').textContent=s;};
@@ -478,12 +478,30 @@ function sdGateStatusLine(){
 }
 function sdGateRender(gate){
  sdGate=gate;
- renderVideoGate($('sd-gate'),gate,{admin:adminView(),fixOverrides:{4:{label:['Periksa prompt','Check prompt'],run:()=>{const p=$('sd-prompt');p?.focus();p?.scrollIntoView?.();}}}});
+ // Kesiapan Engine (item 6): detail gerbang hanya dirender di tampilan
+ // admin #engine-readiness — studio (Buat Video/Gerak/Workflow) bersih.
+ if(adminView())renderVideoGate($('engine-readiness-gate'),gate,{admin:true,fixOverrides:{4:{label:['Periksa prompt','Check prompt'],run:()=>{openView('video-studio');const p=$('sd-prompt');p?.focus();p?.scrollIntoView?.();}}}});
  sdPaintGenerateButton();
  sdGateStatusLine();
+ sdGateSummary(gate);
+}
+// Ringkasan kesiapan di sidebar (lencana #engine-readiness-badge) + baris
+// ringkasan tampilan detail. Hitungan sama dengan lencana panel
+// (renderVideoGate): gagal + menunggu di cek 1-7, cek 8 tidak dihitung.
+function sdGateSummary(gate){
+ const badge=$('engine-readiness-badge'),summary=$('engine-readiness-summary');
+ if(!badge||!summary)return;
+ if(!gate){badge.textContent=videoText('Belum diperiksa','Not checked yet');badge.className='pill gate-badge';summary.textContent=videoText('Memeriksa kesiapan…','Checking readiness…');return;}
+ const failed=gate.checks.filter(c=>c.id<8&&c.status==='fail');
+ const pending=gate.checks.filter(c=>c.id<8&&c.status!=='pass'&&c.status!=='fail');
+ const blocked=failed.length+pending.length;
+ if(gate.pass){badge.textContent=videoText('Siap','Ready');badge.className='pill gate-badge gate-ok';summary.textContent=videoText('Engine siap generate — semua 8 cek lolos.','Engine is ready to generate — all 8 checks pass.');return;}
+ badge.textContent=videoText(blocked+' jalur bermasalah',blocked+' paths need attention');
+ badge.className='pill gate-badge gate-blocked';
+ summary.textContent=failed.length?videoText(blocked+' jalur bermasalah: '+failed.map(c=>GATE_LABELS[c.id]||c.label).join(', '),blocked+' paths need attention: '+failed.map(c=>GATE_LABELS[c.id]||c.label).join(', ')):videoText('Menunggu pemeriksaan server.','Waiting for the server check.');
 }
 function sdGateSchedule(){
- if(location.hash!=='#video-studio')return;
+ if(location.hash!=='#video-studio'&&location.hash!=='#engine-readiness')return;
  // Cek lokal langsung (tanpa jaringan); preview server di-debounce.
  const local=sdLocalGate();
  const localSig=JSON.stringify(local.checks.slice(0,4).map(c=>[c.id,c.status,c.code]));
@@ -492,7 +510,7 @@ function sdGateSchedule(){
  sdGateTimer=setTimeout(()=>{sdGateRefresh().catch(()=>{});},750);
 }
 async function sdGateRefresh(){
- if(location.hash!=='#video-studio'||sdGateBusy)return;
+ if(location.hash!=='#video-studio'&&location.hash!=='#engine-readiness'||sdGateBusy)return;
  const local=sdLocalGate();
  if(local.firstFailure){sdGateRender(local);return;}
  const inputHash=JSON.stringify(sdInput());
@@ -671,6 +689,7 @@ const pageMeta={
  'history':['Riwayat Karya','Lihat aktivitas dan draf terbaru.'],
  'credentials':['Pengaturan Kunci API','Kelola layanan AI untuk tim.'],
  'provider-credit':['Provider & Kredit','Route, kartu provider, antrean, dan rekonsiliasi.'],
+ 'engine-readiness':['Kesiapan Engine','Periksa kesiapan engine sebelum generate.'],
  'audit':['Status Studio','Lihat fitur yang siap digunakan.'],
  'assets':['Aset','Kelola media lokal untuk produksi.'],
  'team-password':['Ganti Password','Kelola password tim pada perangkat ini.'],
@@ -700,6 +719,7 @@ function navigate(view){
  document.title=`${meta[0]} | Aragi Studio`;
  if(sdLiveConfiguration)showEngineState(sdLiveConfiguration);
  if(view==='video-studio'){updatePromptCount('sd-prompt');sdGateSchedule();}
+ if(view==='engine-readiness')sdGateSchedule();
  if(view==='image-studio')updatePromptCount('image-prompt');
  window.scrollTo?.({top:0,behavior:'auto'});
  if(requestedView==='provider-credit')$('video-central')?.scrollIntoView();

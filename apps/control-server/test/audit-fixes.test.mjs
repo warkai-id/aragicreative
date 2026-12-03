@@ -253,13 +253,15 @@ test("Audit item 4b: Status Sistem menjelaskan angka profil model", () => {
 
 // ---------- ITEM 5b — Panel Gerbang Generate di Buat Video ----------
 
-test("Audit item 5b: wadah panel #sd-gate ada tepat sebelum tombol #sd-live", () => {
+test("Audit item 6 (balik 5b): TIDAK ADA panel #sd-gate di Buat Video — studio bersih", () => {
   const html = read("../ui.html");
-  assert.match(html, /<div id="sd-gate" class="gate-panel" aria-live="polite"><\/div>/);
-  assert.ok(html.indexOf('id="sd-gate"') > -1 && html.indexOf('id="sd-gate"') < html.indexOf('id="sd-live"'));
+  assert.doesNotMatch(html, /id="sd-gate"/);
+  // Tombol + baris status tetap ada (kunci tombol + alasan satu baris).
+  assert.match(html, /id="sd-live"/);
+  assert.match(html, /id="sd-live-status"/);
 });
 
-test("Audit item 5b: renderer panel bersama ada di video-control.js", () => {
+test("Audit item 5b: renderer panel bersama ada di video-control.js (dipakai tampilan detail Kesiapan Engine)", () => {
   const vc = read("../video-control.js");
   assert.match(vc, /function renderVideoGate\(panelEl, gate, opts/);
   assert.match(vc, /function gateBlocksGenerate\(gate\)/);
@@ -324,7 +326,7 @@ test("Audit item 5b: pasangan i18n panel gerbang ada", () => {
     ["Gerbang: siap", "Gate: ready"],
     ["Perbaiki di Kunci API", "Fix in API Keys"],
     ["Perbaiki di Provider & Kredit", "Fix in Providers & Credit"],
-    ["Lihat Kredit saya", "View My Credit"],
+    ["Buka Pengelolaan Kredit", "Open Credit Management"],
     ["Hubungi admin", "Contact your admin"],
   ])
     assert.ok(i18n.includes(`["${id}", "${en}"]`), "pasangan hilang: " + id);
@@ -341,13 +343,11 @@ test("Audit item 5b: CSS panel gerbang ada", () => {
 });
 
 // ---------- ITEM 5c — Panel Gerbang Generate di Studio Gerak ----------
-test("Audit item 5c: panel #motion-gate di atas tombol Hasilkan Gerak", () => {
+test("Audit item 6 (balik 5c): TIDAK ADA panel #motion-gate di Studio Gerak — studio bersih", () => {
   const html = read("../ui.html");
-  const gate = html.indexOf('id="motion-gate"');
-  const btn = html.indexOf('id="motion-generate"');
-  assert.ok(gate > 0, "#motion-gate tidak ada");
-  assert.ok(gate < btn, "#motion-gate harus di atas #motion-generate");
-  assert.match(html, /id="motion-gate" class="gate-panel" aria-live="polite"/);
+  assert.doesNotMatch(html, /id="motion-gate"/);
+  assert.match(html, /id="motion-generate"/);
+  assert.match(html, /id="motion-status"/);
 });
 
 test("Audit item 5c: motion-studio punya gate lokal + refresh + render", () => {
@@ -358,7 +358,13 @@ test("Audit item 5c: motion-studio punya gate lokal + refresh + render", () => {
   assert.match(src, /async function refreshGate\(\)/);
   assert.match(src, /function paintGenerateButton\(eligible\)/);
   assert.match(src, /function eligibleNow\(\)/);
-  assert.match(src, /renderVideoGate\(\$\("motion-gate"\)/);
+  // Panel dihapus (item 6): renderGate menulis SATU alasan ke #motion-status.
+  assert.doesNotMatch(src, /renderVideoGate\(/);
+  assert.match(src, /let gateStatusReason = "";/);
+  assert.match(src, /gateStatusReason = gateFirstReason\(g\);/);
+  assert.match(src, /statusEl\.textContent = gateStatusReason;/);
+  // Bila lolos, alasan lama dihapus hanya bila baris masih memuatnya.
+  assert.match(src, /statusEl\.textContent === gateStatusReason/);
   assert.match(src, /gatePreviewErrorCheck\(code\)/);
   // Cek 4 lokal memakai compileMotion (validasi input Gerak).
   assert.match(src, /compileMotion\(\$\("motion-prompt"\)\.value, spec\(\), settings\(\), resolve\)/);
@@ -391,13 +397,11 @@ test("Audit item 5c: i18n 'Periksa arahan' berpasangan", () => {
 });
 
 // ---------- ITEM 5d — Panel Gerbang Generate di Workflow ----------
-test("Audit item 5d: panel #wf-gate di atas tombol kirim Workflow", () => {
+test("Audit item 6 (balik 5d): TIDAK ADA panel #wf-gate di template Workflow — studio bersih", () => {
   const src = read("../workflow.js");
-  const gate = src.indexOf('id="wf-gate"');
-  const send = src.indexOf('id="wf-send"');
-  assert.ok(gate > 0, "#wf-gate tidak ada di template Workflow");
-  assert.ok(gate < send, "#wf-gate harus di atas #wf-send");
-  assert.match(src, /id="wf-gate" class="gate-panel" aria-live="polite"/);
+  assert.doesNotMatch(src, /id="wf-gate"/);
+  assert.match(src, /id="wf-send"/);
+  assert.match(src, /id="wf-status"/);
 });
 
 test("Audit item 5d: state gate di level modul (bertahan melewati render ulang)", () => {
@@ -413,7 +417,10 @@ test("Audit item 5d: helper gerbang + clipIssues dipakai providerNote", () => {
   assert.match(src, /function scheduleGate\(\)/);
   assert.match(src, /async function refreshGate\(\)/);
   assert.match(src, /function paintSendButton\(\)/);
-  assert.match(src, /renderVideoGate\(q\("#wf-gate"\), g, \{/);
+  // Panel dihapus (item 6): renderGate menulis SATU alasan via status().
+  assert.doesNotMatch(src, /renderVideoGate\(/);
+  assert.match(src, /let gateStatusReason = "";/);
+  assert.match(src, /status\(gateStatusReason\);/);
   // providerNote memakai clipIssues + kunci tombol + jadwal gate (bukan
   // rumus disabled lama).
   assert.match(src, /lastIssues = clipIssues\(c\);[\s\S]*?paintSendButton\(\);\s*scheduleGate\(\);/);
@@ -423,9 +430,14 @@ test("Audit item 5d: helper gerbang + clipIssues dipakai providerNote", () => {
   assert.match(src, /code: null,\s*reason: issues\[0\],/);
 });
 
-test("Audit item 5d: render ulang DOM memulihkan gate tersimpan", () => {
+test("Audit item 6 (balik 5d): render ulang DOM memulihkan gate tersimpan tanpa guard panel", () => {
   const src = read("../workflow.js");
-  assert.match(src, /!panel\.hasChildNodes\(\) &&\s*gate &&\s*gateInputHash === JSON\.stringify\(inputFor\(currentClip\(\)\)\)/);
+  assert.doesNotMatch(src, /q\("#wf-gate"\)/);
+  assert.doesNotMatch(src, /hasChildNodes\(\)/);
+  assert.match(src, /if \(gate && gateInputHash === JSON\.stringify\(inputFor\(currentClip\(\)\)\)\) \{\s*renderGate\(gate\);/);
+  // Bila tidak ada gate tersimpan yang berlaku dan sinyal lokal tidak
+  // berubah, tombol hasil render ulang tetap dikunci ulang.
+  assert.match(src, /else \{\s*paintSendButton\(\);\s*\}/);
 });
 
 test("Audit item 5d: tombol kirim dikunci gate + klik menegakkan gate server", () => {
@@ -553,4 +565,89 @@ test("Audit item 5e: gate null -> lencana 'Belum diperiksa'", () => {
   const panel = renderGateIn(gateEnv("id"), null);
   assert.equal(badgeOf(panel).textContent, "Belum diperiksa");
   assert.equal(panel.children[1].textContent, "Memeriksa gerbang…");
+});
+
+// ---------- ITEM 6 — Kesiapan Engine di sidebar, studio bersih ----------
+// Keputusan Mas 3 Des 2026 16:19 WIB (mengesampingkan sembunyikan total +
+// dua-jalur panel-di-studio): panel gerbang HILANG dari ketiga studio;
+// detail gerbang pindah ke sidebar admin "Kesiapan Engine".
+
+test("Audit item 6: entri sidebar 'Kesiapan Engine' (admin-only, setelah Provider & Kredit, ada lencana)", () => {
+  const html = read("../ui.html");
+  assert.match(html, /<a data-admin-only hidden inert data-view="engine-readiness" href="#engine-readiness">◆  Kesiapan Engine <span class="pill gate-badge" id="engine-readiness-badge">Belum diperiksa<\/span><\/a>/);
+  const provider = html.indexOf('data-view="provider-credit"');
+  const readiness = html.indexOf('data-view="engine-readiness"');
+  assert.ok(provider > 0 && readiness > provider, "Kesiapan Engine harus setelah Provider & Kredit");
+});
+
+test("Audit item 6: adminViews + pageMeta + navigate() memicu evaluasi saat masuk Kesiapan Engine", () => {
+  const app = read("../app.js");
+  assert.match(app, /new Set\(\['credit-admin','credentials','provider-credit','team-password','audit','engine-readiness'\]\)/);
+  assert.match(app, /'engine-readiness':\['Kesiapan Engine','Periksa kesiapan engine sebelum generate\.'\]/);
+  assert.match(app, /if\(view==='engine-readiness'\)sdGateSchedule\(\);/);
+  // Penjadwalan diperluas ke tampilan detail (tanpa endpoint / traffic baru).
+  assert.match(app, /if\(location\.hash!=='#video-studio'&&location\.hash!=='#engine-readiness'\)return;/);
+  assert.match(app, /if\(location\.hash!=='#video-studio'&&location\.hash!=='#engine-readiness'\|\|sdGateBusy\)return;/);
+});
+
+test("Audit item 6: seksi detail #engine-readiness ada (admin-only, ringkasan + wadah gate)", () => {
+  const html = read("../ui.html");
+  assert.match(html, /<section data-admin-only hidden inert class="panel view-section" id="engine-readiness">/);
+  assert.match(html, /<h2>Kesiapan Engine<\/h2>/);
+  assert.match(html, /<p class="hint" id="engine-readiness-summary">Memeriksa kesiapan…<\/p>/);
+  assert.match(html, /<div id="engine-readiness-gate" class="gate-panel" aria-live="polite"><\/div>/);
+});
+
+test("Audit item 6: sdGateRender merender detail hanya untuk admin + memanggil sdGateSummary", () => {
+  const app = read("../app.js");
+  assert.doesNotMatch(app, /renderVideoGate\(\$\('sd-gate'\)/);
+  assert.match(app, /if\(adminView\(\)\)renderVideoGate\(\$\('engine-readiness-gate'\),gate,\{admin:true,/);
+  assert.match(app, /function sdGateSummary\(gate\)\{/);
+  assert.match(app, /sdGateSummary\(gate\);/);
+  // Override cek 4: dari tampilan detail, pindah dulu ke Buat Video,
+  // baru fokus kolom prompt (fokus di halaman tersembunyi tidak berguna).
+  assert.match(app, /run:\(\)=>\{openView\('video-studio'\);const p=\$\('sd-prompt'\);p\?\.focus\(\);p\?\.scrollIntoView\?\.\(\);/);
+});
+
+test("Audit item 6: sdGateSummary — lencana + ringkasan 3 keadaan, hitungan sama dengan lencana panel", () => {
+  const app = read("../app.js");
+  // Hitungan: gagal + menunggu di cek 1–7, cek 8 tidak dihitung.
+  assert.match(app, /const failed=gate\.checks\.filter\(c=>c\.id<8&&c\.status==='fail'\);/);
+  assert.match(app, /const pending=gate\.checks\.filter\(c=>c\.id<8&&c\.status!=='pass'&&c\.status!=='fail'\);/);
+  // Tanpa gate: "Belum diperiksa".
+  assert.match(app, /if\(!gate\)\{badge\.textContent=videoText\('Belum diperiksa','Not checked yet'\);badge\.className='pill gate-badge';summary\.textContent=videoText\('Memeriksa kesiapan…','Checking readiness…'\);return;\}/);
+  // Lolos: "Siap" (hijau) + ringkasan 8 cek lolos.
+  assert.match(app, /if\(gate\.pass\)\{badge\.textContent=videoText\('Siap','Ready'\);badge\.className='pill gate-badge gate-ok';summary\.textContent=videoText\('Engine siap generate — semua 8 cek lolos\.','Engine is ready to generate — all 8 checks pass\.'\);return;\}/);
+  // Gagal: "N jalur bermasalah" (merah) + nama cek gagal (GATE_LABELS).
+  assert.match(app, /badge\.textContent=videoText\(blocked\+' jalur bermasalah',blocked\+' paths need attention'\);/);
+  assert.match(app, /badge\.className='pill gate-badge gate-blocked';/);
+  assert.match(app, /failed\.map\(c=>GATE_LABELS\[c\.id\]\|\|c\.label\)\.join\(', '\)/);
+  // Hanya menunggu (belum ada gagal): "Menunggu pemeriksaan server."
+  assert.match(app, /videoText\('Menunggu pemeriksaan server\.','Waiting for the server check\.'\)/);
+});
+
+test("Audit item 6: pemetaan perbaiki — wallet ke Pengelolaan Kredit, token lain tetap", () => {
+  const vc = read("../video-control.js");
+  // KOREKSI (spec §5): #wallet adalah "Kredit saya"; satu-satunya pemakai
+  // panel kini tampilan admin, dan saldo operator yang kurang diperbaiki
+  // admin lewat alokasi di Pengelolaan Kredit (#credit-admin).
+  assert.match(vc, /wallet: "#credit-admin",/);
+  assert.match(vc, /wallet: \["Buka Pengelolaan Kredit", "Open Credit Management"\],/);
+  assert.match(vc, /credentials: "#credentials",/);
+  assert.match(vc, /"provider-credit": "#provider-credit",/);
+  assert.match(vc, /assets: "#assets",/);
+  assert.match(vc, /history: "#history",/);
+  const i18n = read("../i18n.js");
+  assert.ok(i18n.includes('["Buka Pengelolaan Kredit", "Open Credit Management"]'));
+  assert.ok(!i18n.includes("Lihat Kredit saya"), "label lama 'Lihat Kredit saya' masih ada");
+});
+
+test("Audit item 6: pasangan i18n Kesiapan Engine ada + CSS lencana sidebar ada", () => {
+  const i18n = read("../i18n.js");
+  assert.ok(i18n.includes("['◆  Kesiapan Engine','◆  Engine Readiness']"));
+  assert.ok(i18n.includes("['Kesiapan Engine','Engine Readiness']"));
+  assert.ok(i18n.includes("['Periksa kesiapan engine sebelum generate.','Check engine readiness before generating.']"));
+  assert.ok(i18n.includes("['Memeriksa kesiapan…','Checking readiness…']"));
+  const css = read("../app.css");
+  assert.match(css, /#engine-readiness-badge\{margin-left:6px\}/);
 });
