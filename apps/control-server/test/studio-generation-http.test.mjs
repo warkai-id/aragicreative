@@ -207,18 +207,17 @@ test("Studio Image HTTP generates from references into downloadable assets; Moti
     });
     assert.equal(withoutConsent.status, 403);
     assert.equal(videoPosts, 1);
-    // Batas engine lama (maxDaily=1, tidak diubah push ini): satu hari hanya
-    // satu job video — motion kedua ditolak 429 meski modenya berbeda.
-    // Preview mode reference di atas tetap teruji; submit-nya memakai slot
-    // hari yang sama dengan motion kamera.
-    const secondDay = await call("/api/motion/generate", {
+    // Tanpa batas harian (keputusan Mas 3 Des 2026 — yang membatasi hanya
+    // saldo): job video ke-2 di hari yang sama DIIZINKAN. Generate ini
+    // hash-nya beda dari job pertama (mode reference + video ref), jadi
+    // bukan duplikat; penolakan 429 yang lama murni dari cap harian.
+    const secondJob = await call("/api/motion/generate", {
       ...motion,
       expectedRequestHash: rp.data.requestHash,
       consent: "I_ACCEPT_PROVIDER_CHARGES",
     });
-    assert.equal(secondDay.status, 429);
-    assert.equal(secondDay.data.error, "AIIDE_ONE_JOB_PER_DAY");
-    assert.equal(videoPosts, 1);
+    assert.equal(secondJob.status, 202);
+    assert.equal(videoPosts, 2);
   } finally {
     await new Promise((r) => app.server.close(r));
     await rm(root, { recursive: true, force: true });

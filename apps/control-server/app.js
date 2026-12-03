@@ -297,11 +297,11 @@ function sdRenderAssets(){
  }
  sdPromptPaint();
 }
-function sdCanGenerate(live){return !!(!$('sd-prompt').validity?.customError&&(!live?.managed||live.occupied<2)&&live?.enabled&&(live.capabilityVerified||live.credentialVerified)&&live.configured&&(live.maxDaily===null||live.usedToday<live.maxDaily)&&(!(live.autoActivation||live.managed)||live.availableModels.includes($('sd-model').value)));}
+function sdCanGenerate(live){return !!(!$('sd-prompt').validity?.customError&&(!live?.managed||live.occupied<2)&&live?.enabled&&(live.capabilityVerified||live.credentialVerified)&&live.configured&&(!(live.autoActivation||live.managed)||live.availableModels.includes($('sd-model').value)));}
 function videoLiveHelp(live){
  if(!adminView()&&live?.enabled){
   if(live.managed&&live.occupied>=2)return videoMessage('VIDEO_ACCOUNT_FULL');
-  if(!sdCanGenerate(live))return videoText('Format ini belum siap. Periksa pilihan atau kuota harian.','This format is unavailable. Check the format or daily allowance.');
+  if(!sdCanGenerate(live))return videoText('Format ini belum siap. Periksa pilihan atau saldo.','This format is unavailable. Check the format or balance.');
   return videoText('Siap. Biaya ditampilkan sebelum dikirim.','Ready. Review the cost before submitting.');
  }
  if(!adminView()&&!live?.enabled)return videoText('Pembuatan video sedang nonaktif.','Video generation is off.');
@@ -314,10 +314,8 @@ function videoLiveHelp(live){
  if(!live?.configured)return 'Akun penyedia video belum terhubung. Periksa Kunci API sebelum membuat video.';
  if(!live.enabled)return 'Video baru belum diaktifkan. Video lama tetap bisa diambil tanpa membuat ulang.';
  if(!(live.capabilityVerified||live.credentialVerified))return 'Izin uji model belum diaktifkan. Konfirmasi model dan biaya pada akun penyedia dahulu.';
- if(live.maxDaily!==null&&live.usedToday>=live.maxDaily)return 'Batas 1 generate per hari tercapai. Buka hasil yang sudah ada, jangan mengulang.';
  if(live.autoActivation&&!live.availableModels.includes($('sd-model').value))return 'Model ini tidak tersedia pada katalog key terpilih. Pilih model yang tersedia.';
- if(live.maxDaily===null)return 'Engine siap. Saldo dan kuota ditentukan penyedia saat permintaan dikirim. Konfirmasi biaya diperlukan setiap kali Generate.';
- return 'Key dan katalog siap. Saldo serta keberhasilan generate belum diverifikasi. Konfirmasi biaya diperlukan sebelum mengirim.';
+ return 'Engine siap. Saldo dan kuota ditentukan penyedia saat permintaan dikirim. Konfirmasi biaya diperlukan setiap kali Generate.';
 }
 function showEngineState(live){
  if(!adminView())return;
@@ -331,7 +329,7 @@ function showEngineState(live){
  const count=live?.availableModels?.length||0;
  sdText('engine-model-count',String(count));
  $('engine-matches').hidden=!connected||!count;
- sdText('engine-hint',connected?(live.maxDaily!==null&&live.usedToday>=live.maxDaily?'Batas generate harian tercapai.':'Generate memerlukan konfirmasi biaya.'):'Periksa ketersediaan studio.');
+ sdText('engine-hint',connected?'Generate memerlukan konfirmasi biaya.':'Periksa ketersediaan studio.');
  if(location.hash==='#image-studio')window.AragiImageStudio?.banner();
  if(location.hash==='#motion-studio')window.AragiMotionStudio?.banner();
 }
@@ -374,7 +372,7 @@ function sdQueuePoll(data){
 }
 function sdLiveError(error){
  if(videoMessage(error)!==error)return videoMessage(error);
- const codes={AIIDE_NO_ACTIVE_KEY:'Tidak ada kunci video yang aktif.',AIIDE_VIDEO_DISABLED:'Aktifkan izin live di PowerShell.',AIIDE_MODEL_PROFILE_UNVERIFIED:'Model belum dikonfirmasi.',AIIDE_ONE_JOB_PER_DAY:'Batas 1 generate hari ini sudah digunakan.',AIIDE_POLL_UNAVAILABLE:'Status tidak dapat dibaca. Cek Task ID dan akses akun; jangan generate ulang.',AIIDE_RESULT_HOST_NOT_APPROVED:'Hasil tersedia, tetapi alamat unduhan belum disetujui.'};
+ const codes={AIIDE_NO_ACTIVE_KEY:'Tidak ada kunci video yang aktif.',AIIDE_VIDEO_DISABLED:'Aktifkan izin live di PowerShell.',AIIDE_MODEL_PROFILE_UNVERIFIED:'Model belum dikonfirmasi.',AIIDE_POLL_UNAVAILABLE:'Status tidak dapat dibaca. Cek Task ID dan akses akun; jangan generate ulang.',AIIDE_RESULT_HOST_NOT_APPROVED:'Hasil tersedia, tetapi alamat unduhan belum disetujui.'};
  return codes[error]||error;
 }
 async function sdLoad(){

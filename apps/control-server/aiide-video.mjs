@@ -21,7 +21,6 @@ const bad=(code,status=422)=>Object.assign(new Error(code),{code,status});
 // file MP4 job ready terhapus 72 jam setelah job menjadi ready.
 export const RESULT_TTL_MS=72*3600*1000;
 const jobId=/^[a-f0-9]{24}$/;
-const today=()=>new Date().toISOString().slice(0,10);
 const done=new Set(['ready','failed','expired','cancelled']);
 const importedTaskId=/^[a-zA-Z0-9][a-zA-Z0-9._-]{3,180}$/;
 const accepted=new Set(['waiting','submission_unknown','submitted','queued','running','download_pending','ready','failed','expired','cancelled']);
@@ -31,10 +30,9 @@ export function approvedAiideResultUrl(value,hosts=[]){
  if(u.protocol!=='https:'||u.username||u.password||u.port||u.hash||isIP(u.hostname)||u.hostname==='localhost'||u.hostname.endsWith('.local')||u.hostname.endsWith('.internal')||!known.includes(u.hostname.toLowerCase())||!/^\/[\w%/.,~+@!$&'()*;=:-]+$/i.test(u.pathname))throw bad('AIIDE_RESULT_HOST_NOT_APPROVED',409);
  return u;
 }
-export function createAiideVideoEngine({root,keyPool,creditLedger=null,online=false,enabled=false,capabilityVerified=false,archiveVideo=null,resolveAsset=()=>null,dispatchAsset=null,maxDaily=1,clock=today,managed=false,channelFetch=fetch,channelMediaHosts={},catalogFetch=fetch,connectionTester=null,priceVideo=null}={}){
+export function createAiideVideoEngine({root,keyPool,creditLedger=null,online=false,enabled=false,capabilityVerified=false,archiveVideo=null,resolveAsset=()=>null,dispatchAsset=null,managed=false,channelFetch=fetch,channelMediaHosts={},catalogFetch=fetch,connectionTester=null,priceVideo=null}={}){
  if(typeof root!=='string'||!root||!keyPool||typeof channelFetch!=='function'||typeof catalogFetch!=='function')throw bad('AIIDE_ENGINE_CONFIG_INVALID');
  if(priceVideo!==null&&typeof priceVideo!=='function')throw bad('AIIDE_ENGINE_CONFIG_INVALID');
- if(!Number.isInteger(maxDaily)||maxDaily<1||maxDaily>5)throw bad('AIIDE_DAILY_LIMIT_INVALID');
  const folder=resolve(root),index=join(folder,'aiide-video-jobs.json');let jobs=[],initialized=false,chain=Promise.resolve();
  const serial=fn=>{const r=chain.then(fn);chain=r.catch(()=>{});return r;};
  const preparePreview=browserVideo();
@@ -71,12 +69,14 @@ export function createAiideVideoEngine({root,keyPool,creditLedger=null,online=fa
  async function save(){if(ledger){ledger.write(jobs,{control,revision});return;}const tmp=join(folder,`.aiide-${randomBytes(8).toString('hex')}.tmp`);await writeFile(tmp,JSON.stringify({version:1,jobs,control,revision}),{flag:'wx',mode:0o600});await rename(tmp,index);}
  async function adapter(j){const provider=providerOf(j);const secret=await keyPool.getForInternalTask(j.keyId,'video',provider);return channelAdapter(provider,secret,channelFetch);}
  async function accounts(){const pool=await keyPool.list();return pool.pools.find(p=>p.id==='video')?.keys.filter(k=>k.enabled)||[];}
- const dailyCap=key=>key?.dailyLimit===null?null:maxDaily;
- const usedToday=()=>jobs.filter(j=>j.source!=='imported'&&j.createdAt.slice(0,10)===clock()).length;
- function checkDispatch(key,hash){
-  const cap=dailyCap(key);
-  if(cap!==null&&usedToday()>=cap)throw bad('AIIDE_ONE_JOB_PER_DAY',429);
-  const duplicate=jobs.some(j=>j.requestHash===hash&&(cap===null?!done.has(j.status):j.createdAt.slice(0,10)===clock()));
+ // Penjaga duplikat (BUKAN batas harian — dipertahankan): submit dengan
+ // requestHash yang sama selagi job lama belum selesai ditolak, supaya
+ // percobaan ulang / klik ganda tidak menagih dua kali. Semantiknya =
+ // cabang cap===null yang lama (tanpa jendela harian): job yang sudah
+ // selesai (ready/failed/expired/cancelled) tidak lagi memblokir submit
+ // ulang — sama seperti jalur managed.
+ function checkDuplicate(hash){
+  const duplicate=jobs.some(j=>j.requestHash===hash&&!done.has(j.status));
   if(duplicate)throw bad('AIIDE_DUPLICATE_JOB',409);
  }
  async function archive(j){
@@ -331,7 +331,7 @@ export function createAiideVideoEngine({root,keyPool,creditLedger=null,online=fa
    const catalogs=await Promise.all(keys.map(k=>channelModels(k)));
    const availableModels=[...new Set(catalogs.flat())];
    const activationState=!keys.length?'no_available_key':!availableModels.length?'catalog_not_supported':'manual';
-   return {provider:'video',enabled:enabled||(online&&availableModels.length>0),capabilityVerified,credentialVerified:availableModels.length>0,activationState,availableModels,autoActivation:false,configured:keys.length>0,maxDaily:dailyCap(keys[0]??null),usedToday:usedToday(),autoRetry:false,costEstimate:'provider_quote_required',modelCompatibility:'Managed channel contracts (Hubmodel, 888API); live account unverified',availableAccounts:keys.map(k=>({id:k.id,label:k.label})),managed,occupied:jobs.filter(j=>ownerOf(j)===(owner??'local-admin')&&openJob(j)).length,jobs:[...new Set([...jobs.filter(j=>(!owner||ownerOf(j)===owner)&&openJob(j)),...jobs.filter(j=>!owner||ownerOf(j)===owner).slice(-30)])].sort((a,b)=>b.createdAt.localeCompare(a.createdAt)).filter(j=>!j.mediaExpired).map(pub)};},
+   return {provider:'video',enabled:enabled||(online&&availableModels.length>0),capabilityVerified,credentialVerified:availableModels.length>0,activationState,availableModels,autoActivation:false,configured:keys.length>0,autoRetry:false,costEstimate:'provider_quote_required',modelCompatibility:'Managed channel contracts (Hubmodel, 888API); live account unverified',availableAccounts:keys.map(k=>({id:k.id,label:k.label})),managed,occupied:jobs.filter(j=>ownerOf(j)===(owner??'local-admin')&&openJob(j)).length,jobs:[...new Set([...jobs.filter(j=>(!owner||ownerOf(j)===owner)&&openJob(j)),...jobs.filter(j=>!owner||ownerOf(j)===owner).slice(-30)])].sort((a,b)=>b.createdAt.localeCompare(a.createdAt)).filter(j=>!j.mediaExpired).map(pub)};},
   async submit({input,consent,expectedRequestHash,expectedQuote,actionId}={},projectId=null,source='local_generation',ownerId='local-admin'){
    ready();if(!['local_generation','motion_camera','motion_reference','workflow'].includes(source))throw bad('AIIDE_SOURCE_INVALID');
    if(!enabled&&!online)throw bad('AIIDE_VIDEO_DISABLED',403);
@@ -371,7 +371,7 @@ export function createAiideVideoEngine({root,keyPool,creditLedger=null,online=fa
     const reserved=estimate??route.quote;
     if(managed&&(!route.enabled||(control.mode==='manual'&&provider!==control.manual)))throw bad('VIDEO_ROUTE_DISABLED',409);
     const {selected}=await keyPool.preview('video',provider);if(!selected)throw bad('AIIDE_NO_ACTIVE_KEY',409);
-    if(!managed)checkDispatch(selected,plan.requestHash);
+    if(!managed)checkDuplicate(plan.requestHash);
     if(managed){
      const dup=jobs.find(j=>ownerOf(j)===ownerId&&j.projectId===projectId&&j.requestHash===plan.requestHash&&openJob(j));
      if(dup)return pub(dup);

@@ -81,7 +81,7 @@ export function createLocalConsole({googleAuth=createGoogleAuth(),host='127.0.0.
   const hub=hubmodelDocsPrice[model];
   if(!hub)return null;
   return {unitPrice:String(hub.cny),blockSize:1,basis:hub.perSecond?'per-second':'per-submit',source:hub.perSecond?'hubmodel-catalog-live':'hubmodel-docs-flat'};
- },root:resolve(dirname(vaultFile),'aiide-video'),managed:managedVideo,online:aiideAutoActivate,catalogFetch:keyTestFetchImpl,connectionTester:keyConnection,channelFetch,channelMediaHosts,keyPool:keyPools,enabled:aiideVideoEnabled,capabilityVerified:aiideVideoCapabilityVerified,archiveVideo:async(path,id,projectId)=>seedance.addAsset(await readFile(path),'aragi-'+id+'.mp4',{projectId,generatedJobId:id}),resolveAsset:videoAsset,dispatchAsset:external?id=>delivery.resolve(seedance.resolveAsset(id),true):null,maxDaily:1});
+ },root:resolve(dirname(vaultFile),'aiide-video'),managed:managedVideo,online:aiideAutoActivate,catalogFetch:keyTestFetchImpl,connectionTester:keyConnection,channelFetch,channelMediaHosts,keyPool:keyPools,enabled:aiideVideoEnabled,capabilityVerified:aiideVideoCapabilityVerified,archiveVideo:async(path,id,projectId)=>seedance.addAsset(await readFile(path),'aragi-'+id+'.mp4',{projectId,generatedJobId:id}),resolveAsset:videoAsset,dispatchAsset:external?id=>delivery.resolve(seedance.resolveAsset(id),true):null});
  // Router A Fase 1: layanan kreatif mengikuti urutan route video yang aktif
  // (Aktif + contractReady + mode auto/manual, urut prioritas) — tanpa gerbang
  // kredit per klip video (gambar/LLM punya tarif sendiri). Kalau tidak ada
@@ -147,7 +147,7 @@ export function createLocalConsole({googleAuth=createGoogleAuth(),host='127.0.0.
     const automaticFormat=variants.length?{...variants[0],id:'aragi-seedance-2.5',label:'Seedance 2.5 · Admin routing',
       resolutions:[...new Set(variants.flatMap(m=>m.resolutions))],variants}:null;
     if(automaticFormat)availableModels.push(automaticFormat.id);
-    return {...data,...visibility,availableModels,automaticFormat,activeProvider:routes[0]?.id??policy.manual,enabled:Boolean((aiideAutoActivate||aiideVideoEnabled)&&availableModels.length),credentialVerified:availableModels.length>0,configured:availableModels.length>0,maxDaily:null,serverPolling:true};
+    return {...data,...visibility,availableModels,automaticFormat,activeProvider:routes[0]?.id??policy.manual,enabled:Boolean((aiideAutoActivate||aiideVideoEnabled)&&availableModels.length),credentialVerified:availableModels.length>0,configured:availableModels.length>0,serverPolling:true};
  }
  // Katalog video channel (Hubmodel + 888API) untuk UI: model dari profil,
  // mode channel saja (text_to_video + reference). Menggantikan

@@ -26,9 +26,14 @@ test('uses saved Hubmodel key, persists same key id, polls by GET and blocks dup
  const t=await make({channelFetch});try{
   const created=await t.engine.submit({input,consent:'I_ACCEPT_PROVIDER_CHARGES'});assert.equal(created.status,'submitted');assert.equal(count,1);
   assert.equal((await t.engine.check(created.id)).status,'queued');assert.equal(count,2);
-  await assert.rejects(t.engine.submit({input,consent:'I_ACCEPT_PROVIDER_CHARGES'}),{code:'AIIDE_ONE_JOB_PER_DAY'});
+  // Input SAMA di hari yang sama tetap ditolak sebagai duplikat (bukan
+  // lagi batas harian — keputusan Mas 3 Des 2026: tidak ada batas job/hari).
+  await assert.rejects(t.engine.submit({input,consent:'I_ACCEPT_PROVIDER_CHARGES'}),{code:'AIIDE_DUPLICATE_JOB'});
+  // Prompt BEDA di hari yang sama kini DIIZINKAN (saldo cukup): batas
+  // harian dihapus, yang membatasi hanya saldo.
+  const second=await t.engine.submit({input:{...input,prompt:'A second lighthouse pass under a clear sky'},consent:'I_ACCEPT_PROVIDER_CHARGES'});assert.equal(second.status,'submitted');assert.equal(count,3);
   const restarted=t.makeEngine();await restarted.init();assert.equal((await restarted.list()).jobs[0].providerTaskId,'cgt-20261106000100-xyzz');
-  assert.equal((await restarted.check(created.id)).status,'queued');assert.equal(count,3);
+  assert.equal((await restarted.check(created.id)).status,'queued');assert.equal(count,4);
   const saved=JSON.parse(await readFile(join(t.root,'jobs','aiide-video-jobs.json')));assert.equal(saved.jobs[0].providerTaskId,'cgt-20261106000100-xyzz');
   assert.ok(!JSON.stringify(saved).includes('hubmodel-local-fake-key'));
  }finally{await t.close();}

@@ -19,8 +19,6 @@
       MOTION_PROMPT_INVALID: "Isi arahan aksi, maksimal 3.000 karakter.",
       MOTION_PUBLIC_REFERENCES_REQUIRED:
         "Simpan URL publik atau asset ID untuk setiap file yang dipilih. URL harus menunjuk ke media yang sama.",
-      AIIDE_ONE_JOB_PER_DAY:
-        "Batas lokal akun tercapai. Periksa pengaturan key.",
       AIIDE_DUPLICATE_JOB:
         "Task yang sama masih aktif. Periksa riwayat sebelum mengulang.",
     })[e.message] || studioError(e);
