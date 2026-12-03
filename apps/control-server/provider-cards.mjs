@@ -342,7 +342,7 @@ export function renderProviderCards(root, cards, handlers = {}) {
           (card.limits.quote === null || card.limits.quote === undefined
             ? "—"
             : fmtRp(card.limits.quote)) +
-          " · Persetujuan otomatis: " +
+          " · Top-up otomatis: " +
           (card.autoApprove ? "Nyala" : "Mati"),
       ),
     );

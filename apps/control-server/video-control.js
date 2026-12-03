@@ -115,9 +115,226 @@ const feedbackMessages = {
     "Pengaturan tidak cocok dengan kontrak model.",
     "These settings are incompatible with the model.",
   ],
+  // Gerbang Generate (item 5b): pasangan untuk kode yang dipakai gerbang
+  // tapi belum ada di peta ini — alasan gagal gerbang harus dua bahasa.
+  AIIDE_LOCAL_ASSETS_NEED_PUBLIC_REFERENCE: [
+    "Ada lampiran yang belum punya URL publik.",
+    "Some attachments still need a public URL.",
+  ],
+  AIIDE_VIDEO_DISABLED: [
+    "Pembuatan video sedang nonaktif.",
+    "Video generation is off.",
+  ],
+  AIIDE_MODEL_PROFILE_UNVERIFIED: [
+    "Profil model belum dikonfirmasi.",
+    "The model profile is not confirmed yet.",
+  ],
+  AIIDE_COST_CONSENT_REQUIRED: [
+    "Konfirmasi biaya belum diberikan.",
+    "Cost confirmation has not been given yet.",
+  ],
+  AIIDE_DUPLICATE_JOB: [
+    "Task yang sama masih aktif. Periksa riwayat sebelum mengulang.",
+    "The same task is still active. Check history before retrying.",
+  ],
+  CREDIT_INSUFFICIENT: [
+    "Saldo operator tidak cukup untuk klip ini.",
+    "Operator balance is not enough for this clip.",
+  ],
 };
 function videoMessage(code) {
   return feedbackMessages[code] ? videoText(...feedbackMessages[code]) : code;
+}
+// ---------- Gerbang Generate (item 5, panel bersama 3 studio) ----------
+// Label cek + label jalur perbaiki (pasangan id/en; sama persis dengan
+// pasangan di i18n.js supaya MutationObserver tidak mengubahnya).
+const GATE_LABELS = {
+  1: ["Sesi & mode", "Session & mode"],
+  2: ["Kunci & katalog", "Key & catalog"],
+  3: ["Route & slot", "Route & slots"],
+  4: ["Input valid", "Valid input"],
+  5: ["Referensi lengkap", "Complete references"],
+  6: ["Harga & saldo", "Price & balance"],
+  7: ["Duplikat", "Duplicate"],
+  8: ["Konfirmasi biaya", "Cost confirmation"],
+};
+const GATE_FIX_LABELS = {
+  credentials: ["Perbaiki di Kunci API", "Fix in API Keys"],
+  "provider-credit": ["Perbaiki di Provider & Kredit", "Fix in Providers & Credit"],
+  assets: ["Lihat Aset", "View Assets"],
+  history: ["Lihat Riwayat", "View History"],
+  wallet: ["Lihat Kredit saya", "View My Credit"],
+  reload: ["Muat ulang halaman", "Reload page"],
+};
+const GATE_FIX_HREF = {
+  credentials: "#credentials",
+  "provider-credit": "#provider-credit",
+  assets: "#assets",
+  history: "#history",
+  wallet: "#wallet",
+};
+// Jalur perbaiki yang hanya bisa dipakai admin — operator melihat teks
+// "Hubungi admin", bukan tautan ke halaman yang tidak bisa dibukanya.
+const GATE_ADMIN_ONLY_FIXES = new Set(["credentials", "provider-credit"]);
+// Kode error preview -> cek gerbang yang gagal (dipakai bila preview
+// melempar sebelum mengembalikan objek gate; default = cek 4).
+function gatePreviewErrorCheck(code) {
+  return (
+    {
+      AIIDE_VIDEO_DISABLED: 1,
+      AIIDE_MODEL_PROFILE_UNVERIFIED: 1,
+      AIIDE_NO_ACTIVE_KEY: 2,
+      AIIDE_MODEL_NOT_AVAILABLE: 2,
+      VIDEO_NO_ROUTE: 3,
+      VIDEO_ROUTE_DISABLED: 3,
+      VIDEO_ACCOUNT_FULL: 3,
+      AIIDE_LOCAL_ASSETS_NEED_PUBLIC_REFERENCE: 5,
+      VIDEO_BUDGET_REQUIRED: 6,
+      VIDEO_CLIP_BUDGET: 6,
+      CREDIT_INSUFFICIENT: 6,
+      VIDEO_QUOTE_CHANGED: 6,
+      AIIDE_DUPLICATE_JOB: 7,
+      AIIDE_COST_CONSENT_REQUIRED: 8,
+    }[code] || 4
+  );
+}
+function gateFirstFailure(gate) {
+  return gate?.checks?.find((c) => c.id < 8 && c.status === "fail") ?? null;
+}
+function gateBlocksGenerate(gate) {
+  return !gate || !gate.pass;
+}
+function gateFirstReason(gate) {
+  const f = gateFirstFailure(gate);
+  if (!f) return "";
+  const msg = f.code ? videoMessage(f.code) : "";
+  return msg && msg !== f.code ? msg : f.reason || f.code || "";
+}
+// Render panel Gerbang Generate ke dalam elemen wadah (dipakai ulang Buat
+// Video, Gerak, Workflow — komponen yang sama, opts yang berbeda).
+// opts: {admin:boolean, fixOverrides?:{4:{label:[id,en], run:()=>{}}}} —
+// override dipakai untuk cek yang jalur perbaikinya berupa aksi fokus
+// (bukan tautan), mis. cek 4 -> fokus ke kolom prompt studio itu.
+// Cek sesudah kegagalan pertama tampil sebagai "belum diperiksa" — gerbang
+// berhenti di cek pertama yang gagal (spec §3.3), bukan menilai sisanya.
+function renderVideoGate(panelEl, gate, opts = {}) {
+  if (!panelEl) return;
+  const admin = !!opts.admin;
+  panelEl.replaceChildren();
+  const head = document.createElement("div");
+  head.className = "gate-head";
+  const title = document.createElement("strong");
+  title.textContent = videoText("Gerbang Generate", "Generate Gate");
+  head.append(title);
+  const badge = document.createElement("span");
+  badge.className = "pill gate-badge";
+  if (!gate) {
+    badge.textContent = videoText("Belum diperiksa", "Not checked yet");
+    head.append(badge);
+    const hint = document.createElement("p");
+    hint.className = "hint";
+    hint.textContent = videoText(
+      "Memeriksa gerbang…",
+      "Checking the gate…",
+    );
+    panelEl.append(head, hint);
+    return;
+  }
+  const failed = gate.checks.filter((c) => c.id < 8 && c.status === "fail");
+  const pending = gate.checks.filter(
+    (c) => c.id < 8 && c.status !== "pass" && c.status !== "fail",
+  );
+  const blocked = failed.length + pending.length;
+  badge.textContent =
+    blocked === 0
+      ? videoText("Gerbang: siap", "Gate: ready")
+      : videoText(
+          "Gerbang: " + blocked + " cek belum lolos",
+          "Gate: " + blocked + " checks not passed",
+        );
+  badge.classList.add(blocked === 0 ? "gate-ok" : "gate-blocked");
+  head.append(badge);
+  panelEl.append(head);
+  const firstFail = gateFirstFailure(gate);
+  for (const check of gate.checks) {
+    const row = document.createElement("div");
+    row.className = "gate-row";
+    const mark = document.createElement("span");
+    const afterFirstFail =
+      firstFail && check.id > firstFail.id && check.id < 8;
+    const status = afterFirstFail ? "pending" : check.status;
+    mark.className =
+      "gate-mark " +
+      (status === "pass" ? "ok" : status === "fail" ? "bad" : "pending");
+    mark.textContent = status === "pass" ? "✓" : status === "fail" ? "✗" : "…";
+    const body = document.createElement("div");
+    body.className = "gate-body";
+    const label = document.createElement("strong");
+    label.textContent = videoText(...(GATE_LABELS[check.id] || [check.label, check.label]));
+    body.append(label);
+    const reason = document.createElement("small");
+    if (afterFirstFail) {
+      reason.textContent = videoText(
+        "Belum diperiksa — perbaiki cek di atas dulu.",
+        "Not checked yet — fix the check above first.",
+      );
+    } else if (status === "fail" && check.code) {
+      const msg = videoMessage(check.code);
+      reason.textContent = msg !== check.code ? msg : check.reason || check.code;
+    } else if (status === "pending" && check.id === 8) {
+      const msg = check.code ? videoMessage(check.code) : "";
+      reason.textContent =
+        msg && msg !== check.code
+          ? msg
+          : videoText(
+              "Menunggu konfirmasi biaya dari kamu.",
+              "Waiting for your cost confirmation.",
+            );
+    } else if (status === "pending") {
+      reason.textContent = videoText(
+        "Menunggu pemeriksaan server.",
+        "Waiting for the server check.",
+      );
+    } else {
+      reason.textContent = check.reason || "";
+    }
+    body.append(reason);
+    // Jalur perbaiki — hanya untuk cek yang gagal dan bukan sesudah
+    // kegagalan pertama. Override studio (mis. fokus prompt) didahulukan.
+    if (status === "fail" && !afterFirstFail) {
+      const override = opts.fixOverrides?.[check.id];
+      if (override) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "ghost gate-fix";
+        btn.textContent = videoText(...override.label);
+        btn.onclick = override.run;
+        body.append(btn);
+      } else if (check.fix && GATE_FIX_LABELS[check.fix]) {
+        if (!admin && GATE_ADMIN_ONLY_FIXES.has(check.fix)) {
+          const note = document.createElement("small");
+          note.className = "gate-admin-note";
+          note.textContent = videoText("Hubungi admin", "Contact your admin");
+          body.append(note);
+        } else if (check.fix === "reload") {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "ghost gate-fix";
+          btn.textContent = videoText(...GATE_FIX_LABELS.reload);
+          btn.onclick = () => location.reload();
+          body.append(btn);
+        } else {
+          const link = document.createElement("a");
+          link.className = "gate-fix";
+          link.href = GATE_FIX_HREF[check.fix];
+          link.textContent = videoText(...GATE_FIX_LABELS[check.fix]);
+          body.append(link);
+        }
+      }
+    }
+    row.append(mark, body);
+    panelEl.append(row);
+  }
 }
 function videoProgress(job) {
   const id = job.mediaExpired ? "media_expired" : job.status,

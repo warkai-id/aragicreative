@@ -73,7 +73,7 @@ function sdPromptPaint(){
  layer.append(text.slice(pos)+'\n');layer.scrollTop=sdEditor.scrollTop;
  layer.scrollLeft=sdEditor.scrollLeft;
  sdEditor.setCustomValidity(invalid?videoText('Periksa tag lampiran.','Check attachment tags.'):'');
- $('sd-live').disabled=sdUploading||!sdCanGenerate(sdLiveConfiguration);
+ sdPaintGenerateButton();
  return {invalid};
 }
 let sdMatchRange=null,sdActiveMention=0;

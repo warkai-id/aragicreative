@@ -59,7 +59,12 @@ export function createLocalConsole({googleAuth=createGoogleAuth(),host='127.0.0.
  let credits;
  const billing=managedVideo?{
    canSend:id=>credits.canSend(id),hold:(...args)=>credits.hold(...args),release:id=>credits.release(id),
-   settle:input=>credits.settle(input),lotForOwner:(owner,provider)=>credits.lotForOwner(owner,provider)
+   settle:input=>credits.settle(input),lotForOwner:(owner,provider)=>credits.lotForOwner(owner,provider),
+   // Gerbang Generate (item 5): baca saldo operator saja (read-only) —
+   // dipakai checkGate cek 6 sebelum hold; tanpa ini gerbang tidak bisa
+   // melihat kantong operator dan akan meloloskan submit yang pasti
+   // ditolak hold() (CREDIT_INSUFFICIENT).
+   balance:owner=>credits.balance(owner)
  }:null;
  const keyPools=createEncryptedKeyPools({file:resolve(dirname(vaultFile),'key-pools.enc.json'),key:vaultKey});
  const keyConnection=createProviderConnectionTester({keyPools,fetchImpl:keyTestFetchImpl});
@@ -589,7 +594,7 @@ export function createLocalConsole({googleAuth=createGoogleAuth(),host='127.0.0.
     }
     return send(200,{...catalog,models:all});
    }
-   if(req.method==='POST'&&p==='/api/aiide-video/preview'){const input=await readJson(100000);checkRefs(input);await inspectInput(input);const plan=await aiideVideo.prepare(input,videoAsset);return send(200,{...(operator?{model:plan.model,mode:plan.mode,requestHash:plan.requestHash,missingReferences:plan.missingReferences}:plan),quote:aiideVideo.control().routes.find(r=>r.id===plan.provider)?.quote,estimate:researchVideoEstimate(plan.model,plan.input.resolution,plan.input.duration)});}
+   if(req.method==='POST'&&p==='/api/aiide-video/preview'){const input=await readJson(100000);checkRefs(input);await inspectInput(input);const plan=await aiideVideo.prepare(input,videoAsset);const estimate=researchVideoEstimate(plan.model,plan.input.resolution,plan.input.duration);const gate=await aiideVideo.checkGate({plan,estimate,ownerId:s.ownerId,projectId:await currentProject(),source:'local_generation',detailLevel:operator?'operator':'admin'});return send(200,{...(operator?{model:plan.model,mode:plan.mode,requestHash:plan.requestHash,missingReferences:plan.missingReferences}:plan),quote:aiideVideo.control().routes.find(r=>r.id===plan.provider)?.quote,estimate,gate});}
    if(req.method==='POST'&&p==='/api/aiide-video/test'){const input=await readJson(100000);checkRefs(input);const plan=await aiideVideo.prepare(input,videoAsset);return send(200,{plan,checks:['contract'],outboundRequests:0});}
    if(req.method==='GET'&&p==='/api/aiide-video/drafts'){const projectId=await currentProject(),jobs=seedance.listJobs().filter(j=>(!member&&!j.projectId)||j.projectId===projectId);return send(200,{jobs:jobs.filter(j=>j.provider!=='volcengine'),legacyJobs:jobs.filter(j=>j.provider==='volcengine')});}
    if(req.method==='POST'&&p==='/api/aiide-video/drafts'){const input=await readJson(100000);checkRefs(input);await inspectInput(input);const plan=await aiideVideo.prepare(input,videoAsset);return send(201,await seedance.createJob(plan.input,{provider:plan.provider,projectId:await currentProject()}));}
@@ -606,7 +611,7 @@ export function createLocalConsole({googleAuth=createGoogleAuth(),host='127.0.0.
     const spec=normalizeMotionSpec(body.motionSpec),input=compileMotion(body.prompt,spec,body.settings||{},id=>{const a=seedance.resolveAsset(id);return a&&((!member&&!a.projectId)||a.projectId===projectId)?a:null;});
     for(const ref of input.assets)await seedance.inspectAsset(ref.assetId);
     const plan=await aiideVideo.prepare(input,videoAsset);
-    if(p.endsWith('/preview'))return send(200,{input,requestHash:plan.requestHash,missingReferences:plan.missingReferences,quote:aiideVideo.control().routes.find(r=>r.id===plan.provider)?.quote,estimate:researchVideoEstimate(plan.model,plan.input.resolution,plan.input.duration),projectId,paidCalls:0});
+    if(p.endsWith('/preview')){const estimate=researchVideoEstimate(plan.model,plan.input.resolution,plan.input.duration);const gate=await aiideVideo.checkGate({plan,estimate,ownerId:s.ownerId,projectId,source:'motion_'+spec.mode,detailLevel:operator?'operator':'admin'});return send(200,{input,requestHash:plan.requestHash,missingReferences:plan.missingReferences,quote:aiideVideo.control().routes.find(r=>r.id===plan.provider)?.quote,estimate,projectId,paidCalls:0,gate});}
     if(body.expectedRequestHash!==plan.requestHash)return fail(409,'AIIDE_REQUEST_CHANGED');
     return send(202,{job:await aiideVideo.submit({input,consent:body.consent,expectedQuote:body.expectedQuote,expectedRequestHash:body.expectedRequestHash},projectId,'motion_'+spec.mode,s.ownerId)});
    }

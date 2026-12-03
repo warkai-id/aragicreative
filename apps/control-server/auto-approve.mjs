@@ -1,4 +1,4 @@
-// Persetujuan otomatis (auto-approve) request saldo — Mode Go-Live.
+// Top-up otomatis (auto-approve) request saldo — Mode Go-Live.
 // Keputusan Mas Ardi 26 Nov 2026 13:26 WIB (spec ~/workspace/aragi-auto-approve-spec.md):
 //  1. batas per permintaan Rp50.000; 2. TIDAK ADA batas mingguan — yang membatasi
 //     total adalah lot provider (stok); 3. gagal -> PENDING + alasan (bukan tolak;
@@ -14,13 +14,13 @@ export const AUTO_APPROVE_LIMIT = 50000;
 export const AUTO_APPROVE_REASONS = {
   AUTO_APPROVE_INVALID: "Nominal request tidak valid.",
   AUTO_APPROVE_DISABLED:
-    "Persetujuan otomatis belum dinyalakan untuk provider aktif — menunggu admin.",
+    "Top-up otomatis belum dinyalakan untuk provider aktif — menunggu admin.",
   AUTO_APPROVE_OVER_LIMIT:
-    "Melebihi batas persetujuan otomatis Rp50.000 per request — menunggu admin.",
+    "Melebihi batas top-up otomatis Rp50.000 per request — menunggu admin.",
   AUTO_APPROVE_LOT_INSUFFICIENT:
     "Lot provider tidak cukup — menunggu admin (admin top-up provider + Sync Deposit).",
   AUTO_APPROVE_FUND_FAILED:
-    "Persetujuan otomatis gagal diproses — menunggu admin.",
+    "Top-up otomatis gagal diproses — menunggu admin.",
 };
 
 export function autoApproveReasonText(reason) {

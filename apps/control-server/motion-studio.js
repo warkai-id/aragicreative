@@ -10,6 +10,14 @@
     mode = "camera",
     busy = false,
     poll = null;
+  // Gerbang Generate (item 5c): gate terakhir + debounce preview — pola yang
+  // sama dengan Buat Video (app.js), disesuaikan ke input Gerak.
+  let gate = null,
+    gateTimer = null,
+    gateBusy = false,
+    gateInputHash = null,
+    gateLocalHash = null,
+    gateAt = 0;
   const message = (e) =>
     ({
       MOTION_CONTROL_NOT_SUPPORTED:
@@ -90,18 +98,215 @@
         : "Generate satu video gerak memerlukan konfirmasi biaya.",
     );
   }
-  function paint() {
-    banner();
-    $("motion-reference-controls").hidden = mode === "camera";
+  // ---------- Gerbang Generate (item 5c) ----------
+  function eligibleNow() {
     const model = state?.catalog.models.find(
         (m) => m.id === $("motion-model").value,
       ),
-      live = state?.live,
-      eligible =
-        live?.enabled &&
-        (live.availableModels.includes(model?.id) ||
-          (!live.autoActivation && live.capabilityVerified));
-    $("motion-generate").disabled = busy || mode === "character" || !eligible;
+      live = state?.live;
+    return !!(
+      live?.enabled &&
+      (live.availableModels.includes(model?.id) ||
+        (!live.autoActivation && live.capabilityVerified))
+    );
+  }
+  function paintGenerateButton(eligible) {
+    $("motion-generate").disabled =
+      busy ||
+      mode === "character" ||
+      !(eligible ?? eligibleNow()) ||
+      !gate ||
+      !gate.pass;
+  }
+  // Cek 1–4 lokal (tanpa jaringan); cek 5–7 dari preview server; cek 8
+  // menunggu dialog konfirmasi. Tombol aktif bila cek 1–7 hijau.
+  function localGate() {
+    const live = state?.live;
+    const pend = (id) => ({
+      id,
+      label: "",
+      status: "pending",
+      code: null,
+      reason: "",
+      fix: "",
+    });
+    const checks = [];
+    if (!live) checks.push(pend(1));
+    else if (!live.enabled)
+      checks.push({
+        id: 1,
+        label: "",
+        status: "fail",
+        code: "AIIDE_VIDEO_DISABLED",
+        reason: "",
+        fix: "",
+      });
+    else if (!(live.capabilityVerified || live.credentialVerified))
+      checks.push({
+        id: 1,
+        label: "",
+        status: "fail",
+        code: "AIIDE_MODEL_PROFILE_UNVERIFIED",
+        reason: "",
+        fix: "credentials",
+      });
+    else checks.push({id: 1, label: "", status: "pass", code: null, reason: "", fix: ""});
+    const model = state?.catalog.models.find(
+      (m) => m.id === $("motion-model").value,
+    );
+    if (!live) checks.push(pend(2));
+    else if (!model || !(live.availableModels || []).includes(model.id))
+      checks.push({
+        id: 2,
+        label: "",
+        status: "fail",
+        code: "AIIDE_MODEL_NOT_AVAILABLE",
+        reason: "",
+        fix: "credentials",
+      });
+    else checks.push({id: 2, label: "", status: "pass", code: null, reason: "", fix: ""});
+    if (!live) checks.push(pend(3));
+    else if (live.managed && (live.occupied ?? 0) >= 2)
+      checks.push({
+        id: 3,
+        label: "",
+        status: "fail",
+        code: "VIDEO_ACCOUNT_FULL",
+        reason: "",
+        fix: "history",
+      });
+    else checks.push({id: 3, label: "", status: "pass", code: null, reason: "", fix: ""});
+    if (mode === "character")
+      checks.push({
+        id: 4,
+        label: "",
+        status: "fail",
+        code: "MOTION_CONTROL_NOT_SUPPORTED",
+        reason: "",
+        fix: "",
+      });
+    else {
+      try {
+        compileMotion($("motion-prompt").value, spec(), settings(), resolve);
+        checks.push({id: 4, label: "", status: "pass", code: null, reason: "", fix: ""});
+      } catch (e) {
+        checks.push({
+          id: 4,
+          label: "",
+          status: "fail",
+          code: /^[A-Z][A-Z0-9_]+$/.test(e.message || "") ? e.message : null,
+          reason: message(e),
+          fix: "",
+        });
+      }
+    }
+    for (const id of [5, 6, 7]) checks.push(pend(id));
+    checks.push({
+      id: 8,
+      label: "",
+      status: "pending",
+      code: "AIIDE_COST_CONSENT_REQUIRED",
+      reason: "",
+      fix: "",
+    });
+    const firstFailure =
+      checks.find((c) => c.id < 8 && c.status === "fail") ?? null;
+    return {
+      checks,
+      pass: checks.slice(0, 7).every((c) => c.status === "pass"),
+      firstFailure: firstFailure
+        ? {id: firstFailure.id, code: firstFailure.code}
+        : null,
+      source: "local",
+    };
+  }
+  function renderGate(g) {
+    gate = g;
+    renderVideoGate($("motion-gate"), g, {
+      admin: adminView(),
+      fixOverrides: {
+        4: {
+          label: ["Periksa arahan", "Check direction"],
+          run: () => {
+            const p = $("motion-prompt");
+            p?.focus();
+            p?.scrollIntoView?.();
+          },
+        },
+      },
+    });
+    paintGenerateButton();
+  }
+  function scheduleGate() {
+    if (location.hash !== "#motion-studio") return;
+    const local = localGate();
+    const localSig = JSON.stringify(
+      local.checks.slice(0, 4).map((c) => [c.id, c.status, c.code]),
+    );
+    if (localSig !== gateLocalHash) {
+      gateLocalHash = localSig;
+      renderGate(local);
+    }
+    clearTimeout(gateTimer);
+    gateTimer = setTimeout(() => {
+      refreshGate().catch(() => {});
+    }, 750);
+  }
+  async function refreshGate() {
+    if (location.hash !== "#motion-studio" || gateBusy || busy) return;
+    const local = localGate();
+    if (local.firstFailure) {
+      renderGate(local);
+      return;
+    }
+    const inputHash = JSON.stringify(body());
+    if (inputHash === gateInputHash && Date.now() - gateAt < 30000) return;
+    gateBusy = true;
+    try {
+      const preview = await api("/api/motion/preview", {
+        method: "POST",
+        body: body(),
+      });
+      if (JSON.stringify(body()) !== inputHash) {
+        scheduleGate();
+        return;
+      }
+      if (!preview.gate) return;
+      gateInputHash = inputHash;
+      gateAt = Date.now();
+      renderGate(preview.gate);
+    } catch (e) {
+      const code = /^[A-Z][A-Z0-9_]+$/.test(e.message || "") ? e.message : null;
+      const failedId = code ? gatePreviewErrorCheck(code) : 4;
+      const merged = {
+        checks: local.checks.map((c) => {
+          if (c.id === failedId)
+            return {
+              id: c.id,
+              label: "",
+              status: "fail",
+              code,
+              reason: code ? message(e) : "",
+              fix: c.fix,
+            };
+          if (c.id > failedId && c.id < 8)
+            return {id: c.id, label: "", status: "pending", code: null, reason: "", fix: ""};
+          return c;
+        }),
+        pass: false,
+        firstFailure: {id: failedId, code},
+        source: "local-error",
+      };
+      renderGate(merged);
+    } finally {
+      gateBusy = false;
+    }
+  }
+  function paint() {
+    banner();
+    $("motion-reference-controls").hidden = mode === "camera";
+    const eligible = eligibleNow();
+    paintGenerateButton(eligible);
     $("motion-save").disabled = busy || !internalState?.projectHash;
     $("motion-capability").textContent =
       mode === "character"
@@ -173,6 +378,7 @@
       if (!m.supportsAudio) $("motion-audio").checked = false;
     }
     paint();
+    scheduleGate();
   }
   function show(job) {
     if (job.status !== "ready") return;
@@ -263,6 +469,7 @@
     $("motion-" + kind).onchange = () => {
       paintFiles();
       paint();
+      scheduleGate();
     };
     $("motion-" + kind + "-bind").onclick = async () => {
       try {
@@ -357,7 +564,10 @@
     "motion-prompt",
     "motion-scene-source",
   ])
-    $(id).addEventListener("input", paint);
+    $(id).addEventListener("input", () => {
+      paint();
+      scheduleGate();
+    });
   $("motion-model").onchange = modelOptions;
   $("motion-save").onclick = async () => {
     try {
@@ -380,6 +590,12 @@
         method: "POST",
         body: body(),
       });
+      // Gerbang (item 5c): preview manual juga menyegarkan panel gerbang.
+      if (preview.gate) {
+        gateInputHash = JSON.stringify(body());
+        gateAt = Date.now();
+        renderGate(preview.gate);
+      }
       $("motion-compiled").textContent = preview.input.prompt;
       $("motion-status").textContent = preview.missingReferences.length
         ? "Kontrak sesuai; pasangkan URL / asset ID media yang sama sebelum generate."
@@ -393,11 +609,34 @@
     busy = true;
     paint();
     try {
-      const request = body(),
-        preview = await api("/api/motion/preview", {
-          method: "POST",
-          body: request,
-        });
+      const request = body();
+      // Gerbang (item 5c): gate server terakhir yang masih berlaku untuk
+      // input ini dan belum lolos -> jangan panggil confirm.
+      if (
+        gate &&
+        !gate.pass &&
+        gate.source !== "local" &&
+        gate.source !== "local-error" &&
+        gateInputHash === JSON.stringify(request)
+      ) {
+        $("motion-status").textContent = gateFirstReason(gate);
+        return;
+      }
+      const preview = await api("/api/motion/preview", {
+        method: "POST",
+        body: request,
+      });
+      // Gerbang (item 5c): preview segar adalah otoritas — bila gate gagal,
+      // berhenti sebelum dialog konfirmasi (tanpa job, tanpa hold).
+      if (preview.gate) {
+        gateInputHash = JSON.stringify(request);
+        gateAt = Date.now();
+        renderGate(preview.gate);
+        if (!preview.gate.pass) {
+          $("motion-status").textContent = gateFirstReason(preview.gate);
+          return;
+        }
+      }
       // Estimasi live dari preview (D1–D4); fallback plafon bila preview
       // belum mengembalikan estimasi (D6).
       const liveEstimate=preview.estimate??null;

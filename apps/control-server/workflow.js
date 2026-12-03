@@ -69,7 +69,18 @@
     },
     loadBusy = false,
     conflict = false,
-    docText = "";
+    docText = "",
+    // Gerbang Generate (item 5d): gate terakhir + debounce preview — pola
+    // yang sama dengan Buat Video/Gerak; helper-nya di dalam render()
+    // karena inputFor/currentClip lokal di sana. State di sini supaya gate
+    // bertahan melewati render ulang DOM.
+    gate = null,
+    gateTimer = null,
+    gateBusy = false,
+    gateInputHash = null,
+    gateLocalHash = null,
+    gateAt = 0,
+    lastIssues = [];
   function status(s) {
     const el = q("#wf-status");
     if (el) el.textContent = s;
@@ -1315,7 +1326,7 @@
           ) +
           '</select><label for="wf-vmode">Mode</label><select id="wf-vmode"></select><label for="wf-vratio">Rasio klip</label><select id="wf-vratio"></select><label for="wf-vres">Resolusi klip</label><select id="wf-vres"></select><label class="wf-check"><input type="checkbox" id="wf-vaudio" ' +
           (settings.generateAudio ? "checked" : "") +
-          '>Generate audio jika didukung model</label><p class="helptext" id="wf-provider-note"></p><button type="button" id="wf-checkclip" class="ghost">Cek pengaturan lokal</button><button type="button" id="wf-send" ' +
+          '>Generate audio jika didukung model</label><p class="helptext" id="wf-provider-note"></p><div id="wf-gate" class="gate-panel" aria-live="polite"></div><button type="button" id="wf-checkclip" class="ghost">Cek pengaturan lokal</button><button type="button" id="wf-send" ' +
           (!record.approvalValid || clip.issues.length ? "disabled" : "") +
           ">Generate SATU clip · berbayar</button></details>") +
       '<h3>Hasil dari Workflow</h3><div id="wf-results">' +
@@ -1388,9 +1399,10 @@
               : "reference_" + a.kind,
       })),
     });
-    function providerNote() {
-      const c = currentClip(),
-        m = catalog.models.find((m) => m.id === settings.model);
+    // Masalah clip yang sama dipakai providerNote (teks + kunci tombol)
+    // dan gerbang (cek 4) — satu fungsi supaya tidak drift.
+    function clipIssues(c) {
+      const m = catalog.models.find((m) => m.id === settings.model);
       const issues = [...c.issues];
       if (m) {
         if (c.duration < m.minDuration || c.duration > m.maxDuration)
@@ -1406,10 +1418,215 @@
         if (c.manifest.bindings.length && settings.mode === "text_to_video")
           issues.push("Pilih mode referensi untuk mempertahankan lampiran.");
       }
+      return issues;
+    }
+    function providerNote() {
+      const c = currentClip();
+      lastIssues = clipIssues(c);
       q("#wf-provider-note").textContent =
-        issues.join(" ") ||
+        lastIssues.join(" ") ||
         "Pengaturan disiapkan. Cek lokal memvalidasi kontrak dan URL lampiran tanpa generate.";
-      q("#wf-send").disabled = !record.approvalValid || issues.length > 0;
+      paintSendButton();
+      scheduleGate();
+    }
+    // Satu-satunya pintu kunci tombol kirim (kecuali kunci "wajib simpan"
+    // di oninput catatan operator, yang sengaja langsung).
+    function paintSendButton() {
+      const el = q("#wf-send");
+      if (el)
+        el.disabled =
+          !record?.approvalValid ||
+          lastIssues.length > 0 ||
+          !gate ||
+          !gate.pass;
+    }
+    // ---------- Gerbang Generate (item 5d) ----------
+    // Cek 1–4 lokal (tanpa jaringan); cek 5–7 dari preview server; cek 8
+    // menunggu dialog konfirmasi. Tombol aktif bila cek 1–7 hijau DAN
+    // workflow sudah disetujui (persetujuan workflow tetap aturan sendiri,
+    // bukan bagian dari 8 cek teknis ini).
+    function localGate() {
+      const pend = (id) => ({
+        id,
+        label: "",
+        status: "pending",
+        code: null,
+        reason: "",
+        fix: "",
+      });
+      const checks = [];
+      if (!live) checks.push(pend(1));
+      else if (!live.enabled)
+        checks.push({
+          id: 1,
+          label: "",
+          status: "fail",
+          code: "AIIDE_VIDEO_DISABLED",
+          reason: "",
+          fix: "",
+        });
+      else if (!(live.capabilityVerified || live.credentialVerified))
+        checks.push({
+          id: 1,
+          label: "",
+          status: "fail",
+          code: "AIIDE_MODEL_PROFILE_UNVERIFIED",
+          reason: "",
+          fix: "credentials",
+        });
+      else
+        checks.push({id: 1, label: "", status: "pass", code: null, reason: "", fix: ""});
+      const model = catalog.models.find((m) => m.id === settings.model);
+      if (!live) checks.push(pend(2));
+      else if (!model || !(live.availableModels || []).includes(model.id))
+        checks.push({
+          id: 2,
+          label: "",
+          status: "fail",
+          code: "AIIDE_MODEL_NOT_AVAILABLE",
+          reason: "",
+          fix: "credentials",
+        });
+      else
+        checks.push({id: 2, label: "", status: "pass", code: null, reason: "", fix: ""});
+      if (!live) checks.push(pend(3));
+      else if (live.managed && (live.occupied ?? 0) >= 2)
+        checks.push({
+          id: 3,
+          label: "",
+          status: "fail",
+          code: "VIDEO_ACCOUNT_FULL",
+          reason: "",
+          fix: "history",
+        });
+      else
+        checks.push({id: 3, label: "", status: "pass", code: null, reason: "", fix: ""});
+      const issues = clipIssues(currentClip());
+      if (issues.length)
+        checks.push({
+          id: 4,
+          label: "",
+          status: "fail",
+          code: null,
+          reason: issues[0],
+          fix: "",
+        });
+      else
+        checks.push({id: 4, label: "", status: "pass", code: null, reason: "", fix: ""});
+      for (const id of [5, 6, 7]) checks.push(pend(id));
+      checks.push({
+        id: 8,
+        label: "",
+        status: "pending",
+        code: "AIIDE_COST_CONSENT_REQUIRED",
+        reason: "",
+        fix: "",
+      });
+      const firstFailure =
+        checks.find((c) => c.id < 8 && c.status === "fail") ?? null;
+      return {
+        checks,
+        pass: checks.slice(0, 7).every((c) => c.status === "pass"),
+        firstFailure: firstFailure
+          ? {id: firstFailure.id, code: firstFailure.code}
+          : null,
+        source: "local",
+      };
+    }
+    function renderGate(g) {
+      gate = g;
+      renderVideoGate(q("#wf-gate"), g, {
+        admin: adminView(),
+        fixOverrides: {
+          4: {
+            label: ["Periksa pengaturan clip", "Check clip settings"],
+            run: () => {
+              const el = q("#wf-vmodel");
+              el?.focus();
+              el?.scrollIntoView?.();
+            },
+          },
+        },
+      });
+      paintSendButton();
+    }
+    function scheduleGate() {
+      const panel = q("#wf-gate");
+      if (!panel || !currentClip()) return;
+      const local = localGate();
+      const localSig = JSON.stringify(
+        local.checks.slice(0, 4).map((c) => [c.id, c.status, c.code]),
+      );
+      // render() membangun ulang DOM tiap kali — panel baru kosong.
+      // Bila gate tersimpan masih berlaku untuk input ini, pulihkan gate
+      // itu (jangan turunkan ke gate lokal yang cek 5–7-nya pending).
+      if (
+        !panel.hasChildNodes() &&
+        gate &&
+        gateInputHash === JSON.stringify(inputFor(currentClip()))
+      ) {
+        renderGate(gate);
+      } else if (localSig !== gateLocalHash) {
+        gateLocalHash = localSig;
+        renderGate(local);
+      }
+      clearTimeout(gateTimer);
+      gateTimer = setTimeout(() => {
+        refreshGate().catch(() => {});
+      }, 750);
+    }
+    async function refreshGate() {
+      const panel = q("#wf-gate");
+      if (!panel || !currentClip() || gateBusy) return;
+      const local = localGate();
+      if (local.firstFailure) {
+        renderGate(local);
+        return;
+      }
+      const inputHash = JSON.stringify(inputFor(currentClip()));
+      if (inputHash === gateInputHash && Date.now() - gateAt < 30000) return;
+      gateBusy = true;
+      try {
+        const preview = await api("/api/video/preview", {
+          method: "POST",
+          body: inputFor(currentClip()),
+        });
+        if (JSON.stringify(inputFor(currentClip())) !== inputHash) {
+          scheduleGate();
+          return;
+        }
+        if (!preview.gate) return;
+        gateInputHash = inputHash;
+        gateAt = Date.now();
+        renderGate(preview.gate);
+      } catch (e) {
+        const code = /^[A-Z][A-Z0-9_]+$/.test(e.message || "")
+          ? e.message
+          : null;
+        const failedId = code ? gatePreviewErrorCheck(code) : 4;
+        const merged = {
+          checks: local.checks.map((c) => {
+            if (c.id === failedId)
+              return {
+                id: c.id,
+                label: "",
+                status: "fail",
+                code,
+                reason: code ? "" : error(e),
+                fix: c.fix,
+              };
+            if (c.id > failedId && c.id < 8)
+              return {id: c.id, label: "", status: "pending", code: null, reason: "", fix: ""};
+            return c;
+          }),
+          pass: false,
+          firstFailure: {id: failedId, code},
+          source: "local-error",
+        };
+        renderGate(merged);
+      } finally {
+        gateBusy = false;
+      }
     }
     q("#wf-finalshot").onchange = () => {
       selectedShot = q("#wf-finalshot").value;
@@ -1471,8 +1688,10 @@
         settings[key] = q("#" + id).value;
         providerNote();
       };
-    q("#wf-vaudio").onchange = () =>
-      (settings.generateAudio = q("#wf-vaudio").checked);
+    q("#wf-vaudio").onchange = () => {
+      settings.generateAudio = q("#wf-vaudio").checked;
+      scheduleGate();
+    };
     providerNote();
     q("#wf-checkclip").onclick = () =>
       run(async () => {
@@ -1482,6 +1701,12 @@
           method: "POST",
           body: inputFor(c),
         });
+        // Gerbang (item 5d): preview manual juga menyegarkan panel gerbang.
+        if (result.gate) {
+          gateInputHash = JSON.stringify(inputFor(c));
+          gateAt = Date.now();
+          renderGate(result.gate);
+        }
         status(
           result.missingReferences?.length
             ? "Kontrak sesuai; lampiran masih memerlukan URL publik aset yang sama."
@@ -1499,6 +1724,18 @@
         const c = currentClip();
         if (!record.approvalValid) throw Error("WORKFLOW_APPROVAL_REQUIRED");
         if (c.issues.length) throw Error(c.issues.join(" "));
+        // Gerbang (item 5d): gate server terakhir yang masih berlaku untuk
+        // input ini dan belum lolos -> jangan panggil preview/confirm.
+        if (
+          gate &&
+          !gate.pass &&
+          gate.source !== "local" &&
+          gate.source !== "local-error" &&
+          gateInputHash === JSON.stringify(inputFor(c))
+        ) {
+          status(gateFirstReason(gate));
+          return;
+        }
         const prior = record.dispatches.find(
             (d) => d.shotId === c.shots[0].id && d.hash === record.contentHash,
           ),
@@ -1508,6 +1745,17 @@
               prior.job?.status || prior.status,
             );
         const quote=await api('/api/video/preview',{method:'POST',body:inputFor(c)});
+        // Gerbang (item 5d): preview segar adalah otoritas — bila gate gagal,
+        // berhenti sebelum dialog konfirmasi (tanpa job, tanpa hold).
+        if (quote.gate) {
+          gateInputHash = JSON.stringify(inputFor(c));
+          gateAt = Date.now();
+          renderGate(quote.gate);
+          if (!quote.gate.pass) {
+            status(gateFirstReason(quote.gate));
+            return;
+          }
+        }
         // Estimasi live dari preview (D1–D4); fallback plafon (D6).
         const liveEstimate=quote.estimate??null;
         window.aragiCredits?.quoted('wf-send',liveEstimate??quote.quote,liveEstimate!=null);

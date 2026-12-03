@@ -191,8 +191,8 @@ test("AA-10: kontrak statis — wiring ada di server, admin-keys, ui.html, credi
   assert.match(server, /syncRouteCredit\(decision\.provider\)/);
   assert.match(read("../admin-keys.js"), /route-auto-approve/);
   assert.match(read("../ui.html"), /id="route-auto-approve"/);
-  assert.match(read("../ui.html"), /Persetujuan otomatis/);
-  assert.match(read("../ui.html"), /Rp50\.000 per request/);
+  assert.match(read("../ui.html"), /Setujui request top-up otomatis/);
+  assert.match(read("../ui.html"), /maks\. Rp50\.000/);
   assert.match(read("../credits.js"), /requestMessage/);
   assert.match(read("../credits.js"), /Saldo langsung aktif/);
   assert.match(read("../video-control.mjs"), /autoApprove: false/);

@@ -156,8 +156,10 @@ test("B2: ui.html — strip + kartu di DALAM #video-central, bukan halaman baru"
   }
   assert.match(html, /id="provider-cards"/);
   assert.match(html, /id="provider-cards-message"/);
-  // Tidak ada sidebar/halaman baru: tidak ada data-view provider.
-  assert.doesNotMatch(html, /data-view="provider/);
+  // Menu "Provider & Kredit" diizinkan (keputusan Mas 14:37 WIB, audit §10.4
+  // item 2): hanya entri sidebar yang memetakan ke #credentials + scroll ke
+  // #video-central. Yang tetap dilarang: halaman/seksi baru.
+  assert.doesNotMatch(html, /id="provider-credit"/);
   // Strip berada di dalam seksi Provider & Kredit (#video-central).
   const central = html.indexOf('id="video-central"');
   const tasks = html.indexOf('id="provider-tasks"');

@@ -79,6 +79,79 @@ export function createAiideVideoEngine({root,keyPool,creditLedger=null,online=fa
   const duplicate=jobs.some(j=>j.requestHash===hash&&!done.has(j.status));
   if(duplicate)throw bad('AIIDE_DUPLICATE_JOB',409);
  }
+ // Kunci komitmen satu klip (dipakai submit + checkGate): owner + proyek +
+ // prompt + durasi + lampiran. Rumus yang sama di dua tempat, satu fungsi.
+ function clipKeyFor(ownerId,projectId,plan){
+  return createHash('sha256').update(JSON.stringify([ownerId,projectId,plan.input.prompt,plan.input.duration,plan.input.assets.map(r=>[r.assetId,r.role])])).digest('hex');
+ }
+ // Gerbang Generate (item 5, 3 Des 2026): satu fungsi bernama yang memeriksa
+ // ulang cek 1–8 sebelum dana bergerak. Read-only: tidak membuat job, tidak
+ // hold, tidak memanggil provider submit. Dipakai dua jalur: preview (panel
+ // UI, tanpa consent — cek 8 berstatus pending) dan submit() (tepat sebelum
+ // hold, dengan consent). `pass` = cek 1–7 semua lolos; cek 8 tidak
+ // memengaruhi `pass` karena dialog konfirmasi adalah cek 8 itu sendiri.
+ // `fix` = token jalur perbaiki yang dirender client ('' = tanpa jalur):
+ // 'reload' | 'credentials' | 'provider-credit' | 'assets' | 'history' |
+ // 'wallet'. `detailLevel:'operator'` menyembunyikan angka kredit route
+ // (hanya milik admin); saldo operator sendiri + plafon tetap tampil.
+ async function checkGate({plan,estimate=null,ownerId='local-admin',projectId=null,source='local_generation',consent=null,expectedQuote=null,detailLevel='admin'}={}){
+  const provider=plan.provider,route=control.routes[provider];
+  const amount=estimate??route.quote;
+  const operatorBalance=creditLedger&&typeof creditLedger.balance==='function'?creditLedger.balance(ownerId).available:null;
+  const checks=[];
+  const push=(id,label,status,code,reason,fix,extra={})=>checks.push({id,label,status,code,reason,fix,...extra});
+  // 1 — Sesi & mode.
+  if(!enabled&&!online)push(1,'Sesi & mode','fail','AIIDE_VIDEO_DISABLED','Pembuatan video berbayar sedang nonaktif.','');
+  else if(!online&&!capabilityVerified)push(1,'Sesi & mode','fail','AIIDE_MODEL_PROFILE_UNVERIFIED','Profil model belum dikonfirmasi. Periksa kunci dan model di Kunci API.','credentials');
+  else push(1,'Sesi & mode','pass',null,'Sesi aktif, mode live siap.','');
+  // 2 — Kunci & katalog (key aktif + model ada di katalog live key; syarat
+  // kedua hari ini baru ditegakkan di preflight claim() saat dispatch —
+  // gerbang memindahkannya ke sebelum hold, kode sama).
+  const {selected}=await keyPool.preview('video',provider);
+  if(!selected)push(2,'Kunci & katalog','fail','AIIDE_NO_ACTIVE_KEY','Tidak ada kunci video aktif untuk provider ini.','credentials');
+  else{
+   const live=await channelModels(selected);
+   if(!live.includes(plan.model))push(2,'Kunci & katalog','fail','AIIDE_MODEL_NOT_AVAILABLE','Model ini tidak ada di katalog live kunci yang dipilih.','credentials');
+   else push(2,'Kunci & katalog','pass',null,'Kunci aktif, model ada di katalog live.','');
+  }
+  // 3 — Route & slot (hanya mode managed; non-managed tanpa batas slot).
+  if(!managed)push(3,'Route & slot','pass',null,'Mode non-managed: tanpa batas slot.','');
+  else if(!route.enabled||(control.mode==='manual'&&provider!==control.manual))push(3,'Route & slot','fail','VIDEO_ROUTE_DISABLED','Jalur ini belum diaktifkan admin.','provider-credit');
+  else{
+   const occupied=jobs.filter(j=>ownerOf(j)===ownerId&&openJob(j)).length;
+   if(occupied>=2)push(3,'Route & slot','fail','VIDEO_ACCOUNT_FULL','Dua slot akun sedang dipakai. Tunggu satu job selesai.','history',{detail:{occupied}});
+   else push(3,'Route & slot','pass',null,'Jalur aktif, slot tersedia ('+occupied+'/2).','',{detail:{occupied}});
+  }
+  // 4 — Input valid: prepare() ADALAH validasinya; plan yang sampai di sini
+  // sudah lolos prepare.
+  push(4,'Input valid','pass',null,'Prompt, format, dan durasi sesuai kontrak model.','');
+  // 5 — Referensi lengkap.
+  if(plan.missingReferences?.length)push(5,'Referensi lengkap','fail','AIIDE_LOCAL_ASSETS_NEED_PUBLIC_REFERENCE','Ada lampiran yang belum punya URL publik.','assets',{detail:{missing:plan.missingReferences}});
+  else push(5,'Referensi lengkap','pass',null,plan.input.assets?.length?'Semua lampiran siap dikirim.':'Tanpa lampiran referensi.','');
+  // 6 — Harga & saldo dua kantong (urutan sub-cek mengikuti submit()).
+  const moneyDetail={estimate,quote:route.quote,amount};
+  if(detailLevel==='admin')moneyDetail.routeCredit=route.credit;
+  if(operatorBalance!==null)moneyDetail.operatorBalance=operatorBalance;
+  const expected=amount;
+  if(expected!==null&&expectedQuote!=null&&expectedQuote!==expected)push(6,'Harga & saldo','fail','VIDEO_QUOTE_CHANGED','Estimasi biaya berubah. Tinjau ulang sebelum mengirim.','provider-credit',{detail:moneyDetail});
+  else if(managed&&(!route.quote||route.credit<(estimate??route.quote)))push(6,'Harga & saldo','fail','VIDEO_BUDGET_REQUIRED','Kredit route tidak cukup untuk klip ini. Periksa Provider & Kredit.','provider-credit',{detail:moneyDetail});
+  else if(managed&&estimate!==null&&estimate>route.quote)push(6,'Harga & saldo','fail','VIDEO_CLIP_BUDGET','Estimasi klip melebihi plafon route Rp'+Number(route.quote).toLocaleString('id-ID')+'.','provider-credit',{detail:moneyDetail});
+  else if(managed&&(()=>{const committed=jobs.filter(j=>j.clipKey===clipKeyFor(ownerId,projectId,plan)&&!j.released).reduce((sum,j)=>sum+j.quote,0);return committed+route.quote>50000;})())push(6,'Harga & saldo','fail','VIDEO_CLIP_BUDGET','Total komitmen biaya klip melebihi Rp50.000.','provider-credit',{detail:moneyDetail});
+  else if(operatorBalance!==null&&expected!==null&&operatorBalance<expected)push(6,'Harga & saldo','fail','CREDIT_INSUFFICIENT','Saldo operator tidak cukup untuk klip ini.','wallet',{detail:moneyDetail});
+  else push(6,'Harga & saldo','pass',null,expected===null?'Estimasi belum ada di tabel; memakai plafon route.':'Estimasi Rp'+expected.toLocaleString('id-ID')+' tercakup dua kantong.','',{detail:moneyDetail});
+  // 7 — Duplikat (managed: owner+proyek+hash terbuka; non-managed: hash
+  // belum selesai apa pun — semantik checkDuplicate).
+  const dup=managed
+   ?jobs.find(j=>ownerOf(j)===ownerId&&j.projectId===projectId&&j.requestHash===plan.requestHash&&openJob(j))
+   :jobs.find(j=>j.requestHash===plan.requestHash&&!done.has(j.status));
+  if(dup)push(7,'Duplikat','fail','AIIDE_DUPLICATE_JOB','Task yang sama masih aktif. Periksa riwayat sebelum mengulang.','history',{detail:{existingJobId:dup.id}});
+  else push(7,'Duplikat','pass',null,'Tidak ada task aktif yang sama.','');
+  // 8 — Konfirmasi manusia (pending sampai dialog confirm diterima).
+  if(consent==='I_ACCEPT_PROVIDER_CHARGES')push(8,'Konfirmasi biaya','pass',null,'Biaya dikonfirmasi.','');
+  else push(8,'Konfirmasi biaya','pending','AIIDE_COST_CONSENT_REQUIRED','Menunggu konfirmasi biaya dari kamu.','');
+  const firstFailure=checks.find(c=>c.id<8&&c.status==='fail')??null;
+  return {checks,pass:firstFailure===null,firstFailure:firstFailure?{id:firstFailure.id,code:firstFailure.code}:null,source};
+ }
  async function archive(j){
   if(!archiveVideo||j.assetId)return;
   try{
@@ -332,6 +405,9 @@ export function createAiideVideoEngine({root,keyPool,creditLedger=null,online=fa
    const availableModels=[...new Set(catalogs.flat())];
    const activationState=!keys.length?'no_available_key':!availableModels.length?'catalog_not_supported':'manual';
    return {provider:'video',enabled:enabled||(online&&availableModels.length>0),capabilityVerified,credentialVerified:availableModels.length>0,activationState,availableModels,autoActivation:false,configured:keys.length>0,autoRetry:false,costEstimate:'provider_quote_required',modelCompatibility:'Managed channel contracts (Hubmodel, 888API); live account unverified',availableAccounts:keys.map(k=>({id:k.id,label:k.label})),managed,occupied:jobs.filter(j=>ownerOf(j)===(owner??'local-admin')&&openJob(j)).length,jobs:[...new Set([...jobs.filter(j=>(!owner||ownerOf(j)===owner)&&openJob(j)),...jobs.filter(j=>!owner||ownerOf(j)===owner).slice(-30)])].sort((a,b)=>b.createdAt.localeCompare(a.createdAt)).filter(j=>!j.mediaExpired).map(pub)};},
+  // Gerbang Generate (item 5): pemeriksaan read-only cek 1–8; dipakai
+  // handler preview (panel UI) dan submit() (tepat sebelum hold).
+  checkGate,
   async submit({input,consent,expectedRequestHash,expectedQuote,actionId}={},projectId=null,source='local_generation',ownerId='local-admin'){
    ready();if(!['local_generation','motion_camera','motion_reference','workflow'].includes(source))throw bad('AIIDE_SOURCE_INVALID');
    if(!enabled&&!online)throw bad('AIIDE_VIDEO_DISABLED',403);
@@ -354,7 +430,7 @@ export function createAiideVideoEngine({root,keyPool,creditLedger=null,online=fa
     if(prior){if(prior.requestHash!==plan.requestHash||prior.projectId!==projectId)throw bad('AIIDE_REQUEST_CHANGED',409);return pub(prior);}
     if(!managed&&jobs.length>=500)throw bad('AIIDE_HISTORY_FULL',409);
     const provider=plan.provider,route=control.routes[provider];
-    const clipKey=createHash('sha256').update(JSON.stringify([ownerId,projectId,plan.input.prompt,plan.input.duration,plan.input.assets.map(r=>[r.assetId,r.role])])).digest('hex');
+    const clipKey=clipKeyFor(ownerId,projectId,plan);
     // Hold = estimasi live (2 Des 2026): klien harus mengirim estimasi
     // server, bukan plafon route. Bila estimasi tidak diketahui (tarif
     // belum ada di tabel), bandingkan dengan plafon route seperti
@@ -389,6 +465,15 @@ export function createAiideVideoEngine({root,keyPool,creditLedger=null,online=fa
     }
     const now=new Date().toISOString();
     const j={id:randomBytes(12).toString('hex'),ownerId,projectId,source,clipKey,intentHash,provider,model:plan.model,mode:plan.mode,actionId,requestHash:plan.requestHash,input:plan.input,quote:managed?route.quote:0,reserved:managed?reserved:0,payloadShape:plan.payloadShape??payloadShapeFor(provider),createdAt:now,updatedAt:now,status:'waiting'};
+    // Gerbang Generate (item 5): pemeriksaan ulang cek 1–8 tepat sebelum
+    // dana ditahan. Cek inline di atas tetap pertahanan pertama; gerbang
+    // menutup celah (saldo operator + katalog live) sebelum ada hold yang
+    // diambil. Di jalur ini gerbang hanya bisa menggagalkan dua hal yang
+    // belum diperiksa inline — model tidak ada di katalog live, dan saldo
+    // operator kurang — keduanya dengan status 409 seperti yang akan
+    // dilempar claim()/hold() bila dibiarkan lewat.
+    const gate=await checkGate({plan,estimate,ownerId,projectId,source,consent,expectedQuote,detailLevel:'admin'});
+    if(gate.firstFailure)throw bad(gate.firstFailure.code,409);
     // videoCap di sini = JUMLAH YANG DITAHAN (estimasi live; plafon tetap
     // di route.quote untuk akuntansi kredit route). Ledger menyimpan jumlah
     // ini di usage.cap: kolom "Ditahan", saldo tertahan, dan ambang overrun

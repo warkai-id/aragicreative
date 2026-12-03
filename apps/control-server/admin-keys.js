@@ -108,7 +108,14 @@ function noteProviderCheck(provider,result){
  if(!provider||!result)return;
  window.aragiProviderChecks[provider]={state:result.state,modelCount:result.modelCount,matchingVideoModels:result.matchingVideoModels,modelIds:result.modelIds};
 }
+let controlLoadPromise=null;
 async function loadVideoControl() {
+  // Penjaga in-flight (item 3): bila sebuah pemuatan sedang berjalan,
+  // pemanggil berikutnya menerima promise yang sama — bukan pemuatan kedua.
+  // Dibersihkan di finally supaya promise yang gagal tidak memblokir
+  // pemuatan berikutnya selamanya.
+  if(controlLoadPromise)return controlLoadPromise;
+  controlLoadPromise=(async()=>{
   // Router B Fase 1 (B1): sisa anggaran tampil-saja dari lot — sinkronkan dulu
   // supaya angka yang tampil tidak basi. Best-effort: kalau sinkron gagal,
   // tampilkan nilai tersimpan seperti sebelumnya.
@@ -180,6 +187,16 @@ async function loadVideoControl() {
         )
       )
     );
+  } else {
+    recovery.append(
+      internalNode(
+        "small",
+        videoText(
+          "Tidak ada job yang perlu rekonsiliasi.",
+          "No jobs need reconciliation."
+        )
+      )
+    );
   }
   for (const j of controlSnapshot.unknown) {
     const label = document.createElement("label");
@@ -215,6 +232,13 @@ async function loadVideoControl() {
       );
     }
   }
+  // Item 3 tangga 4 — jam terakhir data dimuat (terisi di setiap pemuatan
+  // yang berhasil, juga saat tidak ada job nyangkut).
+  const jam=new Date().toLocaleTimeString('id-ID',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
+  const updated=$("route-recovery-updated");
+  if(updated)updated.textContent=videoText(`Data per ${jam} — klik Muat ulang untuk memperbarui.`,`Data as of ${jam} — click Reload to refresh.`);
+  })();
+  try{return await controlLoadPromise;}finally{controlLoadPromise=null;}
 }
 // Router B Fase 2 — glue kartu provider.
 function openLotFormFor(provider){
@@ -302,7 +326,7 @@ async function refreshProviderCards(){
    onAddLot:(id)=>openLotFormFor(id),
    onAcc:(id)=>{window.aragiProviderCardAction={provider:id,task:"acc"};goCreditAdmin();},
    onSettle:(id)=>{window.aragiProviderCardAction={provider:id,task:"settle"};goCreditAdmin();},
-   onOpenRecovery:()=>{$("route-recovery").scrollIntoView();},
+   onOpenRecovery:async()=>{try{await reloadVideoControlUnlessDirty();}catch(e){$("route-message").textContent=videoMessage(e.message);}$("route-recovery").scrollIntoView();},
   });
   providerCardsModule.updateProviderTaskStrip($("provider-tasks"),cards.find((c)=>c.id===$("route-id").value)||null);
   const msg=$("provider-cards-message");if(msg)msg.textContent="";
@@ -371,7 +395,14 @@ function paintRoute() {
     const open = document.createElement("button");
     open.type = "button";open.className = "ghost";
     open.textContent = videoText("Buka rekonsiliasi", "Open reconciliation");
-    open.onclick = () => { $("route-recovery").scrollIntoView(); };
+    open.onclick = async () => {
+      try {
+        await reloadVideoControlUnlessDirty();
+      } catch (e) {
+        $("route-message").textContent = videoMessage(e.message);
+      }
+      $("route-recovery").scrollIntoView();
+    };
     banner.append(text, open);
   }
   // Router B Fase 2: strip Tugas admin mengikuti provider yang dipilih.
@@ -450,7 +481,7 @@ $("route-form").onsubmit = async (event) => {
 // Pengelolaan Kredit; reconcile tetap di #route-recovery).
 for(const [id,task] of [["task-add-key","add-key"],["task-check","check"],["task-add-lot","add-lot"],["task-acc","acc"],["task-reconcile","reconcile"],["task-settle","settle"]]){
  const b=$(id);if(!b)continue;
- b.addEventListener("click",()=>{
+ b.addEventListener("click",async()=>{
   const provider=$("route-id").value;
   if(task==="add-key"){
    location.hash="#credentials";
@@ -462,6 +493,70 @@ for(const [id,task] of [["task-add-key","add-key"],["task-check","check"],["task
   else if(task==="add-lot")openLotFormFor(provider);
   else if(task==="acc"){window.aragiProviderCardAction={provider,task:"acc"};goCreditAdmin();}
   else if(task==="settle"){window.aragiProviderCardAction={provider,task:"settle"};goCreditAdmin();}
-  else if(task==="reconcile")$("route-recovery").scrollIntoView();
+  else if(task==="reconcile"){try{await reloadVideoControlUnlessDirty();}catch(e){$("route-message").textContent=videoMessage(e.message);}$("route-recovery").scrollIntoView();}
  });
 }
+
+// Item 3 tangga 2 — muat ulang snapshot saat masuk ke halaman Kunci API.
+// Berdampingan dengan listener hashchange di app.js (navigate) — keduanya
+// jalan; yang ini hanya memuat ulang data, bukan mengganti tampilan.
+// Tidak memuat ulang saat pindah antara #credentials dan #provider-credit
+// (halaman yang sama setelah item 2) — cukup sekali saat masuk dari luar.
+let lastVideoHash=location.hash;
+window.addEventListener("hashchange",()=>{
+  const next=location.hash;
+  const prev=lastVideoHash;
+  lastVideoHash=next;
+  if((next==="#credentials"||next==="#provider-credit")&&prev!=="#credentials"&&prev!=="#provider-credit"){
+    reloadVideoControlUnlessDirty().catch((e)=>{const m=$("route-message");if(m)m.textContent=videoMessage(e.message);});
+  }
+});
+
+// Hardening 3b — muat ulang snapshot hanya bila form route tidak sedang
+// diedit. Bila kotor, lewati reload supaya edit yang belum disimpan tidak
+// terhapus diam-diam oleh paintRoute() di dalam loadVideoControl();
+// pemanggil tetap scroll ke #route-recovery (timestamp tangga 4
+// menunjukkan kebasiannya, admin bisa tekan "Muat ulang" setelah menyimpan).
+async function reloadVideoControlUnlessDirty(){
+  if(isRouteFormDirty())return false;
+  await loadVideoControl();
+  await refreshProviderCards();
+  return true;
+}
+
+// Item 3 tangga 3 — pemeriksaan kotor form route: bandingkan nilai form saat
+// ini dengan snapshot; bila ada yang berbeda, admin sedang mengedit (belum
+// disimpan) dan tick interval harus dilewati supaya paintRoute() tidak
+// menghapus edit itu. route-credit tidak ikut: readonly (tampil-saja).
+// route-mode/route-manual ikut: loadVideoControl menulis ulang keduanya.
+function isRouteFormDirty(){
+  if(!controlSnapshot)return false;
+  const route=controlSnapshot.routes.find((x)=>x.id===$("route-id").value);
+  if(!route)return false;
+  if($("route-enabled").checked!==route.enabled)return true;
+  if($("route-auto-approve").checked!==(route.autoApprove===true))return true;
+  if($("route-payload-shape").value!==(route.payloadShape==="legacy"?"legacy":"content"))return true;
+  if($("route-mode").value!==controlSnapshot.mode)return true;
+  if($("route-manual").value!==controlSnapshot.manual)return true;
+  const numeric=(id)=>{const v=$(id).value;return v===""?null:Number(v);};
+  if(numeric("route-limit")!==route.limit)return true;
+  if(numeric("route-priority")!==route.priority)return true;
+  if(numeric("route-quote")!==route.quote)return true;
+  for(const box of document.querySelectorAll("#route-models input[type=checkbox]")){
+    const m=(route.modelList||[]).find((x)=>x.id===box.dataset.modelId);
+    if(m&&box.checked!==(m.enabled!==false))return true;
+  }
+  return false;
+}
+
+// Item 3 tangga 3 — muat ulang berkala 30 detik saat halaman Kunci API
+// terbuka (pola yang sama sudah ada di credits.js:233). Dilewati bila tab
+// tersembunyi, bila form route sedang diedit (isRouteFormDirty), atau bila
+// ada pemuatan berjalan (penjaga in-flight di loadVideoControl).
+setInterval(()=>{
+  if(document.hidden)return;
+  if(location.hash!=="#credentials"&&location.hash!=="#provider-credit")return;
+  if(isRouteFormDirty())return;
+  if(controlLoadPromise)return;
+  loadVideoControl().then(()=>refreshProviderCards()).catch(()=>{});
+},30000);

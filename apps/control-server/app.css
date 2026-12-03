@@ -101,6 +101,23 @@
 #video-studio .simple-job-row{display:flex;align-items:center;gap:8px;max-width:100%;background:#1b1b20;border:1px solid #37373d;border-radius:9px;padding:8px 10px;color:#c6c6cf;font-size:11px}
 #video-studio .simple-job-row button{font-size:10px;padding:6px 9px}
 #video-studio .simple-job-row small{max-width:320px;color:#f9a7ab}
+/* Gerbang Generate (item 5): panel checklist di atas tombol Hasilkan. */
+.gate-panel{background:#101013;border:1px solid #34343b;border-radius:12px;padding:14px 16px;margin:12px 0;display:grid;gap:8px}
+.gate-head{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+.gate-head strong{font-size:13px}
+.gate-badge.gate-ok{border-color:#2c5a44;background:#12241c;color:#8fe3b8}
+.gate-badge.gate-blocked{border-color:#5a2c2c;background:#241214;color:#f9a7ab}
+.gate-row{display:flex;gap:10px;align-items:flex-start}
+.gate-mark{flex:none;width:20px;height:20px;border-radius:50%;display:grid;place-items:center;font-size:11px;font-weight:800}
+.gate-mark.ok{background:#12241c;color:#8fe3b8}
+.gate-mark.bad{background:#241214;color:#f9a7ab}
+.gate-mark.pending{background:#26262b;color:#a1a1aa}
+.gate-body{display:grid;gap:2px;min-width:0}
+.gate-body strong{font-size:12px}
+.gate-body small{font-size:11px;color:#a1a1aa}
+.gate-body .gate-admin-note{color:#d6a04a}
+.gate-fix{font-size:11px;font-weight:700;color:#7dd3fc;text-decoration:none;justify-self:start}
+button.gate-fix{background:transparent;border-color:#555;color:#ececf0;padding:6px 9px}
 #video-studio .simple-task-recovery{margin-top:auto;border-top:1px solid #292931;padding:12px 2px 0;font-size:12px}
 #video-studio .simple-task-recovery summary{cursor:pointer;color:#c7c8cf}
 #video-studio .simple-task-recovery input,#video-studio .simple-task-recovery select{width:100%;margin:5px 0}

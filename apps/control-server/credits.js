@@ -7,7 +7,7 @@
   // Auto-approve (Mode Go-Live): hasil evaluasi dari POST /api/credits/request
   // — alasan pending harus terlihat user saat request dibuat (tabel requests
   // tidak punya kolom alasan persisten, jadi alasan tampil di pesan ini).
-  const requestMessage=res=>res?.autoApproved?'Saldo langsung aktif (persetujuan otomatis).':res?.reasonText?`Request tersimpan \u2014 menunggu admin: ${res.reasonText}`:'Transaksi tersimpan.';
+  const requestMessage=res=>res?.autoApproved?'Saldo langsung aktif (top-up otomatis).':res?.reasonText?`Request tersimpan \u2014 menunggu admin: ${res.reasonText}`:'Transaksi tersimpan.';
   const el=id=>document.getElementById(id);
   const text=(id,value)=>{el(id).textContent=value};
   const date=s=>new Date(s).toLocaleString('id-ID');
@@ -154,7 +154,7 @@
     const reconcileBanner=el('admin-reconcile-banner');
     const unknown=videoControl?.unknown||[];
     if(reconcileBanner){reconcileBanner.hidden=!unknown.length;reconcileBanner.replaceChildren();
-      if(unknown.length){const note=document.createElement('span');note.textContent=unknown.length+' job pengirimannya belum jelas — rekonsiliasi di Kunci API → Provider & Kredit, bukan verifikasi biaya di tabel ini.';reconcileBanner.append(note,action('Buka rekonsiliasi',()=>{location.hash='#credentials';setTimeout(()=>el('route-recovery')?.scrollIntoView(),300);}));}}
+      if(unknown.length){const note=document.createElement('span');note.textContent=videoText(unknown.length+' job pengirimannya belum jelas — rekonsiliasi di Kunci API → Provider & Kredit, bukan verifikasi biaya di tabel ini.',unknown.length+' job(s) have unclear submission — reconcile in Kunci API → Provider & Kredit, not cost verification in this table.');reconcileBanner.append(note,action('Buka rekonsiliasi',async()=>{location.hash='#provider-credit';try{if(typeof reloadVideoControlUnlessDirty==='function'){await reloadVideoControlUnlessDirty();}else if(typeof loadVideoControl==='function'){await loadVideoControl();if(typeof refreshProviderCards==='function')await refreshProviderCards();}}catch(e){const m=el('route-message');if(m)m.textContent=(typeof videoMessage==='function'?videoMessage(e.message):e.message);}el('route-recovery')?.scrollIntoView();}));}}
     // Router B Fase 1 (butir 3): provider yang dibawa tombol "Tambah saldo
     // provider" dari kartu provider — isi lot-form lalu buka lipatannya.
     if(window.aragiPendingLotProvider){const lotProvider=sel('lot-form','provider');if([...lotProvider.options].some(o=>o.value===window.aragiPendingLotProvider)){lotProvider.value=window.aragiPendingLotProvider;const details=el('lot-details');if(details){details.open=true;details.scrollIntoView();}}window.aragiPendingLotProvider=null;}
