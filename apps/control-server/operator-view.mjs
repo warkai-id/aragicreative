@@ -82,8 +82,6 @@ export function operatorView(secret){
 //   Common Logs, 26 Nov 2026 14:06:59; Task Logs Success 1134 dtk).
 // - Route 3: 30 dtk = ¥14,04 ≈ Rp38.498 — tarif per-detik TERBUKTI Tes 01
 //   (5 dtk = ¥2,34); total 30 dtk = tarif x 30.
-// - Stable: 30 dtk = ¥12,90 ≈ Rp35.372 — katalog live, BELUM terbukti
-//   lewat job live (jangan klaim terbukti).
 // Lanchi B: flat ¥7,5/request (katalog live, 30 Nov 2026) — estimasi sama
 // untuk semua durasi (5 dtk = 30 dtk = ¥7,50 ≈ Rp20.565).
 // 888API (888api.xin, kartu harga resmi + live pricing GET /api/pricing
@@ -96,7 +94,6 @@ export function operatorView(secret){
 export const IDR_PER_CNY=2742;
 const hubmodelPerSecond={
  'Seedance2.5 · 720P（全参考）':0.468,
- 'Seedance2.5 · 720P稳定（301按秒）':0.43,
  'seedance2.5-S（全参考）':0.35,
 };
 // Info singkat per model untuk UI user (§5.5 spec routing per-key): satu

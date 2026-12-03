@@ -443,11 +443,10 @@ test("auto routing respects duration, budget, capacity, verified content origin 
     await rm(root, { recursive: true, force: true });
   });
   await assert.rejects(createAiideVideoEngine(config).init());
-  // Hubmodel hanya model S yang ON (sakelar §5.3): Route 3/Stable/Lanchi B
+  // Hubmodel hanya model S yang ON (sakelar §5.3): Route 3/Lanchi B
   // OFF — supaya durasi 4 detik (di bawah min S = 5) jatuh ke 888api.
   const hubSOnly = {
     "Seedance2.5 · 720P（全参考）": { enabled: false },
-    "Seedance2.5 · 720P稳定（301按秒）": { enabled: false },
     "seedance-2.5 · 720P · 澜驰B(¥7.5)": { enabled: false },
   };
   const configure = (provider, priority, credit = 45000, enabled = true, models) =>

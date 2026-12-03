@@ -7,7 +7,6 @@ test('researchPrice: harga live Hubmodel (per-detik + flat Lanchi B, estimasi 5 
  // Hubmodel — tarif live per-detik, estimasi = klip 5 detik, kurs ¥1=Rp2.742.
  // ID adalah nama persis katalog live /v1/models (Periksa Koneksi 26 Nov 2026).
  assert.equal(researchPrice('Seedance2.5 · 720P（全参考）','720p'),6416); // Full Reference: ¥0,468/dtk x 5 = ¥2,34
- assert.equal(researchPrice('Seedance2.5 · 720P稳定（301按秒）','720p'),5895); // Stable: ¥0,43/dtk x 5 = ¥2,15
  assert.equal(researchPrice('seedance2.5-S（全参考）','720p'),4799); // Full Reference S: ¥0,35/dtk x 5 = ¥1,75
  assert.equal(researchPrice('seedance-2.5 · 720P · 澜驰B(¥7.5)','720p'),20565); // Lanchi B: flat ¥7,5/request (bukan per detik)
  // ID lama (docs) sudah tidak dipakai profil mana pun.
@@ -27,9 +26,8 @@ test('researchPrice: harga live Hubmodel (per-detik + flat Lanchi B, estimasi 5 
 });
 test('researchPrice: estimasi mengikuti durasi yang dipilih (30 dtk)',()=>{
  // 30 detik — S TERBUKTI tagihan Tes 02 (¥10,50); Route 3 dari tarif
- // terbukti Tes 01 (¥0,468/dtk); Stable katalog live (belum job live).
+ // terbukti Tes 01 (¥0,468/dtk).
  assert.equal(researchPrice('Seedance2.5 · 720P（全参考）','720p',30),38498); // ¥0,468 x 30 = ¥14,04
- assert.equal(researchPrice('Seedance2.5 · 720P稳定（301按秒）','720p',30),35372); // ¥0,43 x 30 = ¥12,90
  assert.equal(researchPrice('seedance2.5-S（全参考）','720p',30),28791); // ¥0,35 x 30 = ¥10,50
  // Lanchi B flat: 5 dtk = 30 dtk = ¥7,50 — JANGAN dikali durasi.
  assert.equal(researchPrice('seedance-2.5 · 720P · 澜驰B(¥7.5)','720p',5),20565);
@@ -47,6 +45,14 @@ test('researchPrice: estimasi mengikuti durasi yang dipilih (30 dtk)',()=>{
  assert.equal(researchPrice('seedance2.5-S（全参考）','720p','abc'),4799);
  // ID tak dikenal tetap null walau durasi diisi.
  assert.equal(researchPrice('tidak-ada','720p',30),null);
+});
+// Regresi: Stable dihapus dari katalog live Hubmodel (Periksa Koneksi
+// 2 Des 2026 23:42 WIB) — profil + tarif dihapus dari kode 3 Des 2026.
+// ID-nya tidak boleh muncul lagi di profiles maupun di tabel harga.
+test('regression: Stable tidak ada di profiles dan tidak ada tarif',()=>{
+ assert.equal(profiles.some((m)=>m.id==='Seedance2.5 · 720P稳定（301按秒）'),false);
+ assert.equal(researchPrice('Seedance2.5 · 720P稳定（301按秒）','720p',5),null);
+ assert.equal(researchPrice('Seedance2.5 · 720P稳定（301按秒）','720p',30),null);
 });
 test('researchPrice: 888API — lite/max flat, flash per-detik',()=>{
  // Lite flat ¥3,5/request: 5 dtk = 30 dtk = Rp9.597 — JANGAN dikali durasi.

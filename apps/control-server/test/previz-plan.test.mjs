@@ -51,7 +51,7 @@ test("balances the tail and enforces each reference model contract", () => {
   });
   const targets = previzTargets();
   assert.ok(targets.every((t) => t.maxVideoReferences >= 1));
-  const hubmodel = targets.find((t) => t.id === "Seedance2.5 · 720P稳定（301按秒）");
+  const hubmodel = targets.find((t) => t.id === "seedance2.5-S（全参考）");
   assert.equal(hubmodel.maxVideoReferences, 10);
   assert.equal(hubmodel.maxSeconds, 30);
   assert.equal("referenceSeconds" in hubmodel, false);

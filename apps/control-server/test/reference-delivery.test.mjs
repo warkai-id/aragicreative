@@ -58,7 +58,6 @@ test('production media handoff serves only the signed asset until expiry or remo
 
 for(const [model,imageField,extra] of [
  ['Seedance2.5 · 720P（全参考）','images',{}],
- ['Seedance2.5 · 720P稳定（301按秒）','image_refs',{resolution:'720p'}],
  ['seedance-2.5 · 720P · 澜驰B(¥7.5)','image_refs',{resolution:'720p'}],
 ])test(`local Hubmodel pilot (${model}) submits all three references once and saves the returned MP4`,async t=>{
  const root=await mkdtemp(join(tmpdir(),'aragi-hubmodel-'));

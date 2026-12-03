@@ -55,7 +55,6 @@ test('model card: gaya tema Aragi (biru langit), bukan merah Dramasaku',()=>{
 // benar-benar sampai ke client (field price30s).
 const EXPECTED_30S={
  'Seedance2.5 · 720P（全参考）':38498,
- 'Seedance2.5 · 720P稳定（301按秒）':35372,
  'seedance2.5-S（全参考）':28791,
  'seedance-2.5 · 720P · 澜驰B(¥7.5)':20565,
  'seedance2.5-720p-lite':9597,
@@ -127,7 +126,6 @@ test('model card: pill harga 30 dtk benar untuk semua model aktif',()=>{
  const models=serializedCatalog();
  const cases=[
   ['Route 3','30 dtk ≈ Rp38.498','720p · 4–30 detik · rasio 9:16/16:9/1:1 · ref 30 gambar/10 video/10 audio'],
-  ['Stable 720p','30 dtk ≈ Rp35.372','720p · 5–30 detik · rasio 9:16/16:9/1:1/4:3/3:4/21:9 · ref 30 gambar/10 video/10 audio'],
   ['Lanchi B 720p','30 dtk ≈ Rp20.565','720p · 5–30 detik · rasio 9:16/16:9/1:1 · ref 30 gambar/10 video/10 audio'],
   ['Lite 720p','30 dtk ≈ Rp9.597','720p · 4–30 detik · rasio 9:16/16:9/1:1 · ref 30 gambar/10 video/10 audio'],
   ['Max 720p','30 dtk ≈ Rp13.710','720p · 4–30 detik · rasio 9:16/16:9/1:1 · ref 30 gambar/10 video/10 audio'],

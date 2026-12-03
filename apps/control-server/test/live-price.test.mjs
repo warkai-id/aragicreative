@@ -15,12 +15,11 @@ import {normalizeControl,initialControl,settingsUpdate} from '../video-control.m
 
 const S='seedance2.5-S（全参考）';
 const ROUTE3='Seedance2.5 · 720P（全参考）';
-const STABLE='Seedance2.5 · 720P稳定（301按秒）';
 const LANCHI='seedance-2.5 · 720P · 澜驰B(¥7.5)';
 const LITE='seedance2.5-720p-lite';
 const MAX='seedance2.5-720-max';
 const FLASH='seedance2.5-flash-720p';
-const HUBMODELS=[ROUTE3,STABLE,LANCHI,S];
+const HUBMODELS=[ROUTE3,LANCHI,S];
 const CATALOG=[...HUBMODELS,'gpt-image-2','glm-5.3-flash'];
 const CONSENT='I_ACCEPT_PROVIDER_CHARGES';
 
@@ -81,7 +80,6 @@ test('researchPrice: semua model × 5/10/30 dtk = angka §4, estimasi selalu ≤
   const table={
     [S]:[4799,9597,28791],
     [ROUTE3]:[6416,12833,38498],
-    [STABLE]:[5895,11791,35372],
     [LANCHI]:[20565,20565,20565],
     [LITE]:[9597,9597,9597],
     [MAX]:[13710,13710,13710],
@@ -110,7 +108,7 @@ test('researchRouteMinEstimate: minimum model ON pada durasi minimum; null bila 
   // S OFF -> termurah berikutnya Route 3 4 dtk Rp5.133.
   assert.equal(researchRouteMinEstimate('hubmodel',{models:{[S]:{enabled:false}}}),5133);
   assert.equal(researchRouteMinEstimate('provider-tidak-ada',{}),null);
-  const allOff={models:{[ROUTE3]:{enabled:false},[STABLE]:{enabled:false},[LANCHI]:{enabled:false},[S]:{enabled:false}}};
+  const allOff={models:{[ROUTE3]:{enabled:false},[LANCHI]:{enabled:false},[S]:{enabled:false}}};
   assert.equal(researchRouteMinEstimate('hubmodel',allOff),null);
 });
 
@@ -170,7 +168,7 @@ test('konsistensi klien-server: rumus estimasi klien dari offer = researchPrice 
   const prices=await call('/api/credits/prices');
   assert.equal(prices.status,200,JSON.stringify(prices.data));
   const offers=prices.data.offers.filter(o=>o.studio==='video');
-  assert.equal(offers.length,4);
+  assert.equal(offers.length,3);
   assert.deepEqual(offers.map(o=>o.model).sort(),[...HUBMODELS].sort());
   for(const o of offers){
     assert.equal(o.estimate,researchPrice(o.model,o.resolution,5));
