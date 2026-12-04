@@ -5,18 +5,74 @@ import {profiles} from '../../packages/providers/src/video-routes.mjs';
 
 const videoModels=[...profiles];
 const pick=(value,keys)=>Object.fromEntries(keys.filter(k=>Object.hasOwn(value,k)).map(k=>[k,value[k]]));
-const capabilityFields=['modes','minDuration','maxDuration','durationStep','ratioOptions','resolutions','supportsAudio','supportsWatermark','supportsSeed','supportsDraft','maxImages','maxVideos','maxAudios','sizes','maxReferences','maxReferenceBytes','referenceAudioFormats'];
+const capabilityFields=['modes','minDuration','maxDuration','durationStep','ratioOptions','resolutions','supportsAudio','supportsWatermark','supportsSeed','supportsDraft','maxImages','maxVideos','maxAudios','sizes','maxReferences','maxReferenceBytes','maxVideoTotalBytes','videoDurationMustFitOutput','promptMaxChars','referenceAudioFormats'];
 const privateFields=new Set(['provider','sources','sourceUrls','documentationUrls','endpoint','payload','contract','keyId','keyLabel','resultHost','providerTaskId','httpStatus','feedback','availableAccounts','sourceUrl','origin','modelCompatibility','costEstimate','simulatedRequests','catalogModels','activationState','apiKey','policy','requestUrl','resultUrl']);
 const videoIds=new Set(videoModels.map(m=>m.id));
 const imageIds=new Set(EIGHT_API_IMAGE_MODELS.map(m=>m.id));
 const prefix='format-';
-const publicError=code=>{
+const secretLeakPattern=/(https?:\/\/|\/reference-media\/|\bBearer\s|\bsk-[A-Za-z0-9_-]{8,}|api[_-]?key|signature=|sig=)/i;
+export const publicError=code=>{
  if(typeof code!=='string')return null;
+ if(secretLeakPattern.test(code))return /REFERENCE|ASSET/i.test(code)?'STUDIO_REFERENCE_INVALID':'STUDIO_UNAVAILABLE';
  if(/REFERENCE|ASSET/.test(code)&&/AIIDE|PROVIDER|HOST/.test(code))return 'STUDIO_REFERENCE_INVALID';
  if(/CHANGED/.test(code)&&/AIIDE|KEY/.test(code))return 'STUDIO_SETTINGS_CHANGED';
+ if(code==='VIDEO_PROVIDER_FAILED'||code==='AIIDE_PROVIDER_FAILED'||code==='AIIDE_INVALID_PARAMETER')return 'STUDIO_PROVIDER_REJECTED';
  if(/BALANCE|NO_ACTIVE_KEY|KEY_REQUIRED|MODEL_NOT_AVAILABLE|PROVIDER|AIIDE|SEEDANCE|OPENAI|HUBMODEL|VOLCENGINE|CDN/.test(code))return 'STUDIO_UNAVAILABLE';
  return code;
 };
+const ASSET_INVALID_CODES=new Set([
+ 'STUDIO_REFERENCE_INVALID','VIDEO_REFERENCE_SIZE_EXCEEDED','VIDEO_REFERENCE_DURATION',
+ 'REFERENCE_AUDIO_MP3_REQUIRED','MEDIA_TOO_SMALL','UNSUPPORTED_MEDIA_SIGNATURE',
+ 'ASSET_TOO_LARGE','ASSET_SIZE_INVALID','MEDIA_UNREADABLE_OR_FFPROBE_MISSING',
+ 'REF_LIMIT','VIDEO_TAG_UNBOUND','ASSET_ROLE_MISMATCH','INVALID_ASSETS',
+ 'INVALID_PROMPT','VIDEO_SETTINGS_UNSUPPORTED','INVALID_ASSET_NAME'
+]);
+const PROVIDER_REJECTED_CODES=new Set([
+ 'STUDIO_PROVIDER_REJECTED','VIDEO_CONTENT_POLICY','VIDEO_RATE_LIMIT',
+ 'VIDEO_REFERENCE_UNAVAILABLE','VIDEO_PROVIDER_FAILED','AIIDE_PROVIDER_FAILED','AIIDE_INVALID_PARAMETER'
+]);
+export function classifyUserError(rawCode,lang='id'){
+ const code=publicError(rawCode)||'STUDIO_UNAVAILABLE';
+ const en=lang==='en';
+ if(ASSET_INVALID_CODES.has(code)){
+  return {
+   category:'asset_invalid',
+   code,
+   label:en?'Invalid attachment or input':'Aset atau input tidak valid',
+   action:code==='VIDEO_REFERENCE_SIZE_EXCEEDED'
+    ?(en?'Reduce total reference video size to at most 10 MB (10,000,000 bytes) without auto-cropping.':'Kurangi total ukuran video referensi maksimal 10 MB (10.000.000 byte).')
+    :code==='VIDEO_REFERENCE_DURATION'
+    ?(en?'Ensure total reference video duration does not exceed the selected output duration.':'Pastikan total durasi video referensi tidak melebihi durasi output yang dipilih.')
+    :(en?'Check the attachment format, duration, size, and prompt tags, then try again.':'Periksa format, durasi, ukuran lampiran, dan tag prompt lalu coba lagi.'),
+   fundStatus:en?'No balance was deducted (validated before submission).':'Dana tidak dipotong (divalidasi sebelum pengiriman).',
+  };
+ }
+ if(PROVIDER_REJECTED_CODES.has(code)){
+  return {
+   category:'provider_rejected',
+   code,
+   label:en?'Rejected by video engine':'Ditolak oleh layanan pembuat video',
+   action:code==='VIDEO_CONTENT_POLICY'
+    ?(en?'Adjust your prompt or reference media to comply with content guidelines, then submit a new clip.':'Sesuaikan prompt atau media referensi agar sesuai kebijakan konten, lalu kirim ulang.')
+    :code==='VIDEO_RATE_LIMIT'
+    ?(en?'Wait a moment and try again later.':'Tunggu sebentar lalu coba lagi.')
+    :(en?'Review your prompt, settings, and attachments before retrying.':'Tinjau kembali prompt, pengaturan, dan lampiran sebelum mencoba lagi.'),
+   fundStatus:en?'Any held funds are released back to your balance once the failure is confirmed.':'Dana tertahan dilepas penuh kembali ke saldo setelah status gagal terkonfirmasi.',
+  };
+ }
+ const pendingCheck=code==='AIIDE_SUBMISSION_UNKNOWN'||code==='AIIDE_POLL_UNAVAILABLE'||code==='AIIDE_VIDEO_FETCH_FAILED';
+ return {
+  category:'studio_issue',
+  code,
+  label:en?'Aragi is temporarily unavailable':'Aragi sedang bermasalah',
+  action:pendingCheck
+   ?(en?'Do not submit a duplicate job. Wait while Aragi checks the status automatically.':'Jangan kirim ulang job yang sama. Tunggu sementara Aragi mengecek status secara otomatis.')
+   :(en?'Try again shortly or contact your admin if the issue persists.':'Coba lagi beberapa saat atau hubungi admin jika kendala berlanjut.'),
+  fundStatus:pendingCheck
+   ?(en?'Held funds remain protected while status is verified; you will not be charged twice.':'Dana tertahan tetap aman saat status dicek; tidak akan ditagih dua kali.')
+   :(en?'No funds were charged, or held funds are released if the job was not sent.':'Dana tidak ditagih, atau dana tertahan dilepas bila job tidak terkirim.'),
+ };
+}
 export function operatorView(secret){
  const aliases=new Map();
  function token(value,kind='model'){
@@ -127,22 +183,17 @@ export function researchPrice(id,resolution,seconds=5){
  const s=Math.min(30,Math.max(1,Math.floor(Number(seconds)||5)));
  return Math.round(rate*s*IDR_PER_CNY);
 }
-// Estimasi live satu klip video untuk preview/submit (harga live 2 Des 2026):
-// null bila durasi tidak valid atau tarif model belum ada di tabel harga —
-// pemanggil memakai fallback plafon (D6), bukan memblokir generate.
-export function researchVideoEstimate(model,resolution,seconds){
- if(!Number.isInteger(seconds)||seconds<1||seconds>30)return null;
- return researchPrice(model,resolution,seconds);
-}
-// Estimasi minimum satu route: tarif termurah di antara model-model route
-// yang sakelarnya ON, pada durasi minimum masing-masing (D4 amendemen audit
-// Dramasaku 2 Des 2026). Dipakai gerbang status: route tampil selama kredit
-// route cukup untuk klip termurah yang bisa di-generate, bukan selama
-// kredit cukup untuk plafon. null bila tidak satu pun model ON punya tarif
-// di tabel — route tetap tampil, pemeriksaan akhir tetap di submit (D6).
+// Estimasi live satu klip video untuk preview/submit (harga modal provider +
+// margin Aragi Rp250 x detik output, maks Rp7.500 per klip 30 detik):
+// null bila durasi tidak valid atau tarif model belum ada di tabel harga.
 export const ARAGI_MARGIN_PER_SECOND=250;
-export const ARAGI_RATE_VERSION='aragi-rate-2026-12-v1';
-export function aragiVideoQuote({provider,model,resolution='720p',duration,idrPerCny=IDR_PER_CNY,marginPerSecond=ARAGI_MARGIN_PER_SECOND}={}){
+export const ARAGI_MARGIN_MAX_RP=7500;
+export const ARAGI_RATE_VERSION='aragi-rate-2026-12-v2';
+export function aragiMarginRp(duration,marginPerSecond=ARAGI_MARGIN_PER_SECOND,maxMarginRp=ARAGI_MARGIN_MAX_RP){
+ if(!Number.isFinite(duration)||duration<=0)return 0;
+ return Math.min(Math.round(marginPerSecond*duration),maxMarginRp);
+}
+export function aragiVideoQuote({provider,model,resolution='720p',duration,idrPerCny=IDR_PER_CNY,marginPerSecond=ARAGI_MARGIN_PER_SECOND,maxMarginRp=ARAGI_MARGIN_MAX_RP}={}){
  if(!Number.isInteger(duration)||duration<1||duration>30)return null;
  if(!Number.isFinite(idrPerCny)||idrPerCny<=0)return null;
  const perSec=hubmodelPerSecond[model]??(model==='seedance2.5-flash-720p'?0.20:null);
@@ -152,7 +203,7 @@ export function aragiVideoQuote({provider,model,resolution='720p',duration,idrPe
  const unitPriceCny=perSec!=null?perSec:flat;
  const providerCny=perSec!=null?Number((perSec*duration).toFixed(6)):flat;
  const providerCostRp=Math.round(providerCny*idrPerCny);
- const marginRp=marginPerSecond*duration;
+ const marginRp=Math.min(marginPerSecond*duration,maxMarginRp);
  return {
   provider:provider??null,
   model,
@@ -166,15 +217,22 @@ export function aragiVideoQuote({provider,model,resolution='720p',duration,idrPe
   rateVersion:ARAGI_RATE_VERSION,
   providerCostRp,
   marginPerSecond,
+  maxMarginRp,
   marginRp,
   totalRp:providerCostRp+marginRp,
  };
 }
+export function researchVideoEstimate(model,resolution,seconds){
+ if(!Number.isInteger(seconds)||seconds<1||seconds>30)return null;
+ return aragiVideoQuote({model,resolution,duration:seconds})?.totalRp??null;
+}
+// Estimasi minimum satu route: tarif termurah di antara model-model route
+// yang sakelarnya ON, pada durasi minimum masing-masing (sudah termasuk margin).
 export function researchRouteMinEstimate(provider,route){
  let min=null;
  for(const p of profiles.filter(p=>p.provider===provider)){
   if(!modelEnabled(route,p.id))continue;
-  const est=researchPrice(p.id,null,p.minDuration);
+  const est=researchVideoEstimate(p.id,null,p.minDuration);
   if(est!=null&&(min===null||est<min))min=est;
  }
  return min;

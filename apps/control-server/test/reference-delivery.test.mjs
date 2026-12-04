@@ -8,7 +8,7 @@ import {join} from 'node:path';
 import {request} from 'node:http';
 import {referenceDelivery} from '../reference-delivery.mjs';
 import {createLocalConsole} from '../server.mjs';
-import {researchPrice} from '../operator-view.mjs';
+import {researchVideoEstimate} from '../operator-view.mjs';
 import {openCredits} from '../credit-ledger.mjs';
 import {teamPassword} from '../team-password.mjs';
 
@@ -45,12 +45,11 @@ test('production media handoff serves only the signed asset until expiry or remo
  const nearEnd=referenceDelivery(origin,key,app.seedance,()=>Date.parse(a.createdAt)+72*3600000-100).resolve(a,true);
  assert.equal(Number(new URL(nearEnd.providerReference).pathname.split('/').at(-2)),Date.parse(a.createdAt)+72*3600000);
  await app.keyPools.add({label:'Test key',group:'video',provider:'888api',secret:'test-only-credential'});
- // Harga live (2 Des 2026): lite 10 dtk flat Rp9.597 — plafon, kredit
- // route, dan saldo user semuanya harus >= estimasi (bukan Rp1.000).
- await app.aiideVideo.configure({provider:'888api',mode:'manual',manual:'888api',limit:1,priority:1,enabled:true,quote:10000,credit:10000,revision:0});
+ // Harga live + margin Aragi: lite 10 dtk Rp9.597 + Rp2.500 = Rp12.097.
+ await app.aiideVideo.configure({provider:'888api',mode:'manual',manual:'888api',limit:1,priority:1,enabled:true,quote:15000,credit:15000,revision:0});
  const ledger=openCredits(join(root,'internal-credit.sqlite'));
- try{ledger.fund({kind:'allocation',owner:'operator',amount:10000,reference:'test allocation'});}finally{ledger.close();}
- await app.aiideVideo.submit({input,consent:'I_ACCEPT_PROVIDER_CHARGES',expectedRequestHash:plan.requestHash,expectedQuote:9597},null,'local_generation','operator');
+ try{ledger.fund({kind:'allocation',owner:'operator',amount:15000,reference:'test allocation'});}finally{ledger.close();}
+ await app.aiideVideo.submit({input,consent:'I_ACCEPT_PROVIDER_CHARGES',expectedRequestHash:plan.requestHash,expectedQuote:12097},null,'local_generation','operator');
  await app.aiideVideo.pump();assert.equal(posted.length,1);assert.equal(posted[0].prompt,'Frame @Image1');
  assert.deepEqual((await get(new URL(posted[0].images[0]).pathname)).data,bytes);
  await app.seedance.removeAsset(a.id,null);assert.equal((await get(path)).status,404);
@@ -118,7 +117,7 @@ for(const [model,imageField,extra] of [
  assert.deepEqual(plan.missingReferences,[]);
  await assert.rejects(app.aiideVideo.submit({input}),{code:'AIIDE_COST_CONSENT_REQUIRED'});
  assert.equal(posts.length,0);
- const request={input,consent:'I_ACCEPT_PROVIDER_CHARGES',expectedRequestHash:plan.requestHash,expectedQuote:researchPrice(model,'720p',10),actionId:'one-hubmodel-test'};
+ const request={input,consent:'I_ACCEPT_PROVIDER_CHARGES',expectedRequestHash:plan.requestHash,expectedQuote:researchVideoEstimate(model,'720p',10),actionId:'one-hubmodel-test'};
  const job=await app.aiideVideo.submit(request,null,'local_generation','operator');
  await app.aiideVideo.pump();
  assert.equal(app.aiideVideo.job(job.id).status,'submitted');

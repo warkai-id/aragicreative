@@ -72,7 +72,7 @@ async function runJob(h){
  const revision=(await h.call('/api/video-control')).data.revision;
  const res=await h.call('/api/video-control','POST',{provider:'hubmodel',manual:'hubmodel',mode:'manual',priority:1,limit:1,enabled:true,quote:30000,credit:32260,revision});
  assert.equal(res.status,200,res.data?.error||'');
- const submit=await h.call('/api/aiide-video/submit','POST',{input:{model:MODEL_S,mode:'text_to_video',prompt:'Uji auto-reset: satu klip pendek.',ratio:'9:16',resolution:'720p',duration:10,assets:[]},consent:'I_ACCEPT_PROVIDER_CHARGES',expectedQuote:9597});
+ const submit=await h.call('/api/aiide-video/submit','POST',{input:{model:MODEL_S,mode:'text_to_video',prompt:'Uji auto-reset: satu klip pendek.',ratio:'9:16',resolution:'720p',duration:10,assets:[]},consent:'I_ACCEPT_PROVIDER_CHARGES',expectedQuote:12097});
  assert.equal(submit.status,201,JSON.stringify(submit.data));
  const id=submit.data.job.id;
  await h.app.aiideVideo.pump();

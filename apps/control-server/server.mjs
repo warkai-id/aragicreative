@@ -1,9 +1,9 @@
 import {referenceDelivery} from './reference-delivery.mjs';
-import {operatorView,researchPrice,researchVideoEstimate,researchRouteMinEstimate,IDR_PER_CNY} from './operator-view.mjs';
+import {operatorView,aragiVideoQuote,classifyUserError,ARAGI_MARGIN_PER_SECOND,ARAGI_MARGIN_MAX_RP,researchPrice,researchVideoEstimate,researchRouteMinEstimate,IDR_PER_CNY} from './operator-view.mjs';
 import {warkaiBridge} from './warkai-previz.mjs';
 import {previzTargets,planPreviz} from './previz-plan.mjs';
 import {productionAccounts} from './production-accounts.mjs';
-import {profiles,compileVideo,routedModelId} from '../../packages/providers/src/video-routes.mjs';
+import {profiles,plazaCatalog,compileVideo,routedModelId} from '../../packages/providers/src/video-routes.mjs';
 import {normalizeMotionSpec,compileMotion} from '../../packages/workflow/src/motion.mjs';
 import {createImageEngine} from './image-engine.mjs';
 import {createStudioCapabilities,isLlmModel} from './studio-capabilities.mjs';
@@ -158,7 +158,7 @@ export function createLocalConsole({googleAuth=createGoogleAuth(),host='127.0.0.
  // mode channel saja (text_to_video + reference). Menggantikan
  // aiideVideoCatalog() (kontrak AIIDE, dihapus 1 Des 2026).
  function videoCatalog(){
-  return {provider:'video',status:'managed',paidCallsEnabled:true,liveVerified:false,promptMaxChars:20000,models:profiles,modes:[{id:'text_to_video',label:'Text → Video'},{id:'reference',label:'Multimodal Reference'}],aspectRatioPresets:[...new Set(profiles.flatMap(m=>m.ratioOptions))].map(id=>({id,label:id,native:true})),sourceUrls:[],unsupportedReason:null};
+  return {provider:'video',status:'managed',paidCallsEnabled:true,liveVerified:false,promptMaxChars:20000,models:profiles,plazaCatalog,modes:[{id:'text_to_video',label:'Text → Video'},{id:'reference',label:'Multimodal Reference'}],aspectRatioPresets:[...new Set(profiles.flatMap(m=>m.ratioOptions))].map(id=>({id,label:id,native:true})),sourceUrls:[],unsupportedReason:null};
  }
  // Ada key video aktif yang hasil Periksa Koneksi terakhirnya terhubung +
  // cocok model profil? Baca cache tester (tanpa fetch baru) — dipakai
@@ -224,7 +224,8 @@ export function createLocalConsole({googleAuth=createGoogleAuth(),host='127.0.0.
    const route=policy.routes.find(r=>r.id===m.provider);
    for(const resolution of m.resolutions){
     const hub=hubmodelDocsPrice[m.id]??eightApiDocsPrice[m.id];
-    const info={model:m.id,resolution,ratios:m.ratioOptions,audioSeconds:m.maxAudios&&m.family!=='external'?30:null,cap:route.quote,estimate:researchPrice(m.id,resolution),...(hub?{estimateCny:hub.cny,idrPerCny:IDR_PER_CNY,priceBasis:hub.perSecond?'per-second':'docs-flat',...(hub.note?{priceNote:hub.note}:{})}:{}),maxImages:m.maxImages,maxVideos:m.maxVideos,maxAudios:m.maxAudios,minSeconds:Math.max(4,m.minDuration),maxSeconds:m.maxDuration};
+    const q5=aragiVideoQuote({provider:m.provider,model:m.id,resolution,duration:5});
+    const info={model:m.id,resolution,ratios:m.ratioOptions,audioSeconds:m.maxAudios&&m.family!=='external'?30:null,cap:route.quote,estimate:q5?.totalRp??researchPrice(m.id,resolution),...(q5?{providerCostRp:q5.providerCostRp,marginRp:q5.marginRp,marginPerSecond:ARAGI_MARGIN_PER_SECOND,maxMarginRp:ARAGI_MARGIN_MAX_RP,rateVersion:q5.rateVersion}:{}),...(hub?{estimateCny:hub.cny,idrPerCny:IDR_PER_CNY,priceBasis:hub.perSecond?'per-second':'docs-flat',...(hub.note?{priceNote:hub.note}:{})}:{}),maxImages:m.maxImages,maxVideos:m.maxVideos,maxAudios:m.maxAudios,maxVideoTotalBytes:m.maxVideoTotalBytes??null,minSeconds:Math.max(4,m.minDuration),maxSeconds:m.maxDuration};
     list.push({studio:'video',...info});
     if(m.modes.includes('reference')&&m.maxVideos)list.push({studio:'motion',...info,maxImages:1,maxVideos:1,maxAudios:0});
    }
@@ -254,7 +255,7 @@ export function createLocalConsole({googleAuth=createGoogleAuth(),host='127.0.0.
  const server=http.createServer(async(req,res)=>{
   const currentSession=session(req),operator=currentSession?.role==='operator';
   const send=(status,payload,extra={})=>{res.writeHead(status,{'content-type':'application/json; charset=utf-8',...security,...extra});res.end(JSON.stringify(operator?presentation.serialize(payload):payload));};
-  const fail=(status,code)=>send(status,{error:code});
+  const fail=(status,code)=>send(status,{error:code,userError:classifyUserError(code)});
   try{
    const u=new URL(req.url,'http://localhost');const p=u.pathname.replace(/^\/api\/video(?=\/|$)/,'/api/aiide-video').replace(/^\/api\/media(?=\/|$)/,'/api/seedance');
    const hostHeader=req.headers.host??'';const publicRequest=external&&hostHeader===external.host;if(!publicRequest&&!originSet.has(`http://${hostHeader}`))return fail(403,'HOST_DENIED');
@@ -594,7 +595,7 @@ export function createLocalConsole({googleAuth=createGoogleAuth(),host='127.0.0.
     }
     return send(200,{...catalog,models:all});
    }
-   if(req.method==='POST'&&p==='/api/aiide-video/preview'){const input=await readJson(100000);checkRefs(input);await inspectInput(input);const plan=await aiideVideo.prepare(input,videoAsset);const estimate=researchVideoEstimate(plan.model,plan.input.resolution,plan.input.duration);const gate=await aiideVideo.checkGate({plan,estimate,ownerId:s.ownerId,projectId:await currentProject(),source:'local_generation',detailLevel:operator?'operator':'admin'});return send(200,{...(operator?{model:plan.model,mode:plan.mode,requestHash:plan.requestHash,missingReferences:plan.missingReferences}:plan),quote:aiideVideo.control().routes.find(r=>r.id===plan.provider)?.quote,estimate,gate});}
+   if(req.method==='POST'&&p==='/api/aiide-video/preview'){const input=await readJson(100000);checkRefs(input);await inspectInput(input);const plan=await aiideVideo.prepare(input,videoAsset);const quoteDetails=aragiVideoQuote({provider:plan.provider,model:plan.model,resolution:plan.input.resolution,duration:plan.input.duration});const estimate=quoteDetails?.totalRp??null;const gate=await aiideVideo.checkGate({plan,estimate,ownerId:s.ownerId,projectId:await currentProject(),source:'local_generation',detailLevel:operator?'operator':'admin'});return send(200,{...(operator?{model:plan.model,mode:plan.mode,requestHash:plan.requestHash,missingReferences:plan.missingReferences}:plan),quote:aiideVideo.control().routes.find(r=>r.id===plan.provider)?.quote,estimate,quoteDetails,gate});}
    if(req.method==='POST'&&p==='/api/aiide-video/test'){const input=await readJson(100000);checkRefs(input);const plan=await aiideVideo.prepare(input,videoAsset);return send(200,{plan,checks:['contract'],outboundRequests:0});}
    if(req.method==='GET'&&p==='/api/aiide-video/drafts'){const projectId=await currentProject(),jobs=seedance.listJobs().filter(j=>(!member&&!j.projectId)||j.projectId===projectId);return send(200,{jobs:jobs.filter(j=>j.provider!=='volcengine'),legacyJobs:jobs.filter(j=>j.provider==='volcengine')});}
    if(req.method==='POST'&&p==='/api/aiide-video/drafts'){const input=await readJson(100000);checkRefs(input);await inspectInput(input);const plan=await aiideVideo.prepare(input,videoAsset);return send(201,await seedance.createJob(plan.input,{provider:plan.provider,projectId:await currentProject()}));}
@@ -611,7 +612,7 @@ export function createLocalConsole({googleAuth=createGoogleAuth(),host='127.0.0.
     const spec=normalizeMotionSpec(body.motionSpec),input=compileMotion(body.prompt,spec,body.settings||{},id=>{const a=seedance.resolveAsset(id);return a&&((!member&&!a.projectId)||a.projectId===projectId)?a:null;});
     for(const ref of input.assets)await seedance.inspectAsset(ref.assetId);
     const plan=await aiideVideo.prepare(input,videoAsset);
-    if(p.endsWith('/preview')){const estimate=researchVideoEstimate(plan.model,plan.input.resolution,plan.input.duration);const gate=await aiideVideo.checkGate({plan,estimate,ownerId:s.ownerId,projectId,source:'motion_'+spec.mode,detailLevel:operator?'operator':'admin'});return send(200,{input,requestHash:plan.requestHash,missingReferences:plan.missingReferences,quote:aiideVideo.control().routes.find(r=>r.id===plan.provider)?.quote,estimate,projectId,paidCalls:0,gate});}
+    if(p.endsWith('/preview')){const quoteDetails=aragiVideoQuote({provider:plan.provider,model:plan.model,resolution:plan.input.resolution,duration:plan.input.duration});const estimate=quoteDetails?.totalRp??null;const gate=await aiideVideo.checkGate({plan,estimate,ownerId:s.ownerId,projectId,source:'motion_'+spec.mode,detailLevel:operator?'operator':'admin'});return send(200,{input,requestHash:plan.requestHash,missingReferences:plan.missingReferences,quote:aiideVideo.control().routes.find(r=>r.id===plan.provider)?.quote,estimate,quoteDetails,projectId,paidCalls:0,gate});}
     if(body.expectedRequestHash!==plan.requestHash)return fail(409,'AIIDE_REQUEST_CHANGED');
     return send(202,{job:await aiideVideo.submit({input,consent:body.consent,expectedQuote:body.expectedQuote,expectedRequestHash:body.expectedRequestHash},projectId,'motion_'+spec.mode,s.ownerId)});
    }

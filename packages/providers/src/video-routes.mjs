@@ -6,12 +6,15 @@ import {
 import { createHash } from "node:crypto";
 import { isIP } from "node:net";
 
+export const STUDIO_MAX_VIDEO_REF_BYTES = 10_000_000;
 const base = {
   family: "external",
   modes: ["text_to_video", "reference"],
   maxImages: 30,
   maxVideos: 10,
   maxAudios: 10,
+  maxVideoTotalBytes: STUDIO_MAX_VIDEO_REF_BYTES,
+  videoDurationMustFitOutput: true,
   maxDuration: 30,
   supportsAudio: false,
   supportsWatermark: false,
@@ -116,11 +119,63 @@ export const profiles = [
     maxImages: 10,
     maxVideos: 0,
     maxAudios: 5,
+    maxVideoTotalBytes: 0,
+    videoDurationMustFitOutput: false,
     resolutions: ["720p"],
     ratioOptions: ["9:16", "16:9", "1:1"],
     referenceAudioFormats: ["audio/mpeg"],
   },
 ];
+// Model Plaza (katalog tampil != route siap dipakai):
+// - HT 2.5: teks, sampai 30 gambar dan 10 audio, tanpa video referensi.
+//   Jangan aktifkan harga/Generate sampai route & biaya nyata terverifikasi.
+// - Magi: hanya jalur pilihan 888API, bukan Hubmodel. Jangan aktifkan jika
+//   ID atau tarif resmi 888API masih bertentangan.
+export const plazaCatalog = Object.freeze([
+  Object.freeze({
+    id: "ht-2.5",
+    label: "HT 2.5",
+    provider: "hubmodel",
+    allowedProviders: Object.freeze(["hubmodel"]),
+    modes: Object.freeze(["text_to_video", "reference"]),
+    maxImages: 30,
+    maxVideos: 0,
+    maxAudios: 10,
+    minDuration: 4,
+    maxDuration: 30,
+    resolutions: Object.freeze(["720p"]),
+    ratioOptions: Object.freeze(["9:16", "16:9", "1:1"]),
+    routeReady: false,
+    pricingVerified: false,
+    activationBlockedReason: "PLAZA_ROUTE_AND_PRICING_UNVERIFIED",
+  }),
+  Object.freeze({
+    id: "magi-1",
+    label: "Magi (888API)",
+    provider: "888api",
+    allowedProviders: Object.freeze(["888api"]),
+    modes: Object.freeze(["text_to_video", "reference"]),
+    maxImages: 1,
+    maxVideos: 0,
+    maxAudios: 0,
+    minDuration: 4,
+    maxDuration: 30,
+    resolutions: Object.freeze(["720p"]),
+    ratioOptions: Object.freeze(["9:16", "16:9", "1:1"]),
+    routeReady: false,
+    pricingVerified: false,
+    activationBlockedReason: "PLAZA_888API_ID_OR_TARIFF_CONFLICT",
+  }),
+]);
+export function canActivatePlazaModel(modelId, provider) {
+  const entry = plazaCatalog.find((m) => m.id === modelId);
+  if (!entry) return { ok: false, reason: "PLAZA_MODEL_UNKNOWN" };
+  if (provider && !entry.allowedProviders.includes(provider))
+    return { ok: false, reason: "PLAZA_PROVIDER_DISALLOWED" };
+  if (!entry.routeReady || !entry.pricingVerified)
+    return { ok: false, reason: entry.activationBlockedReason };
+  return { ok: true, reason: null };
+}
 export function routedModelId(provider) {
   return profiles.find(model => model.provider === provider)?.id;
 }
@@ -207,12 +262,18 @@ export function compileVideo(input, resolveAsset, options = {}) {
     bindings = [],
     missingReferences = [],
     media = { images: [], videos: [], audios: [] };
+  let totalVideoBytes = 0;
+  let totalVideoDuration = 0;
   for (const ref of refs) {
     const a = resolveAsset(ref.assetId);
     if (!a || ref.role !== "reference_" + a.kind || seen.has(a.id))
       throw videoError("ASSET_ROLE_MISMATCH");
     if (a.kind === "audio" && model.referenceAudioFormats && !model.referenceAudioFormats.includes(a.mime))
       throw videoError("REFERENCE_AUDIO_MP3_REQUIRED");
+    if (a.kind === "video") {
+      if (Number.isFinite(a.bytes)) totalVideoBytes += a.bytes;
+      if (Number.isFinite(a.durationSeconds)) totalVideoDuration += a.durationSeconds;
+    }
     seen.add(a.id);
     const key = a.kind + "s",
       // Nama token mengikuti konvensi aggregator Seedance: @image1/@audio1
@@ -225,6 +286,13 @@ export function compileVideo(input, resolveAsset, options = {}) {
     bindings.push({ id: a.id, sha: a.sha256, name });
     media[key].push(url);
   }
+  // Aturan internal Studio per-model (pola Dramasaku untuk Seedance Route 3 & S):
+  // total ukuran file video <= 10.000.000 byte & total durasi video <= durasi output.
+  // Jangan pernah crop atau menghapus lampiran otomatis — tolak jelas sebelum submit.
+  if (counts.video > 0 && model.maxVideoTotalBytes != null && totalVideoBytes > model.maxVideoTotalBytes)
+    throw videoError("VIDEO_REFERENCE_SIZE_EXCEEDED");
+  if (counts.video > 0 && model.videoDurationMustFitOutput && totalVideoDuration > input.duration + 0.05)
+    throw videoError("VIDEO_REFERENCE_DURATION");
   if (options.forDispatch && missingReferences.length)
     throw videoError("AIIDE_LOCAL_ASSETS_NEED_PUBLIC_REFERENCE");
   // Token referensi dinormalisasi ke @Image1/@Audio1 (kapital, tanpa spasi),

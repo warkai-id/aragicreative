@@ -12,6 +12,7 @@ import {
   IDR_PER_CNY,
   ARAGI_MARGIN_PER_SECOND,
   aragiVideoQuote,
+  researchPrice,
   researchVideoEstimate,
 } from '../operator-view.mjs';
 import { evaluateAutoApprove } from '../auto-approve.mjs';
@@ -107,8 +108,9 @@ test('Tahap 1.2: Perhitungan quote + margin Aragi Rp250/detik (Rp7.500 / 30 deti
 });
 
 test('Tahap 1.3 (Regresi Wajib): Selisih quote Rp6.416 vs tagihan Rp6.417 / ¥2,34 — buktikan kedua penyebab & cegah debit diam-diam', () => {
-  const quote5s = researchVideoEstimate(ROUTE3, '720p', 5);
+  const quote5s = researchPrice(ROUTE3, '720p', 5);
   assert.equal(quote5s, 6416);
+  assert.equal(researchVideoEstimate(ROUTE3, '720p', 5), 7666);
 
   // Penyebab A: Kurs lot aktual sedikit di atas hardcoded 2742 (mis. ¥100 = Rp274.220 -> 2.34 * 2742.20 = 6416.748 -> Rp6.417)
   const lA = openCredits(':memory:');
@@ -249,8 +251,8 @@ test('Tahap 1.4: Saldo kurang, dua user bersamaan, quote kedaluwarsa, gagal/refu
 
   // Klik ganda dengan actionId sama -> hanya 1 job dibuat
   const input1 = { model: ROUTE3, mode: 'text_to_video', prompt: 'Uji klik ganda & submit putus', ratio: '16:9', resolution: '720p', duration: 5, assets: [] };
-  const a1 = await e1.submit({ input: input1, consent: CONSENT, expectedQuote: 6416, actionId: 'action-click-double-0001' }, 'proj-1', 'local_generation', 'user-1');
-  const a2 = await e1.submit({ input: input1, consent: CONSENT, expectedQuote: 6416, actionId: 'action-click-double-0001' }, 'proj-1', 'local_generation', 'user-1');
+  const a1 = await e1.submit({ input: input1, consent: CONSENT, expectedQuote: 7666, actionId: 'action-click-double-0001' }, 'proj-1', 'local_generation', 'user-1');
+  const a2 = await e1.submit({ input: input1, consent: CONSENT, expectedQuote: 7666, actionId: 'action-click-double-0001' }, 'proj-1', 'local_generation', 'user-1');
   assert.equal(a1.id, a2.id);
 
   // Pump -> submit putus (ECONNRESET) -> status submission_unknown, tidak di-retry otomatis
@@ -267,7 +269,7 @@ test('Tahap 1.4: Saldo kurang, dua user bersamaan, quote kedaluwarsa, gagal/refu
 
   // Submit kedua sukses -> restart engine -> poll tanpa submit ulang
   const input2 = { model: ROUTE3, mode: 'text_to_video', prompt: 'Uji restart studio tanpa submit ulang', ratio: '16:9', resolution: '720p', duration: 5, assets: [] };
-  const b1 = await e1.submit({ input: input2, consent: CONSENT, expectedQuote: 6416, actionId: 'action-restart-test-0002' }, 'proj-1', 'local_generation', 'user-1');
+  const b1 = await e1.submit({ input: input2, consent: CONSENT, expectedQuote: 7666, actionId: 'action-restart-test-0002' }, 'proj-1', 'local_generation', 'user-1');
   await e1.pump();
   assert.equal(submitCalls, 2);
   assert.equal(e1.job(b1.id).status, 'submitted');

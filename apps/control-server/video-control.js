@@ -1,7 +1,25 @@
 const videoText = (id, en) => (window.AragiLang?.language === "en" ? en : id);
 const feedbackMessages = {
-  STUDIO_UNAVAILABLE: ["Fitur sedang tidak tersedia. Coba lagi nanti atau hubungi admin.", "This feature is unavailable. Try again later or contact your admin."],
-  STUDIO_REFERENCE_INVALID: ["Periksa format dan alamat lampiran.", "Check the attachment format and URL."],
+  STUDIO_UNAVAILABLE: [
+    "Aragi sedang bermasalah. Coba lagi nanti atau hubungi admin. Dana tidak ditagih atau dilepas kembali.",
+    "Aragi is temporarily unavailable. Try again later or contact your admin. No funds were charged or held funds are released.",
+  ],
+  STUDIO_REFERENCE_INVALID: [
+    "Aset tidak valid. Periksa format, ukuran, durasi, dan lampiran lalu coba lagi. Dana tidak dipotong.",
+    "Invalid attachment. Check the format, size, duration, and attachments then try again. No balance was deducted.",
+  ],
+  STUDIO_PROVIDER_REJECTED: [
+    "Layanan pembuat video menolak permintaan ini. Periksa prompt dan lampiran sebelum mencoba lagi. Dana tertahan dilepas kembali setelah status gagal terkonfirmasi.",
+    "The video engine rejected this request. Review your prompt and attachments before retrying. Held funds are released once failure is confirmed.",
+  ],
+  VIDEO_REFERENCE_SIZE_EXCEEDED: [
+    "Aset tidak valid: total ukuran video referensi melebihi batas 10 MB (10.000.000 byte). Kurangi lampiran tanpa memotong otomatis. Dana tidak dipotong.",
+    "Invalid attachment: total reference video size exceeds the 10 MB (10,000,000 bytes) limit. Reduce attachments before submitting. No balance was deducted.",
+  ],
+  MEDIA_UNREADABLE_OR_FFPROBE_MISSING: [
+    "Aset tidak valid: metadata media gagal dibaca. Unggah ulang file MP4/MP3/gambar yang utuh. Dana tidak dipotong.",
+    "Invalid attachment: media metadata could not be read. Re-upload a valid MP4/MP3/image file. No balance was deducted.",
+  ],
   STUDIO_SETTINGS_CHANGED: ["Pengaturan berubah. Periksa kembali sebelum melanjutkan.", "Settings changed. Review them before continuing."],
   VIDEO_ACCOUNT_FULL: [
     "Dua slot akun sedang dipakai.",
@@ -20,16 +38,16 @@ const feedbackMessages = {
     "The provider reported insufficient credit.",
   ],
   VIDEO_REFERENCE_DURATION: [
-    "Periksa durasi video atau audio referensi.",
-    "Check the reference video or audio duration.",
+    "Aset tidak valid: total durasi video referensi melebihi durasi output. Kurangi lampiran atau naikkan durasi output. Dana tidak dipotong.",
+    "Invalid attachment: total reference video duration exceeds output duration. Reduce attachments or increase output duration. No balance was deducted.",
   ],
   VIDEO_CONTENT_POLICY: [
-    "Konten belum dapat diproses. Tinjau prompt dan referensi.",
-    "This content could not be processed. Review the prompt and references.",
+    "Ditolak oleh layanan pembuat video (kebijakan konten). Sesuaikan prompt dan referensi lalu kirim ulang. Dana tertahan dilepas kembali setelah status gagal terkonfirmasi.",
+    "Rejected by the video engine (content policy). Adjust your prompt and references before retrying. Held funds are released once failure is confirmed.",
   ],
   VIDEO_REFERENCE_UNAVAILABLE: [
-    "Referensi belum dapat dibaca. Periksa URL dan masa berlaku.",
-    "The reference could not be read. Check the URL and expiry.",
+    "Referensi belum dapat dibaca oleh layanan pembuat video. Periksa lampiran lalu coba lagi. Dana tertahan dilepas kembali jika gagal.",
+    "The reference could not be read by the video engine. Check attachments and retry. Held funds are released if failed.",
   ],
   AIIDE_RESULT_HOST_NOT_APPROVED: [
     "Hasil tersedia. Admin perlu memverifikasi host unduhan.",

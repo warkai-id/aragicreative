@@ -12,7 +12,7 @@ import {join,resolve} from 'node:path';
 import {randomBytes,createHash} from 'node:crypto';
 import {isIP} from 'node:net';
 import {compileVideo,channelAdapter,origins,videoError} from '../../packages/providers/src/video-routes.mjs';
-import {researchVideoEstimate,researchRouteMinEstimate} from './operator-view.mjs';
+import {aragiMarginRp,aragiVideoQuote,ARAGI_MARGIN_MAX_RP,ARAGI_MARGIN_PER_SECOND,researchVideoEstimate,researchRouteMinEstimate} from './operator-view.mjs';
 import {createProviderConnectionTester} from './provider-connection.mjs';
 import {terminal,ownerOf,providerOf,openJob,usesSlot,initialControl,settingsUpdate,routeSummary,queueInfo,modelProvider,normalizeControl,modelEnabled,enabledRouteModels} from './video-control.mjs';
 import {createLocalVideoStore} from '../../packages/media/src/local-store.mjs';
@@ -56,7 +56,7 @@ export function createAiideVideoEngine({root,keyPool,creditLedger=null,online=fa
   catalogs.set(key.id,{pending});
   const models=await pending;catalogs.set(key.id,{models,checked:Date.now()});return models;
  }
- const pub=j=>({id:j.id,provider:providerOf(j),ownerId:ownerOf(j),progress:j.progress??null,httpStatus:j.httpStatus??null,feedback:j.feedback??j.pollError??null,sentAt:j.sentAt??null,...queueInfo(j,jobs,control.routes[providerOf(j)]),source:j.source||'local_generation',model:j.model,mode:j.mode||null,createdAt:j.createdAt,updatedAt:j.updatedAt,status:sending.has(j.id)?'sending':j.status,providerTaskId:j.providerTaskId||null,mediaSha256:j.mediaSha256||null,mediaBytes:j.mediaBytes||null,mediaDuration:j.mediaDuration||null,mediaExpired:j.mediaExpired===true,assetId:j.assetId&&resolveAsset(j.assetId)?j.assetId:null,assetError:j.assetError||null,previewError:j.previewError??null,errorCode:j.errorCode||null,resultHost:j.resultHost||null,needsSettlement:j.needsSettlement===true,settleError:j.settleError||null});
+ const pub=j=>({id:j.id,provider:providerOf(j),ownerId:ownerOf(j),progress:j.progress??null,httpStatus:j.httpStatus??null,feedback:j.feedback??j.pollError??null,sentAt:j.sentAt??null,...queueInfo(j,jobs,control.routes[providerOf(j)]),source:j.source||'local_generation',model:j.model,mode:j.mode||null,createdAt:j.createdAt,updatedAt:j.updatedAt,status:sending.has(j.id)?'sending':j.status,providerTaskId:j.providerTaskId||null,mediaSha256:j.mediaSha256||null,mediaBytes:j.mediaBytes||null,mediaDuration:j.mediaDuration||null,mediaExpired:j.mediaExpired===true,assetId:j.assetId&&resolveAsset(j.assetId)?j.assetId:null,assetError:j.assetError||null,previewError:j.previewError??null,errorCode:j.errorCode||null,resultHost:j.resultHost||null,needsSettlement:j.needsSettlement===true,settleError:j.settleError||null,quoteDetails:j.quoteDetails??null});
  // Penjaga in-use (D5): id job yang MP4-nya sedang dialirkan — dilewati
  // sapuan ini, dihapus sapuan berikutnya setelah tidak dipakai.
  const activeMedia=new Set();
@@ -195,7 +195,10 @@ export function createAiideVideoEngine({root,keyPool,creditLedger=null,online=fa
   try{
    // evidence = providerTaskId (unik per provider): settle idempotent,
    // pemanggilan kedua dengan bukti yang sama adalah no-op di ledger.
-   creditLedger.settle({job:j.id,method:'measured',evidence:j.providerTaskId,lot,quantity,unitPrice:price.unitPrice,blockSize:price.blockSize});
+   // Keputusan resmi: margin Aragi Rp250 x detik output (maks Rp7.500),
+   // dan bila biaya aktual > quote yang disetujui user, selisih ditanggung Admin.
+   const marginRp=aragiMarginRp(seconds,j.quoteDetails?.marginPerSecond??ARAGI_MARGIN_PER_SECOND,j.quoteDetails?.maxMarginRp??ARAGI_MARGIN_MAX_RP);
+   creditLedger.settle({job:j.id,method:'measured',evidence:j.providerTaskId,lot,quantity,unitPrice:price.unitPrice,blockSize:price.blockSize,marginRp,absorbOverrun:true});
    j.needsSettlement=false;j.settleError=null;j.settledAt=new Date().toISOString();
   }catch(e){
    j.needsSettlement=true;j.settleError=e.code||'VIDEO_AUTO_SETTLE_FAILED';
@@ -421,9 +424,9 @@ export function createAiideVideoEngine({root,keyPool,creditLedger=null,online=fa
     return pub(replay);
    }
    const plan=await this.prepare(input,resolveAsset,{forDispatch:true});
-   // Estimasi live klip ini (model + durasi hasil prepare; untuk mode
-   // Otomatis = model yang dipilih route). null = tarif belum ada di tabel.
-   const estimate=researchVideoEstimate(plan.model,plan.input.resolution,plan.input.duration);
+   // Estimasi live klip ini (modal provider + margin Aragi Rp250/dtk, maks Rp7.500).
+   const quoteDetails=aragiVideoQuote({provider:plan.provider,model:plan.model,resolution:plan.input.resolution,duration:plan.input.duration});
+   const estimate=quoteDetails?.totalRp??null;
    if(expectedRequestHash!==undefined&&expectedRequestHash!==plan.requestHash)throw bad('AIIDE_REQUEST_CHANGED',409);
    return serial(async()=>{
     const prior=actionId&&jobs.find(j=>ownerOf(j)===ownerId&&j.actionId===actionId);
@@ -464,7 +467,7 @@ export function createAiideVideoEngine({root,keyPool,creditLedger=null,online=fa
 
     }
     const now=new Date().toISOString();
-    const j={id:randomBytes(12).toString('hex'),ownerId,projectId,source,clipKey,intentHash,provider,model:plan.model,mode:plan.mode,actionId,requestHash:plan.requestHash,input:plan.input,quote:managed?route.quote:0,reserved:managed?reserved:0,payloadShape:plan.payloadShape??payloadShapeFor(provider),createdAt:now,updatedAt:now,status:'waiting'};
+    const j={id:randomBytes(12).toString('hex'),ownerId,projectId,source,clipKey,intentHash,provider,model:plan.model,mode:plan.mode,actionId,requestHash:plan.requestHash,input:plan.input,quote:managed?route.quote:0,reserved:managed?reserved:0,quoteDetails:quoteDetails?{...quoteDetails,at:now}:null,payloadShape:plan.payloadShape??payloadShapeFor(provider),createdAt:now,updatedAt:now,status:'waiting'};
     // Gerbang Generate (item 5): pemeriksaan ulang cek 1–8 tepat sebelum
     // dana ditahan. Cek inline di atas tetap pertahanan pertama; gerbang
     // menutup celah (saldo operator + katalog live) sebelum ada hold yang

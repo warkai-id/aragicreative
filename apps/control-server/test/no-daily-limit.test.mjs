@@ -72,11 +72,11 @@ test('saldo cukup: job ke-2 di hari yang sama diizinkan server; status tanpa max
   const {call}=await harness(t);
   await fundAdmin(call,50000);
   await configure(call,'hubmodel',{quote:50000,credit:50000});
-  // S 10 dtk: 0,35 x 10 x 2742 = Rp9.597 (estimasi live).
-  const first=await call('/api/aiide-video/submit',{input:clip(S,10),consent:CONSENT,expectedQuote:9597});
+  // S 10 dtk: provider Rp9.597 + margin Rp2.500 = Rp12.097 (estimasi live Aragi).
+  const first=await call('/api/aiide-video/submit',{input:clip(S,10),consent:CONSENT,expectedQuote:12097});
   assert.equal(first.status,201,JSON.stringify(first.data));
   assert.equal(first.data.job.status,'waiting');
-  const second=await call('/api/aiide-video/submit',{input:clip(S,10,'Uji tanpa batas harian: klip kedua di hari yang sama.'),consent:CONSENT,expectedQuote:9597});
+  const second=await call('/api/aiide-video/submit',{input:clip(S,10,'Uji tanpa batas harian: klip kedua di hari yang sama.'),consent:CONSENT,expectedQuote:12097});
   assert.equal(second.status,201,JSON.stringify(second.data));
   assert.equal(second.data.job.status,'waiting');
   assert.notEqual(second.data.job.id,first.data.job.id);
@@ -90,7 +90,7 @@ test('saldo tidak cukup: submit tetap ditolak CREDIT_INSUFFICIENT (gate saldo = 
   // TIDAK ada fund: saldo user Rp0. Kredit route cukup (Rp50.000) supaya
   // yang diuji murni gate saldo user, bukan gate kredit route.
   await configure(call,'hubmodel',{quote:50000,credit:50000});
-  const submit=await call('/api/aiide-video/submit',{input:clip(S,10),consent:CONSENT,expectedQuote:9597});
+  const submit=await call('/api/aiide-video/submit',{input:clip(S,10),consent:CONSENT,expectedQuote:12097});
   assert.equal(submit.status,409,JSON.stringify(submit.data));
   assert.equal(submit.data.error,'CREDIT_INSUFFICIENT');
 });

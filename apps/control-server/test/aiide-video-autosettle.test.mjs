@@ -100,58 +100,57 @@ async function runJob(h,input,expectedQuote){
   return {id,job};
 }
 
-test('auto-settle: sukses + MP4 terverifikasi -> settle measured, sisa hold dilepas',async t=>{
+test('auto-settle: sukses + MP4 terverifikasi -> settle measured + margin Aragi, sisa hold dilepas',async t=>{
   const h=await harness();
   t.after(h.close);
   const lot=await hubmodelFunded(h);
   await configure(h,'hubmodel',30000,32260);
   assert.equal((await h.call('/api/credits/me')).data.available,50000);
-  const {id,job}=await runJob(h,submitInput(MODEL_S),9597);
+  // S 10 dtk: provider Rp9.597 + margin Rp2.500 = Rp12.097
+  const {id,job}=await runJob(h,submitInput(MODEL_S),12097);
   assert.equal(job.status,'ready');
-  assert.equal(Math.round(job.mediaDuration),1);
+  assert.equal(Math.round(job.mediaDuration),2);
   assert.equal(job.needsSettlement,false);
   assert.equal(job.settleError,null);
+  assert.equal(job.quoteDetails.providerCostRp,9597);
+  assert.equal(job.quoteDetails.marginRp,2500);
+  assert.equal(job.quoteDetails.totalRp,12097);
+  // Aktual 2 dtk: provider 0,70 CNY = Rp1.919 + margin 2x250 Rp500 = Rp2.419
   const me=(await h.call('/api/credits/me')).data;
   assert.equal(me.held,0);
-  assert.equal(me.spent,960);
-  assert.equal(me.available,49040);
+  assert.equal(me.spent,2419);
+  assert.equal(me.available,47581);
   const admin=(await h.call('/api/credits/admin')).data;
   const row=admin.usage.find(u=>u.job===id);
   assert.equal(row.state,'settled');
   assert.equal(row.method,'measured');
   assert.equal(row.evidence,'task_hub_1');
   assert.equal(row.lot,lot.id);
-  assert.equal(row.units,350000);
-  assert.equal(row.actual,960);
-  assert.equal(row.charged,960);
-  assert.equal(row.measurement,JSON.stringify({quantity:1,unitPrice:'0.35',blockSize:1}));
+  assert.equal(row.units,700000);
+  assert.equal(row.actual,2419);
+  assert.equal(row.charged,2419);
+  assert.equal(row.measurement,JSON.stringify({quantity:2,unitPrice:'0.35',blockSize:1,marginRp:500}));
   assert.equal(row.needsSettlement,false);
   const lots=(await h.call('/api/credits/lots')).data.lots[0];
-  assert.equal(lots.remainingRp,31300);
+  // Saldo dana induk belum dialokasikan tetap Rp32.260; saldo provider berkurang Rp1.919 (80.341)
+  assert.equal(lots.unallocatedRp,32260);
+  assert.equal(lots.providerRemainingRp,80341);
   // Idempotensi: settle ulang dengan bukti yang sama = no-op, saldo tetap.
-  const again=await h.call('/api/credits/settle','POST',{job:id,method:'measured',evidence:'task_hub_1',lot:lot.id,quantity:1,unitPrice:'0.35',blockSize:1});
+  const again=await h.call('/api/credits/settle','POST',{job:id,method:'measured',evidence:'task_hub_1',lot:lot.id,quantity:2,unitPrice:'0.35',blockSize:1,marginRp:500});
   assert.equal(again.status,200);
-  assert.equal(again.data.balance.available,49040);
-  assert.equal((await h.call('/api/credits/me')).data.spent,960);
+  assert.equal(again.data.balance.available,47581);
+  assert.equal((await h.call('/api/credits/me')).data.spent,2419);
 });
 
-test('overrun: biaya aktual > cap -> status overrun + approve admin via settle',async t=>{
+test('overrun: biaya aktual > cap -> status overrun + approve admin via settle + catat admin_exceptions',async t=>{
   const h=await harness();
   t.after(h.close);
   const lot=await hubmodelFunded(h);
   await configure(h,'hubmodel',30000,32260);
-  // Harga live (2 Des 2026): hold = estimasi S 10 dtk Rp9.597, bukan
-  // plafon route — overrun tidak lagi bisa dipicu lewat plafon rendah
-  // (plafon di bawah estimasi kini ditolak submit), melainkan lewat biaya
-  // aktual di atas estimasi yang ditahan. Settle manual di sini memakai
-  // quantity 30 (30 dtk × ¥0,35 = Rp28.791 > hold Rp9.597).
-  const submit=await h.call('/api/aiide-video/submit','POST',{input:submitInput(MODEL_S),consent:'I_ACCEPT_PROVIDER_CHARGES',expectedQuote:9597});
+  const submit=await h.call('/api/aiide-video/submit','POST',{input:submitInput(MODEL_S),consent:'I_ACCEPT_PROVIDER_CHARGES',expectedQuote:12097});
   assert.equal(submit.status,201);
   const id=submit.data.job.id;
-  assert.equal((await h.call('/api/credits/me')).data.held,9597);
-  // Job harus terkirim dulu (bukan 'waiting'): endpoint settle menolak
-  // job yang belum terkirim (CREDIT_NOT_SENT). Satu pump() mengirim job
-  // (status 'submitted') tanpa polling — auto-settle belum berjalan.
+  assert.equal((await h.call('/api/credits/me')).data.held,12097);
   await h.app.aiideVideo.pump();
   assert.equal(h.app.aiideVideo.job(id).status,'submitted');
   const over=await h.call('/api/credits/settle','POST',{job:id,method:'measured',evidence:'task_hub_1',lot:lot.id,quantity:30,unitPrice:'0.35',blockSize:1});
@@ -160,22 +159,22 @@ test('overrun: biaya aktual > cap -> status overrun + approve admin via settle',
   assert.equal(over.data.actual,28791);
   assert.equal(over.data.charged,null);
   const me=(await h.call('/api/credits/me')).data;
-  assert.equal(me.held,9597);
-  assert.equal(me.available,40403);
-  // Settle tanpa approve tetap overrun (tidak diam-diam menagih lebih).
+  assert.equal(me.held,12097);
+  assert.equal(me.available,37903);
   const keep=await h.call('/api/credits/settle','POST',{job:id,method:'measured',evidence:'task_hub_1',lot:lot.id,quantity:30,unitPrice:'0.35',blockSize:1});
   assert.equal(keep.status,200);
   assert.equal(keep.data.state,'overrun');
-  assert.equal(keep.data.balance.available,40403);
-  // Admin approve: hanya estimasi yang ditahan yang dibebankan ke user
-  // (selisih beban studio).
+  assert.equal(keep.data.balance.available,37903);
   const approved=await h.call('/api/credits/settle','POST',{job:id,method:'measured',evidence:'task_hub_1',lot:lot.id,quantity:30,unitPrice:'0.35',blockSize:1,approveOverrun:true});
   assert.equal(approved.status,200);
   assert.equal(approved.data.state,'settled');
-  assert.equal(approved.data.charged,9597);
-  assert.equal(approved.data.balance.available,40403);
+  assert.equal(approved.data.charged,12097);
+  assert.equal(approved.data.balance.available,37903);
   assert.equal(approved.data.balance.held,0);
-  assert.equal(approved.data.balance.spent,9597);
+  assert.equal(approved.data.balance.spent,12097);
+  const admin=(await h.call('/api/credits/admin')).data;
+  assert.equal(admin.adminExceptions.length,1);
+  assert.equal(admin.adminExceptions[0].absorbed,28791-12097);
 });
 
 test('provider gagal -> release() terpanggil, saldo kembali penuh',async t=>{
@@ -183,13 +182,11 @@ test('provider gagal -> release() terpanggil, saldo kembali penuh',async t=>{
   t.after(h.close);
   await hubmodelFunded(h);
   await configure(h,'hubmodel',30000,32260);
-  const submit=await h.call('/api/aiide-video/submit','POST',{input:submitInput(MODEL_S),consent:'I_ACCEPT_PROVIDER_CHARGES',expectedQuote:9597});
+  const submit=await h.call('/api/aiide-video/submit','POST',{input:submitInput(MODEL_S),consent:'I_ACCEPT_PROVIDER_CHARGES',expectedQuote:12097});
   assert.equal(submit.status,201);
   const id=submit.data.job.id;
-  assert.equal((await h.call('/api/credits/me')).data.held,9597);
-  // Kredit route berkurang sebesar estimasi yang dicadangkan (Rp9.597),
-  // bukan plafon Rp30.000 — route tetap bisa dipakai job berikut.
-  assert.equal((await h.call('/api/video-control')).data.routes.find(r=>r.id==='hubmodel').credit,22663);
+  assert.equal((await h.call('/api/credits/me')).data.held,12097);
+  assert.equal((await h.call('/api/video-control')).data.routes.find(r=>r.id==='hubmodel').credit,20163);
   h.setMode('failed');
   await h.app.aiideVideo.pump();
   const job=await h.app.aiideVideo.check(id);
@@ -203,7 +200,7 @@ test('provider gagal -> release() terpanggil, saldo kembali penuh',async t=>{
   assert.equal((await h.call('/api/video-control')).data.routes.find(r=>r.id==='hubmodel').credit,32260);
 });
 
-test('888API lite flat: sukses -> settle measured per-submit ¥3,5 (Rp9.597), bukan per detik',async t=>{
+test('888API lite flat: sukses -> settle measured per-submit ¥3,5 (Rp9.597) + margin output 2 dtk Rp500 = Rp10.097',async t=>{
   const h=await harness();
   t.after(h.close);
   await h.app.keyPools.add({label:'888API mock',provider:'888api',group:'video',secret:'mock-888api-key'});
@@ -214,14 +211,14 @@ test('888API lite flat: sukses -> settle measured per-submit ¥3,5 (Rp9.597), bu
   assert.equal((await h.call('/api/credits/request','POST',{id:'req-qa-50000-888',amount:50000})).status,201);
   assert.equal((await h.call('/api/credits/fund','POST',{owner:'local-admin',kind:'topup',amount:50000,reference:'ACC-qa-50000-888',related:'req-qa-50000-888',lot:lot.id})).status,200);
   await configure(h,'888api',30000,32260);
-  const {id,job}=await runJob(h,submitInput(MODEL_LITE),9597);
+  const {id,job}=await runJob(h,submitInput(MODEL_LITE),12097);
   assert.equal(job.status,'ready');
   assert.equal(job.needsSettlement,false);
   assert.equal(job.settleError,null);
   const me=(await h.call('/api/credits/me')).data;
   assert.equal(me.held,0);
-  assert.equal(me.spent,9597);
-  assert.equal(me.available,40403);
+  assert.equal(me.spent,10097);
+  assert.equal(me.available,39903);
   const admin=(await h.call('/api/credits/admin')).data;
   const row=admin.usage.find(u=>u.job===id);
   assert.equal(row.state,'settled');
@@ -229,10 +226,11 @@ test('888API lite flat: sukses -> settle measured per-submit ¥3,5 (Rp9.597), bu
   assert.equal(row.evidence,'task_888_1');
   assert.equal(row.lot,lot.id);
   assert.equal(row.units,3500000);
-  assert.equal(row.actual,9597);
-  assert.equal(row.charged,9597);
-  assert.equal(row.measurement,JSON.stringify({quantity:1,unitPrice:'3.5',blockSize:1}));
+  assert.equal(row.actual,10097);
+  assert.equal(row.charged,10097);
+  assert.equal(row.measurement,JSON.stringify({quantity:1,unitPrice:'3.5',blockSize:1,marginRp:500}));
   assert.equal(row.needsSettlement,false);
   const after=(await h.call('/api/credits/lots')).data.lots[0];
-  assert.equal(after.remainingRp,22663);
+  assert.equal(after.unallocatedRp,32260);
+  assert.equal(after.providerRemainingRp,72663);
 });

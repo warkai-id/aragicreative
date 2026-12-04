@@ -27,6 +27,7 @@ export function openCredits(file) {
     CREATE TABLE IF NOT EXISTS lots(id TEXT PRIMARY KEY,provider TEXT NOT NULL,unit TEXT NOT NULL,units INTEGER NOT NULL,principal INTEGER NOT NULL,fee INTEGER NOT NULL,reference TEXT UNIQUE NOT NULL);
     CREATE TABLE IF NOT EXISTS lot_draws(id TEXT PRIMARY KEY,lot TEXT NOT NULL,request TEXT NOT NULL UNIQUE,owner TEXT NOT NULL,cny INTEGER NOT NULL,rupiah INTEGER NOT NULL,rate INTEGER NOT NULL,at TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS rates(studio TEXT NOT NULL,provider TEXT NOT NULL,model TEXT NOT NULL,basis TEXT NOT NULL,block INTEGER NOT NULL,cap INTEGER NOT NULL,contract TEXT,PRIMARY KEY(studio,provider,model));
+    CREATE TABLE IF NOT EXISTS admin_exceptions(job TEXT PRIMARY KEY,owner TEXT NOT NULL,studio TEXT NOT NULL,provider TEXT NOT NULL,model TEXT NOT NULL,cap INTEGER NOT NULL,actual INTEGER NOT NULL,absorbed INTEGER NOT NULL,method TEXT NOT NULL,evidence TEXT NOT NULL,lot TEXT,units INTEGER,measurement TEXT,reason TEXT NOT NULL,at TEXT NOT NULL);
     CREATE INDEX IF NOT EXISTS usage_owner ON usage(owner);CREATE INDEX IF NOT EXISTS funds_owner ON funds(owner);`);
   const all=(sql,...args)=>db.prepare(sql).all(...args), one=(sql,...args)=>db.prepare(sql).get(...args), run=(sql,...args)=>db.prepare(sql).run(...args);
   function transaction(fn){
@@ -146,19 +147,20 @@ export function openCredits(file) {
     if(!Number.isSafeInteger(available)||available<0)fail('CREDIT_INSUFFICIENT',409);
     run('INSERT INTO funds VALUES(?,?,?,?,?,?,?,?)',randomUUID(),owner,kind,amount,reference,related||null,reason||null,now());
   }
-  function settle({job,method,evidence,rupiah,lot,units,quantity,unitPrice,blockSize,approveOverrun=false}){
+  function settle({job,method,evidence,rupiah,lot,units,quantity,unitPrice,blockSize,approveOverrun=false,absorbOverrun=false,marginRp=0}){
     const u=one('SELECT * FROM usage WHERE job=?',label(job));
     if(!u)fail('CREDIT_UNKNOWN',404);
     bounded(method,['invoice','measured']);evidence=label(evidence);
     const purchase=lot?one('SELECT * FROM lots WHERE id=?',lot):null;
-    let actual,native=null,measurement=null;
-    if(typeof approveOverrun!=='boolean')fail('CREDIT_INVALID');
+    let providerActual,actual,native=null,measurement=null;
+    if(typeof approveOverrun!=='boolean'||typeof absorbOverrun!=='boolean')fail('CREDIT_INVALID');
+    const margin=money(marginRp,0);
     if(method==='measured'){
       money(quantity,0);money(blockSize);const price=micros(unitPrice);
       const numerator=BigInt(quantity)*BigInt(price), denominator=BigInt(blockSize);
       native=Number((numerator+denominator/2n)/denominator);
       if(!Number.isSafeInteger(native))fail('CREDIT_UNITS');
-      measurement=JSON.stringify({quantity,unitPrice:String(unitPrice),blockSize});
+      measurement=JSON.stringify({quantity,unitPrice:String(unitPrice),blockSize,...(margin?{marginRp:margin}:{})});
     }
     if(lot){
       if(!purchase||purchase.provider!==u.provider)fail('CREDIT_LOT');
@@ -166,17 +168,23 @@ export function openCredits(file) {
       const used=one('SELECT COALESCE(SUM(units),0) n FROM usage WHERE lot=? AND job!=?',lot,job).n;
       if(native>purchase.units-used)fail('CREDIT_LOT_EXHAUSTED');
       const rounded=n=>(BigInt(n)*BigInt(purchase.principal)+BigInt(purchase.units)/2n)/BigInt(purchase.units);
-      actual=u.evidence?u.actual:Number(rounded(used+native)-rounded(used));
-    }else actual=money(rupiah,0);
+      providerActual=Number(rounded(used+native)-rounded(used));
+      actual=u.evidence?u.actual:providerActual+margin;
+    }else actual=money(rupiah,0)+margin;
     if(method==='measured'&&!purchase)fail('CREDIT_LOT');
     if(u.evidence&&(u.evidence!==evidence||u.actual!==actual||u.lot!==(lot||null)||u.units!==native||u.method!==method||u.measurement!==measurement))fail('CREDIT_ALREADY_RECORDED',409);
     if(u.state==='settled')return;
     if(u.state==='released')fail('CREDIT_ALREADY_RECORDED',409);
     if(one('SELECT job FROM usage WHERE provider=? AND evidence=? AND job!=?',u.provider,evidence,job))fail('CREDIT_DUPLICATE',409);
     const over=actual>u.cap;
-    const state=over&&!(approveOverrun&&u.state==='overrun')?'overrun':'settled';
-    // Excess above the user's consent can only be absorbed by the studio.
+    const absorb=over&&(absorbOverrun||(approveOverrun&&u.state==='overrun'));
+    const state=over&&!absorb?'overrun':'settled';
+    // Excess above the user's approved quote is absorbed by Admin (never charged to user).
     run('UPDATE usage SET state=?,actual=?,charged=?,method=?,evidence=?,lot=?,units=?,measurement=? WHERE job=?',state,actual,state==='settled'?Math.min(actual,u.cap):null,method,evidence,lot||null,native,measurement,job);
+    if(absorb){
+      run('INSERT OR IGNORE INTO admin_exceptions VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+        job,u.owner,u.studio,u.provider,u.model,u.cap,actual,actual-u.cap,method,evidence,lot||null,native,measurement,'actual_exceeded_quote_admin_absorbed',now());
+    }
   }
   return {
     rates:()=>all('SELECT studio,provider,model,basis,block,cap FROM rates'),
@@ -184,7 +192,8 @@ export function openCredits(file) {
     canSend:job=>one('SELECT state FROM usage WHERE job=?',job)?.state==='pending',
     pendingVideo:()=>all("SELECT job FROM usage WHERE studio IN ('video','motion') AND state='pending'"),
     overruns:()=>all("SELECT job,owner,studio,provider,model,cap,actual,(actual-cap) AS diff,method,evidence,lot,units,measurement,at FROM usage WHERE state='overrun' ORDER BY rowid DESC"),
-    admin:()=>({funds:all('SELECT * FROM funds ORDER BY rowid DESC'),usage:all('SELECT * FROM usage ORDER BY rowid DESC'),requests:all('SELECT * FROM requests ORDER BY rowid DESC'),rates:all('SELECT * FROM rates'),draws:all('SELECT * FROM lot_draws ORDER BY rowid DESC'),lots:all('SELECT * FROM lots ORDER BY rowid DESC')}),
+    adminExceptions:()=>all('SELECT * FROM admin_exceptions ORDER BY rowid DESC'),
+    admin:()=>({funds:all('SELECT * FROM funds ORDER BY rowid DESC'),usage:all('SELECT * FROM usage ORDER BY rowid DESC'),requests:all('SELECT * FROM requests ORDER BY rowid DESC'),rates:all('SELECT * FROM rates'),draws:all('SELECT * FROM lot_draws ORDER BY rowid DESC'),lots:all('SELECT * FROM lots ORDER BY rowid DESC'),adminExceptions:all('SELECT * FROM admin_exceptions ORDER BY rowid DESC')}),
     request(owner,{id,amount}){
       label(id,80);money(amount);
       transaction(()=>{const row=one('SELECT * FROM requests WHERE id=?',id);

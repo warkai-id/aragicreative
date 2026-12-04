@@ -179,7 +179,7 @@ test('preview gate: dua kantong penuh -> cek 6 pass, gate.pass true, cek 8 pendi
  await configure(call,'hubmodel',{quote:50000,credit:50000});
  const preview=await call('/api/aiide-video/preview',clip(S,10));
  assert.equal(preview.status,200,JSON.stringify(preview.data));
- assert.equal(preview.data.estimate,9597);
+ assert.equal(preview.data.estimate,12097);
  assert.equal(gateCheck(preview,6).status,'pass');
  assert.equal(gateCheck(preview,6).detail.routeCredit,50000);
  assert.equal(gateCheck(preview,6).detail.operatorBalance,50000);
@@ -188,7 +188,7 @@ test('preview gate: dua kantong penuh -> cek 6 pass, gate.pass true, cek 8 pendi
  assert.equal(preview.data.gate.firstFailure,null);
  // Redaksi operator: angka kredit route hilang, saldo operator tetap ada.
  const plan=await app.aiideVideo.prepare(clip(S,10));
- const gateOp=await app.aiideVideo.checkGate({plan,estimate:9597,ownerId:'local-admin',projectId:null,detailLevel:'operator'});
+ const gateOp=await app.aiideVideo.checkGate({plan,estimate:12097,ownerId:'local-admin',projectId:null,detailLevel:'operator'});
  assert.equal(gateOp.checks.find(c=>c.id===6).detail.routeCredit,undefined);
  assert.equal(gateOp.checks.find(c=>c.id===6).detail.operatorBalance,50000);
  assert.equal(gateOp.checks.find(c=>c.id===6).status,'pass');
@@ -233,7 +233,7 @@ test('preview gate: duplikat setelah submit -> cek 7 AIIDE_DUPLICATE_JOB + exist
  const {call}=await harness(t);
  await fundAdmin(call,50000);
  await configure(call,'hubmodel',{quote:50000,credit:50000});
- const submitted=await call('/api/aiide-video/submit',{input:clip(S,10),consent:CONSENT,expectedQuote:9597});
+ const submitted=await call('/api/aiide-video/submit',{input:clip(S,10),consent:CONSENT,expectedQuote:12097});
  assert.equal(submitted.status,201,JSON.stringify(submitted.data));
  const preview=await call('/api/aiide-video/preview',clip(S,10));
  assert.equal(preview.status,200,JSON.stringify(preview.data));
@@ -253,7 +253,7 @@ test('motion preview gate: referensi lengkap + dua kantong penuh -> gate.pass tr
  const motion={expectedProjectId:null,prompt:'She turns gently toward the window.',motionSpec:{mode:'camera',imageId:asset.id,cameraMove:'Slow push-in'},settings:{model:S,duration:5,resolution:'720p',ratio:'16:9',generateAudio:false}};
  const preview=await call('/api/motion/preview',motion);
  assert.equal(preview.status,200,JSON.stringify(preview.data));
- assert.equal(preview.data.estimate,4799);
+ assert.equal(preview.data.estimate,6049);
  assert.equal(preview.data.gate.pass,true);
  assert.equal(gateCheck(preview,5).status,'pass');
  assert.equal(gateCheck(preview,8).status,'pending');

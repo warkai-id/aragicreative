@@ -95,7 +95,7 @@ test('researchPrice: semua model × 5/10/30 dtk = angka §4, estimasi selalu ≤
 });
 
 test('researchVideoEstimate: null untuk durasi tidak valid / model tidak dikenal',()=>{
-  assert.equal(researchVideoEstimate(S,'720p',10),9597);
+  assert.equal(researchVideoEstimate(S,'720p',10),12097);
   assert.equal(researchVideoEstimate(S,'720p',0),null);
   assert.equal(researchVideoEstimate(S,'720p',31),null);
   assert.equal(researchVideoEstimate(S,'720p',10.5),null);
@@ -103,10 +103,10 @@ test('researchVideoEstimate: null untuk durasi tidak valid / model tidak dikenal
 });
 
 test('researchRouteMinEstimate: minimum model ON pada durasi minimum; null bila tidak ada tarif',()=>{
-  assert.equal(researchRouteMinEstimate('hubmodel',{}),4799);
-  assert.equal(researchRouteMinEstimate('888api',{}),2194);
-  // S OFF -> termurah berikutnya Route 3 4 dtk Rp5.133.
-  assert.equal(researchRouteMinEstimate('hubmodel',{models:{[S]:{enabled:false}}}),5133);
+  assert.equal(researchRouteMinEstimate('hubmodel',{}),6049);
+  assert.equal(researchRouteMinEstimate('888api',{}),3194);
+  // S OFF -> termurah berikutnya Route 3 4 dtk (Rp5.133 + margin Rp1.000 = Rp6.133).
+  assert.equal(researchRouteMinEstimate('hubmodel',{models:{[S]:{enabled:false}}}),6133);
   assert.equal(researchRouteMinEstimate('provider-tidak-ada',{}),null);
   const allOff={models:{[ROUTE3]:{enabled:false},[LANCHI]:{enabled:false},[S]:{enabled:false}}};
   assert.equal(researchRouteMinEstimate('hubmodel',allOff),null);
@@ -118,34 +118,34 @@ test('preview mengembalikan estimate + quote; submit terima estimate, tolak lain
   await configure(call,'hubmodel',{quote:50000,credit:50000});
   const preview=await call('/api/aiide-video/preview',clip(S,10));
   assert.equal(preview.status,200,JSON.stringify(preview.data));
-  assert.equal(preview.data.estimate,9597);
+  assert.equal(preview.data.estimate,12097);
+  assert.equal(preview.data.quoteDetails.providerCostRp,9597);
+  assert.equal(preview.data.quoteDetails.marginRp,2500);
   assert.equal(preview.data.quote,50000);
   const wrong=await call('/api/aiide-video/submit',{input:clip(S,10),consent:CONSENT,expectedQuote:50000});
   assert.equal(wrong.status,409);
   assert.equal(wrong.data.error,'VIDEO_QUOTE_CHANGED');
-  const ok=await call('/api/aiide-video/submit',{input:clip(S,10),consent:CONSENT,expectedQuote:9597});
+  const ok=await call('/api/aiide-video/submit',{input:clip(S,10),consent:CONSENT,expectedQuote:12097});
   assert.equal(ok.status,201,JSON.stringify(ok.data));
-  assert.equal((await call('/api/credits/me')).data.held,9597);
+  assert.equal((await call('/api/credits/me')).data.held,12097);
   // Plafon di bawah estimasi: submit ditolak VIDEO_CLIP_BUDGET (prompt
   // beda supaya bukan duplikat job pertama).
   await configure(call,'hubmodel',{quote:5000,credit:50000});
-  const over=await call('/api/aiide-video/submit',{input:clip(S,10,'Uji plafon: klip kedua.'),consent:CONSENT,expectedQuote:9597});
+  const over=await call('/api/aiide-video/submit',{input:clip(S,10,'Uji plafon: klip kedua.'),consent:CONSENT,expectedQuote:12097});
   assert.equal(over.status,409);
   assert.equal(over.data.error,'VIDEO_CLIP_BUDGET');
 });
 
-test('saldo rendah ala Tes A: kredit route Rp22.260 + saldo user Rp22.260, estimasi Rp9.597 -> submit lolos, hold = estimasi',async t=>{
+test('saldo rendah ala Tes A: kredit route Rp22.260 + saldo user Rp22.260, estimasi Rp12.097 -> submit lolos, hold = estimasi',async t=>{
   const {call}=await harness(t);
   await fundAdmin(call,22260);
   await configure(call,'hubmodel',{quote:50000,credit:22260});
-  const submit=await call('/api/aiide-video/submit',{input:clip(S,10),consent:CONSENT,expectedQuote:9597});
+  const submit=await call('/api/aiide-video/submit',{input:clip(S,10),consent:CONSENT,expectedQuote:12097});
   assert.equal(submit.status,201,JSON.stringify(submit.data));
   const me=(await call('/api/credits/me')).data;
-  assert.equal(me.held,9597);
-  assert.equal(me.available,22260-9597);
-  // Kredit route berkurang sebesar estimasi yang dicadangkan (Rp9.597),
-  // bukan plafon — route tetap bisa dipakai job berikut.
-  assert.equal((await call('/api/video-control')).data.routes.find(r=>r.id==='hubmodel').credit,22260-9597);
+  assert.equal(me.held,12097);
+  assert.equal(me.available,22260-12097);
+  assert.equal((await call('/api/video-control')).data.routes.find(r=>r.id==='hubmodel').credit,22260-12097);
 });
 
 test('gerbang status: kredit route Rp22.260 (< plafon Rp50.000) tetap menampilkan route; kredit di bawah estimasi minimum menyembunyikannya',async t=>{
@@ -162,7 +162,7 @@ test('gerbang status: kredit route Rp22.260 (< plafon Rp50.000) tetap menampilka
   assert.equal(hidden.data.availableModels.length,0);
 });
 
-test('konsistensi klien-server: rumus estimasi klien dari offer = researchPrice untuk semua model × durasi 4–30 dtk',async t=>{
+test('konsistensi klien-server: rumus estimasi klien dari offer = researchVideoEstimate untuk semua model × durasi 4–30 dtk',async t=>{
   const {call}=await harness(t);
   await configure(call,'hubmodel',{quote:50000,credit:50000});
   const prices=await call('/api/credits/prices');
@@ -171,12 +171,11 @@ test('konsistensi klien-server: rumus estimasi klien dari offer = researchPrice 
   assert.equal(offers.length,3);
   assert.deepEqual(offers.map(o=>o.model).sort(),[...HUBMODELS].sort());
   for(const o of offers){
-    assert.equal(o.estimate,researchPrice(o.model,o.resolution,5));
+    assert.equal(o.estimate,researchVideoEstimate(o.model,o.resolution,5));
     for(let s=4;s<=30;s++){
-      // Rumus klien (credits.js offerEstimate): per-detik × durasi,
-      // flat = estimate; pembulatan sama dengan researchPrice.
-      const client=o.priceBasis==='per-second'?Math.round(o.estimateCny*s*o.idrPerCny):o.estimate;
-      assert.equal(client,researchPrice(o.model,o.resolution,s),`${o.model} ${s} dtk`);
+      const providerCost=o.priceBasis==='per-second'?Math.round(o.estimateCny*s*o.idrPerCny):o.providerCostRp;
+      const client=providerCost+Math.min(o.marginPerSecond*s,o.maxMarginRp);
+      assert.equal(client,researchVideoEstimate(o.model,o.resolution,s),`${o.model} ${s} dtk`);
     }
   }
 });
@@ -223,7 +222,7 @@ test('payloadShape: default content (content array + role); legacy (image_refs/v
   assert.equal(plan.payloadShape,'content');
   assert.ok(Array.isArray(plan.payload.content));
   assert.equal(plan.payload.image_refs,undefined);
-  const job=await call('/api/aiide-video/submit',{input,consent:CONSENT,expectedRequestHash:plan.requestHash,expectedQuote:9597});
+  const job=await call('/api/aiide-video/submit',{input,consent:CONSENT,expectedRequestHash:plan.requestHash,expectedQuote:12097});
   assert.equal(job.status,201,JSON.stringify(job.data));
   await app.aiideVideo.pump();
   assert.equal(posts.length,1);
@@ -241,7 +240,7 @@ test('payloadShape: default content (content array + role); legacy (image_refs/v
   assert.deepEqual(legacyPlan.payload.image_refs,[links[0]]);
   assert.deepEqual(legacyPlan.payload.video_refs,[links[2]]);
   assert.deepEqual(legacyPlan.payload.audio_refs,[links[1]]);
-  const legacyJob=await call('/api/aiide-video/submit',{input:legacyInput,consent:CONSENT,expectedRequestHash:legacyPlan.requestHash,expectedQuote:9597});
+  const legacyJob=await call('/api/aiide-video/submit',{input:legacyInput,consent:CONSENT,expectedRequestHash:legacyPlan.requestHash,expectedQuote:12097});
   assert.equal(legacyJob.status,201,JSON.stringify(legacyJob.data));
   await app.aiideVideo.pump();
   assert.equal(posts.length,2);
@@ -257,7 +256,7 @@ test('payloadShape: default content (content array + role); legacy (image_refs/v
   assert.equal(bad.data.error,'VIDEO_ROUTE_INVALID');
 });
 
-test('motion preview mengembalikan estimate = researchPrice(model, res, durasi); generate terima expectedQuote = estimate',async t=>{
+test('motion preview mengembalikan estimate = researchVideoEstimate(model, res, durasi); generate terima expectedQuote = estimate',async t=>{
   const {app,call}=await harness(t);
   await fundAdmin(call,50000);
   await configure(call,'hubmodel',{quote:50000,credit:50000});
@@ -267,9 +266,9 @@ test('motion preview mengembalikan estimate = researchPrice(model, res, durasi);
   const motion={expectedProjectId:null,prompt:'She turns gently toward the window.',motionSpec:{mode:'camera',imageId:asset.id,cameraMove:'Slow push-in'},settings:{model:S,duration:5,resolution:'720p',ratio:'16:9',generateAudio:false}};
   const preview=await call('/api/motion/preview',motion);
   assert.equal(preview.status,200,JSON.stringify(preview.data));
-  assert.equal(preview.data.estimate,4799);
+  assert.equal(preview.data.estimate,6049);
   assert.equal(preview.data.quote,50000);
-  const submitted=await call('/api/motion/generate',{...motion,expectedRequestHash:preview.data.requestHash,expectedQuote:4799,consent:CONSENT});
+  const submitted=await call('/api/motion/generate',{...motion,expectedRequestHash:preview.data.requestHash,expectedQuote:6049,consent:CONSENT});
   assert.equal(submitted.status,202,JSON.stringify(submitted.data));
   assert.equal(submitted.data.job.source,'motion_camera');
 });
