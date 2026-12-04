@@ -134,18 +134,25 @@ export function createAiideVideoEngine({root,keyPool,creditLedger=null,online=fa
   if(operatorBalance!==null)moneyDetail.operatorBalance=operatorBalance;
   const expected=amount;
   if(expected!==null&&expectedQuote!=null&&expectedQuote!==expected)push(6,'Harga & saldo','fail','VIDEO_QUOTE_CHANGED','Estimasi biaya berubah. Tinjau ulang sebelum mengirim.','provider-credit',{detail:moneyDetail});
+  else if(managed&&(estimate===null||(typeof priceVideo==='function'&&!snapshotPrice(provider,plan.model))))push(6,'Harga & saldo','fail','VIDEO_PRICE_UNAVAILABLE','Tarif resmi model ini belum terverifikasi. Generate diblokir sampai tarif pasti tercatat.','provider-credit',{detail:moneyDetail});
+  else if(managed&&(!Number.isFinite(route.credit)||route.credit<=0))push(6,'Harga & saldo','fail','VIDEO_BUDGET_REQUIRED','Saldo provider belum terbaca atau kosong. Verifikasi saldo/lot provider terlebih dahulu sebelum Generate.','provider-credit',{detail:moneyDetail});
   else if(managed&&(!route.quote||route.credit<(estimate??route.quote)))push(6,'Harga & saldo','fail','VIDEO_BUDGET_REQUIRED','Kredit route tidak cukup untuk klip ini. Periksa Provider & Kredit.','provider-credit',{detail:moneyDetail});
   else if(managed&&estimate!==null&&estimate>route.quote)push(6,'Harga & saldo','fail','VIDEO_CLIP_BUDGET','Estimasi klip melebihi plafon route Rp'+Number(route.quote).toLocaleString('id-ID')+'.','provider-credit',{detail:moneyDetail});
   else if(managed&&(()=>{const committed=jobs.filter(j=>j.clipKey===clipKeyFor(ownerId,projectId,plan)&&!j.released).reduce((sum,j)=>sum+j.quote,0);return committed+route.quote>50000;})())push(6,'Harga & saldo','fail','VIDEO_CLIP_BUDGET','Total komitmen biaya klip melebihi Rp50.000.','provider-credit',{detail:moneyDetail});
   else if(operatorBalance!==null&&expected!==null&&operatorBalance<expected)push(6,'Harga & saldo','fail','CREDIT_INSUFFICIENT','Saldo operator tidak cukup untuk klip ini.','wallet',{detail:moneyDetail});
   else push(6,'Harga & saldo','pass',null,expected===null?'Estimasi belum ada di tabel; memakai plafon route.':'Estimasi Rp'+expected.toLocaleString('id-ID')+' tercakup dua kantong.','',{detail:moneyDetail});
-  // 7 — Duplikat (managed: owner+proyek+hash terbuka; non-managed: hash
-  // belum selesai apa pun — semantik checkDuplicate).
+  // 7 — Duplikat & job ambigu (managed: owner+proyek+hash terbuka, plus
+  // blokir Generate baru bila masih ada job submission_unknown yang belum
+  // direkonsiliasi; non-managed: hash belum selesai apa pun).
   const dup=managed
    ?jobs.find(j=>ownerOf(j)===ownerId&&j.projectId===projectId&&j.requestHash===plan.requestHash&&openJob(j))
    :jobs.find(j=>j.requestHash===plan.requestHash&&!done.has(j.status));
+  const ambiguous=managed
+   ?jobs.find(j=>j.status==='submission_unknown'&&!sending.has(j.id)&&(ownerOf(j)===ownerId||providerOf(j)===provider))
+   :null;
   if(dup)push(7,'Duplikat','fail','AIIDE_DUPLICATE_JOB','Task yang sama masih aktif. Periksa riwayat sebelum mengulang.','history',{detail:{existingJobId:dup.id}});
-  else push(7,'Duplikat','pass',null,'Tidak ada task aktif yang sama.','');
+  else if(ambiguous)push(7,'Duplikat','fail','VIDEO_AMBIGUOUS_JOB_PENDING','Masih ada job dengan status pengiriman belum pasti (ambigu). Tunggu pengecekan/rekonsiliasi selesai sebelum mengirim job baru.','history',{detail:{ambiguousJobId:ambiguous.id}});
+  else push(7,'Duplikat','pass',null,'Tidak ada task aktif yang sama atau status ambigu.','');
   // 8 — Konfirmasi manusia (pending sampai dialog confirm diterima).
   if(consent==='I_ACCEPT_PROVIDER_CHARGES')push(8,'Konfirmasi biaya','pass',null,'Biaya dikonfirmasi.','');
   else push(8,'Konfirmasi biaya','pending','AIIDE_COST_CONSENT_REQUIRED','Menunggu konfirmasi biaya dari kamu.','');
@@ -455,10 +462,11 @@ export function createAiideVideoEngine({root,keyPool,creditLedger=null,online=fa
      const dup=jobs.find(j=>ownerOf(j)===ownerId&&j.projectId===projectId&&j.requestHash===plan.requestHash&&openJob(j));
      if(dup)return pub(dup);
      if(jobs.filter(j=>ownerOf(j)===ownerId&&openJob(j)).length>=2)throw bad('VIDEO_ACCOUNT_FULL',429);
+     if(estimate===null||(typeof priceVideo==='function'&&!snapshotPrice(provider,plan.model)))throw bad('VIDEO_PRICE_UNAVAILABLE',409);
+     if(jobs.some(j=>j.status==='submission_unknown'&&!sending.has(j.id)&&(ownerOf(j)===ownerId||providerOf(j)===provider)))throw bad('VIDEO_AMBIGUOUS_JOB_PENDING',409);
      // Gerbang kredit route memakai estimasi live (D4 amendemen): submit
      // lolos selama kredit route cukup untuk klip ini, bukan untuk plafon.
-     // Bila estimasi tidak diketahui, bandingkan dengan plafon (D6).
-     if(!route.quote||route.credit<(estimate??route.quote))throw bad('VIDEO_BUDGET_REQUIRED',409);
+     if(!route.quote||!Number.isFinite(route.credit)||route.credit<=0||route.credit<(estimate??route.quote))throw bad('VIDEO_BUDGET_REQUIRED',409);
      // Plafon tetap langit-langit (D4): estimasi di atas plafon route
      // ditolak, berapa pun sisa kredit route-nya.
      if(estimate!==null&&estimate>route.quote)throw bad('VIDEO_CLIP_BUDGET',409);

@@ -57,7 +57,8 @@
         const unit=o.block?o.block+' '+words('karakter','characters'):studio==='video'||studio==='motion'?words('klip','clip'):'job';
         const perSecond=o.priceBasis==='per-second'&&o.estimateCny!=null&&o.idrPerCny!=null;
         const seconds=selectedVideoSeconds(o,o.studio);
-        const amount=perSecond?Math.round(o.estimateCny*seconds*o.idrPerCny):o.estimate??o.cap;
+        const margin=o.marginPerSecond!=null?Math.min(Math.round(o.marginPerSecond*seconds),o.maxMarginRp??7500):0;
+        const amount=perSecond?Math.round(o.estimateCny*seconds*o.idrPerCny)+margin:(o.providerCostRp!=null?o.providerCostRp+margin:o.estimate??o.cap);
         const cost=(amount==null||studio==='previz'?'':(perSecond||o.estimate!=null)?'Est. ':words('Maks. ','Max. '))+priceText(amount)+(amount==null?'':' / '+unit);
         const limits=[o.size,o.resolution==='provider_default'?null:o.resolution,
           o.maxSeconds>0?(o.minSeconds===o.maxSeconds?o.maxSeconds:o.minSeconds+'–'+o.maxSeconds)+' s':null,
@@ -66,7 +67,7 @@
         const line=cost+' '+limits;
         if(lines.has(line))continue;lines.add(line);
         const value=document.createElement('span');value.textContent=cost;card.append(value);
-        if(o.estimateCny!=null){const cny=document.createElement('small');const rate=String(o.estimateCny).replace('.',',');cny.textContent=o.priceBasis==='per-second'?'¥'+rate+' / detik · '+(perSecond?seconds:5)+' detik ≈ '+fmt(perSecond?amount:o.estimate)+(o.priceNote?' · '+o.priceNote:''):'¥'+rate+' ≈ '+fmt(o.estimate)+' / submit'+(o.priceNote?' · '+o.priceNote:'');card.append(cny);}
+        if(o.estimateCny!=null){const cny=document.createElement('small');const rate=String(o.estimateCny).replace('.',',');cny.textContent=o.priceBasis==='per-second'?'¥'+rate+' / detik · '+(perSecond?seconds:5)+' detik ≈ '+fmt(perSecond?amount:o.estimate)+(o.priceNote?' · '+o.priceNote:''):'¥'+rate+' ≈ '+fmt(amount??o.estimate)+' / submit'+(o.priceNote?' · '+o.priceNote:'');card.append(cny);}
         if(limits){const detail=document.createElement('small');detail.textContent=limits;card.append(detail);}
       }
       if(!rows.length){const detail=document.createElement('small');detail.textContent=unavailable?words('Harga belum dapat dimuat','Could not load prices'):inactive();card.append(detail);}
@@ -84,9 +85,12 @@
   function offerEstimate(o,button){
     if(!o||button==='wf-send')return null;
     if(o.studio==='video'||o.studio==='motion'){
+      const seconds=selectedVideoSeconds(o,o.studio);
+      const margin=o.marginPerSecond!=null?Math.min(Math.round(o.marginPerSecond*seconds),o.maxMarginRp??7500):0;
       if(o.priceBasis==='per-second'&&o.estimateCny!=null&&o.idrPerCny!=null){
-        return Math.round(o.estimateCny*selectedVideoSeconds(o,o.studio)*o.idrPerCny);
+        return Math.round(o.estimateCny*seconds*o.idrPerCny)+margin;
       }
+      if(o.providerCostRp!=null)return o.providerCostRp+margin;
       return o.estimate??null;
     }
     return o.estimate??null;

@@ -60,13 +60,19 @@ export function classifyUserError(rawCode,lang='id'){
    fundStatus:en?'Any held funds are released back to your balance once the failure is confirmed.':'Dana tertahan dilepas penuh kembali ke saldo setelah status gagal terkonfirmasi.',
   };
  }
- const pendingCheck=code==='AIIDE_SUBMISSION_UNKNOWN'||code==='AIIDE_POLL_UNAVAILABLE'||code==='AIIDE_VIDEO_FETCH_FAILED';
+ const pendingCheck=code==='AIIDE_SUBMISSION_UNKNOWN'||code==='AIIDE_POLL_UNAVAILABLE'||code==='AIIDE_VIDEO_FETCH_FAILED'||code==='VIDEO_AMBIGUOUS_JOB_PENDING';
+ const priceUnavailable=code==='VIDEO_PRICE_UNAVAILABLE';
+ const budgetUnavailable=code==='VIDEO_BUDGET_REQUIRED';
  return {
   category:'studio_issue',
   code,
   label:en?'Aragi is temporarily unavailable':'Aragi sedang bermasalah',
   action:pendingCheck
-   ?(en?'Do not submit a duplicate job. Wait while Aragi checks the status automatically.':'Jangan kirim ulang job yang sama. Tunggu sementara Aragi mengecek status secara otomatis.')
+   ?(en?'A previous job has an uncertain submission status. Wait until status verification finishes before sending a new job.':'Masih ada job sebelumnya dengan status pengiriman belum pasti. Tunggu pengecekan selesai sebelum mengirim job baru.')
+   :priceUnavailable
+   ?(en?'Official pricing for this model is not yet verified. Contact your admin before generating.':'Tarif resmi untuk model ini belum terverifikasi. Hubungi admin sebelum Generate.')
+   :budgetUnavailable
+   ?(en?'Studio video budget is not ready or unreadable. Contact your admin to verify studio balance.':'Saldo layanan video belum terbaca atau belum mencukupi. Hubungi admin untuk verifikasi saldo.')
    :(en?'Try again shortly or contact your admin if the issue persists.':'Coba lagi beberapa saat atau hubungi admin jika kendala berlanjut.'),
   fundStatus:pendingCheck
    ?(en?'Held funds remain protected while status is verified; you will not be charged twice.':'Dana tertahan tetap aman saat status dicek; tidak akan ditagih dua kali.')

@@ -244,6 +244,13 @@ export function openCredits(file) {
         if(!['CREDIT_LOT_EXHAUSTED','CREDIT_DUPLICATE','CREDIT_UNITS','CREDIT_AMOUNT'].includes(e.code))throw e;
       }
     },
-    release(job){run("UPDATE usage SET state='released',actual=0,charged=0,method='not_sent' WHERE job=? AND state='pending' AND evidence IS NULL",job);}
+    release(job){run("UPDATE usage SET state='released',actual=0,charged=0,method='not_sent' WHERE job=? AND state='pending' AND evidence IS NULL",job);},
+    backupTo(destFile){
+      if(typeof destFile!=='string'||!destFile.trim()||destFile.includes('\0'))fail('CREDIT_BACKUP_PATH');
+      db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+      const escaped=destFile.replaceAll("'","''");
+      db.exec(`VACUUM INTO '${escaped}'`);
+      return destFile;
+    }
   };
 }

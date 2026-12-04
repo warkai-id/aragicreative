@@ -357,6 +357,9 @@ body.signed-out :is(#page-title,#page-subtitle){display:none}
   .home-welcome.aragi-hero{align-items:flex-start;flex-direction:column;gap:13px;margin:13px 0 20px;padding:17px}
   .feature-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
   .feature-card{min-height:68px;padding:11px}
+  html,body{overflow-x:clip}
+  main,.simple-video-layout,.simple-video-compose,.simple-video-output{min-width:0;max-width:100%}
+  .simple-settings{grid-template-columns:1fr}
 }
 .password-wrap{position:relative;display:block}
 .password-wrap>input{padding-right:44px}
