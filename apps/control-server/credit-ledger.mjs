@@ -62,27 +62,59 @@ export function openCredits(file) {
     if(!lot)return null;
     const usedVideo=one('SELECT COALESCE(SUM(units),0) n FROM usage WHERE lot=?',lotId).n;
     const usedDraws=one('SELECT COALESCE(SUM(cny),0) n FROM lot_draws WHERE lot=?',lotId).n;
-    const remaining=lot.units-usedVideo-usedDraws;
+    // Pisahkan saldo CNY provider (hanya berkurang oleh usage aktual) dari
+    // saldo dana induk Aragi yang belum dialokasikan (hanya berkurang oleh
+    // lot_draws). Alokasi user BUKAN biaya provider — hindari pengurangan ganda.
+    const providerRemaining=Math.max(0,lot.units-usedVideo);
+    const unallocated=Math.max(0,lot.units-usedDraws);
     const rate=Math.round(lot.principal*1000000/lot.units);
-    return {lot,used:usedVideo+usedDraws,remaining,remainingCny:remaining/1000000,remainingRp:Math.round(remaining*lot.principal/lot.units),rate};
+    const toRp=n=>Math.round(n*lot.principal/lot.units);
+    return {
+      lot,
+      used:usedVideo,
+      usedProvider:usedVideo,
+      allocated:usedDraws,
+      providerRemaining,
+      providerRemainingCny:providerRemaining/1000000,
+      providerRemainingRp:toRp(providerRemaining),
+      unallocated,
+      unallocatedCny:unallocated/1000000,
+      unallocatedRp:toRp(unallocated),
+      allocatedCny:usedDraws/1000000,
+      allocatedRp:toRp(usedDraws),
+      usedProviderCny:usedVideo/1000000,
+      usedProviderRp:toRp(usedVideo),
+      // Kompatibilitas: remaining = sisa dana induk yang bisa dialokasikan ke user.
+      remaining:unallocated,
+      remainingCny:unallocated/1000000,
+      remainingRp:toRp(unallocated),
+      rate
+    };
   }
   function lotForOwner(owner,provider){
     // Lot yang mendanai user ini (ACC top-up) didahulukan: pemakaian video
-    // harus mengurangi lot yang sama dengan sumber dananya. Kalau user tidak
-    // pernah didanai dari lot (mis. alokasi manual), pakai lot provider yang
-    // masih bersisa, yang terbaru dulu. Kembalikan id lot atau null.
+    // harus mengurangi saldo CNY provider di lot sumber dananya, meskipun
+    // seluruh lot sudah dialokasikan ke user (unallocated === 0).
     const funded=one('SELECT lot FROM lot_draws WHERE owner=? AND lot IN (SELECT id FROM lots WHERE provider=?) ORDER BY rowid DESC LIMIT 1',owner,provider);
     const candidates=funded?[funded.lot]:[];
     for(const row of all('SELECT id FROM lots WHERE provider=? ORDER BY rowid DESC',provider)){
       if(!candidates.includes(row.id))candidates.push(row.id);
     }
-    for(const id of candidates){const bal=lotRemaining(id);if(bal&&bal.remaining>0)return id;}
+    for(const id of candidates){const bal=lotRemaining(id);if(bal&&bal.providerRemaining>0)return id;}
     return null;
   }
   function lotBalances(){
     return all('SELECT * FROM lots ORDER BY rowid DESC').map(l=>{
       const b=lotRemaining(l.id);
-      return {id:l.id,provider:l.provider,unit:l.unit,reference:l.reference,units:l.units,principal:l.principal,fee:l.fee,remainingCny:b.remainingCny,remainingRp:b.remainingRp,rate:b.rate};
+      return {
+        id:l.id,provider:l.provider,unit:l.unit,reference:l.reference,units:l.units,principal:l.principal,fee:l.fee,
+        remainingCny:b.remainingCny,remainingRp:b.remainingRp,
+        providerRemainingCny:b.providerRemainingCny,providerRemainingRp:b.providerRemainingRp,
+        unallocatedCny:b.unallocatedCny,unallocatedRp:b.unallocatedRp,
+        allocatedCny:b.allocatedCny,allocatedRp:b.allocatedRp,
+        usedProviderCny:b.usedProviderCny,usedProviderRp:b.usedProviderRp,
+        rate:b.rate
+      };
     });
   }
   function fund({owner,kind,amount,reference,related,reason,lot}){
@@ -151,6 +183,7 @@ export function openCredits(file) {
     close:()=>db.close(), balance, statement, estimate, checkHold,
     canSend:job=>one('SELECT state FROM usage WHERE job=?',job)?.state==='pending',
     pendingVideo:()=>all("SELECT job FROM usage WHERE studio IN ('video','motion') AND state='pending'"),
+    overruns:()=>all("SELECT job,owner,studio,provider,model,cap,actual,(actual-cap) AS diff,method,evidence,lot,units,measurement,at FROM usage WHERE state='overrun' ORDER BY rowid DESC"),
     admin:()=>({funds:all('SELECT * FROM funds ORDER BY rowid DESC'),usage:all('SELECT * FROM usage ORDER BY rowid DESC'),requests:all('SELECT * FROM requests ORDER BY rowid DESC'),rates:all('SELECT * FROM rates'),draws:all('SELECT * FROM lot_draws ORDER BY rowid DESC'),lots:all('SELECT * FROM lots ORDER BY rowid DESC')}),
     request(owner,{id,amount}){
       label(id,80);money(amount);

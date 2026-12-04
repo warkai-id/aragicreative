@@ -140,6 +140,36 @@ export function researchVideoEstimate(model,resolution,seconds){
 // route cukup untuk klip termurah yang bisa di-generate, bukan selama
 // kredit cukup untuk plafon. null bila tidak satu pun model ON punya tarif
 // di tabel — route tetap tampil, pemeriksaan akhir tetap di submit (D6).
+export const ARAGI_MARGIN_PER_SECOND=250;
+export const ARAGI_RATE_VERSION='aragi-rate-2026-12-v1';
+export function aragiVideoQuote({provider,model,resolution='720p',duration,idrPerCny=IDR_PER_CNY,marginPerSecond=ARAGI_MARGIN_PER_SECOND}={}){
+ if(!Number.isInteger(duration)||duration<1||duration>30)return null;
+ if(!Number.isFinite(idrPerCny)||idrPerCny<=0)return null;
+ const perSec=hubmodelPerSecond[model]??(model==='seedance2.5-flash-720p'?0.20:null);
+ const flat=flatCnyPerVideo[model]??null;
+ if(perSec==null&&flat==null)return null;
+ const basis=perSec!=null?'per-second':'per-submit';
+ const unitPriceCny=perSec!=null?perSec:flat;
+ const providerCny=perSec!=null?Number((perSec*duration).toFixed(6)):flat;
+ const providerCostRp=Math.round(providerCny*idrPerCny);
+ const marginRp=marginPerSecond*duration;
+ return {
+  provider:provider??null,
+  model,
+  resolution,
+  duration,
+  basis,
+  unitPriceCny,
+  providerCny,
+  idrPerCny,
+  rounding:'Math.round',
+  rateVersion:ARAGI_RATE_VERSION,
+  providerCostRp,
+  marginPerSecond,
+  marginRp,
+  totalRp:providerCostRp+marginRp,
+ };
+}
 export function researchRouteMinEstimate(provider,route){
  let min=null;
  for(const p of profiles.filter(p=>p.provider===provider)){
