@@ -57,6 +57,14 @@ const feedbackMessages = {
     "Render sudah selesai, tetapi transfer MP4 dari provider belum tuntas. Aragi mencoba mengambil hasil task ini lagi. Jangan klik Hasilkan ulang.",
     "Rendering finished, but the provider MP4 transfer did not complete. Aragi will retry fetching this task. Do not generate it again.",
   ],
+  AIIDE_VIDEO_INCOMPLETE: [
+    "Transfer MP4 belum lengkap. Aragi akan mengambil ulang hasil task yang sama.",
+    "The MP4 transfer is incomplete. Aragi will fetch the same task again.",
+  ],
+  AIIDE_VIDEO_FETCH_DEADLINE: [
+    "Transfer MP4 melewati batas waktu. Aragi akan mencoba lagi pada task yang sama.",
+    "The MP4 transfer reached its time limit. Aragi will retry the same task.",
+  ],
   AIIDE_VIDEO_RANGE_INVALID: [
     "Render sudah selesai, tetapi data unduhan MP4 belum lengkap. Aragi akan mencoba lagi pada task yang sama.",
     "Rendering finished, but the MP4 download is incomplete. Aragi will retry fetching the same task.",
@@ -424,7 +432,9 @@ function videoProgress(job) {
     const bar = document.createElement("progress");
     bar.max = 100;
     bar.setAttribute("aria-label", label.textContent);
-    if (["running", "queued", "submitted"].includes(id) && job.progress != null)
+    if (id === "download_pending" && job.downloadTotal > 0 && job.downloadBytes != null)
+      bar.value = Math.min(100, (100 * job.downloadBytes) / job.downloadTotal);
+    else if (["running", "queued", "submitted"].includes(id) && job.progress != null)
       bar.value = job.progress;
     group.append(bar);
   }

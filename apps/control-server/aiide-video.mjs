@@ -1,5 +1,6 @@
 import {browserVideo} from '../../packages/media/src/browser-video.mjs';
 import {openVideoLedger} from './video-ledger.mjs';
+import {openVideoResult} from './video-result-transfer.mjs';
 /** Local managed video engine (Hubmodel + 888API channels). Manual paid
  * submission with durable intent before dispatch. AIIDE/Dreamina route
  * dihapus 1 Des 2026 (fokus 2 provider); nama file + kode error AIIDE_*
@@ -56,7 +57,7 @@ export function createAiideVideoEngine({root,keyPool,creditLedger=null,online=fa
   catalogs.set(key.id,{pending});
   const models=await pending;catalogs.set(key.id,{models,checked:Date.now()});return models;
  }
- const pub=j=>({id:j.id,provider:providerOf(j),ownerId:ownerOf(j),progress:j.progress??null,httpStatus:j.httpStatus??null,feedback:j.feedback??j.pollError??null,sentAt:j.sentAt??null,...queueInfo(j,jobs,control.routes[providerOf(j)]),source:j.source||'local_generation',model:j.model,mode:j.mode||null,createdAt:j.createdAt,updatedAt:j.updatedAt,status:sending.has(j.id)?'sending':j.status,providerTaskId:j.providerTaskId||null,mediaSha256:j.mediaSha256||null,mediaBytes:j.mediaBytes||null,mediaDuration:j.mediaDuration||null,mediaExpired:j.mediaExpired===true,assetId:j.assetId&&resolveAsset(j.assetId)?j.assetId:null,assetError:j.assetError||null,previewError:j.previewError??null,errorCode:j.errorCode||null,resultHost:j.resultHost||null,needsSettlement:j.needsSettlement===true,settleError:j.settleError||null,quoteDetails:j.quoteDetails??null});
+ const pub=j=>({id:j.id,provider:providerOf(j),ownerId:ownerOf(j),progress:j.progress??null,httpStatus:j.httpStatus??null,feedback:j.feedback??j.pollError??null,sentAt:j.sentAt??null,...queueInfo(j,jobs,control.routes[providerOf(j)]),source:j.source||'local_generation',model:j.model,mode:j.mode||null,createdAt:j.createdAt,updatedAt:j.updatedAt,status:sending.has(j.id)?'sending':j.status,providerTaskId:j.providerTaskId||null,mediaSha256:j.mediaSha256||null,mediaBytes:j.mediaBytes||null,downloadBytes:j.status==='download_pending'?j.downloadBytes??null:null,downloadTotal:j.status==='download_pending'?j.downloadTotal??null:null,mediaDuration:j.mediaDuration||null,mediaExpired:j.mediaExpired===true,assetId:j.assetId&&resolveAsset(j.assetId)?j.assetId:null,assetError:j.assetError||null,previewError:j.previewError??null,errorCode:j.errorCode||null,resultHost:j.resultHost||null,needsSettlement:j.needsSettlement===true,settleError:j.settleError||null,quoteDetails:j.quoteDetails??null});
  // Penjaga in-use (D5): id job yang MP4-nya sedang dialirkan — dilewati
  // sapuan ini, dihapus sapuan berikutnya setelah tidak dipakai.
  const activeMedia=new Set();
@@ -220,23 +221,20 @@ export function createAiideVideoEngine({root,keyPool,creditLedger=null,online=fa
    // per provider (channelMediaHosts). Job AIIDE lama tidak bisa lagi
    // diunduh (tidak ada adapter) — lihat check().
    const hosts=[new URL(origins[provider]).hostname,...(channelMediaHosts[provider]??[])];
-   const transport=channelFetch;
-   let r;
-   {
-    const safe=approvedAiideResultUrl(url,hosts);
-    r=await transport(safe.href,{method:'GET',headers:{accept:'video/mp4'},redirect:'manual',signal:AbortSignal.timeout(120000)});
-   }
-   for(let redirects=0;r.status>=300&&r.status<400&&redirects<3;redirects++){
-    const location=r.headers.get('location');await r.body?.cancel();
-    const next=approvedAiideResultUrl(location,hosts);
-    r=await transport(next.href,{method:'GET',headers:{accept:'video/mp4'},redirect:'manual',signal:AbortSignal.timeout(120000)});
-   }
-   if(r.status!==200||!r.body||!['video/mp4','application/octet-stream'].includes((r.headers.get('content-type')||'').split(';')[0].toLowerCase()))throw bad('AIIDE_VIDEO_FETCH_FAILED',502);
-   const length=r.headers.get('content-length');const size=length===null?null:Number(length);
-   const media=await storage.ingest({stream:r.body,length:size});if(managed){try{await preparePreview(join(folder,'mp4',media.sha256+'.mp4'));j.previewError=null;}
+   j.downloadBytes=0;j.downloadTotal=null;
+   const transfer=await openVideoResult({
+    url,approve:value=>approvedAiideResultUrl(value,hosts),fetchResponse:channelFetch,
+    ...(provider==='hubmodel'?{}:{headersTimeoutMs:120000,idleTimeoutMs:120000,overallTimeoutMs:120000}),
+    onProgress:(received,total)=>{j.downloadBytes=received;j.downloadTotal=total;},
+   });
+   let media;
+   try{media=await storage.ingest({stream:transfer.stream,length:transfer.length});}
+   finally{transfer.close();}
+   delete j.downloadBytes;delete j.downloadTotal;
+   if(managed){try{await preparePreview(join(folder,'mp4',media.sha256+'.mp4'));j.previewError=null;}
    catch{j.previewError='VIDEO_PREVIEW_CONVERSION_FAILED';}}
    j.status='ready';j.mediaSha256=media.sha256;j.mediaBytes=media.bytes;j.mediaDuration=media.durationSeconds;j.errorCode=null;
-  }catch(e){j.status='download_pending';j.errorCode=e.code||'AIIDE_DOWNLOAD_FAILED';j.retryAt=Date.now()+(j.errorCode==='AIIDE_RESULT_HOST_NOT_APPROVED'?300000:60000);}
+  }catch(e){j.status='download_pending';j.errorCode=typeof e.code==='string'?e.code:'AIIDE_DOWNLOAD_FAILED';j.retryAt=Date.now()+(j.errorCode==='AIIDE_RESULT_HOST_NOT_APPROVED'?300000:60000);}
   j.updatedAt=new Date().toISOString();if(j.status==='ready'&&!j.readyAt)j.readyAt=j.updatedAt;await save();if(j.status==='ready'){await archive(j);await autoSettle(j);}return pub(j);
  }
  function releaseWaiting(j){
