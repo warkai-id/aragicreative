@@ -1,4 +1,4 @@
-export function feedbackCode(data, status) {
+export function feedbackCode(data, status, { terminalRender = false } = {}) {
   const err =
     data?.data?.data?.error ?? data?.data?.error ?? data?.error ?? data;
   const hint = [
@@ -8,8 +8,12 @@ export function feedbackCode(data, status) {
     data?.fail_reason,
     data?.failure_reason,
     data?.data?.fail_reason,
+    data?.data?.failure_reason,
+    data?.message,
     typeof err === "string" ? err : "",
   ].join(" ");
+  if (terminalRender && /视频生成超时/i.test(hint))
+    return "VIDEO_PROVIDER_RENDER_TIMEOUT";
   if (/content.?policy|moderation|内容审核|违规/i.test(hint))
     return "VIDEO_CONTENT_POLICY";
   if (

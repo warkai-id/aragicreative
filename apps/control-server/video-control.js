@@ -85,6 +85,14 @@ const feedbackMessages = {
     "Provider membatasi permintaan.",
     "The provider rate-limited the request.",
   ],
+  VIDEO_PROVIDER_RENDER_TIMEOUT: [
+    "Provider kehabisan waktu saat membuat video. Cek riwayat kredit.",
+    "The provider timed out while generating the video. Check credit history.",
+  ],
+  STUDIO_RENDER_TIMEOUT: [
+    "Layanan video kehabisan waktu saat membuat video. Cek riwayat kredit.",
+    "The video service timed out while generating the video. Check credit history.",
+  ],
   VIDEO_PROVIDER_FAILED: [
     "Provider melaporkan kegagalan tanpa rincian yang dikenali.",
     "The provider reported a failure without a recognized reason.",

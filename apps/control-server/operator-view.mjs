@@ -16,6 +16,7 @@ export const publicError=code=>{
  if(secretLeakPattern.test(code))return /REFERENCE|ASSET/i.test(code)?'STUDIO_REFERENCE_INVALID':'STUDIO_UNAVAILABLE';
  if(/REFERENCE|ASSET/.test(code)&&/AIIDE|PROVIDER|HOST/.test(code))return 'STUDIO_REFERENCE_INVALID';
  if(/CHANGED/.test(code)&&/AIIDE|KEY/.test(code))return 'STUDIO_SETTINGS_CHANGED';
+ if(code==='VIDEO_PROVIDER_RENDER_TIMEOUT')return 'STUDIO_RENDER_TIMEOUT';
  if(code==='VIDEO_PROVIDER_FAILED'||code==='AIIDE_PROVIDER_FAILED'||code==='AIIDE_INVALID_PARAMETER')return 'STUDIO_PROVIDER_REJECTED';
  if(/BALANCE|NO_ACTIVE_KEY|KEY_REQUIRED|MODEL_NOT_AVAILABLE|PROVIDER|AIIDE|SEEDANCE|OPENAI|HUBMODEL|VOLCENGINE|CDN/.test(code))return 'STUDIO_UNAVAILABLE';
  return code;
@@ -45,6 +46,15 @@ export function classifyUserError(rawCode,lang='id'){
     ?(en?'Ensure total reference video duration does not exceed the selected output duration.':'Pastikan total durasi video referensi tidak melebihi durasi output yang dipilih.')
     :(en?'Check the attachment format, duration, size, and prompt tags, then try again.':'Periksa format, durasi, ukuran lampiran, dan tag prompt lalu coba lagi.'),
    fundStatus:en?'No balance was deducted (validated before submission).':'Dana tidak dipotong (divalidasi sebelum pengiriman).',
+  };
+ }
+ if(code==='STUDIO_RENDER_TIMEOUT'){
+  return {
+   category:'provider_rejected',
+   code,
+   label:en?'The video provider timed out while rendering':'Layanan video kehabisan waktu saat render',
+   action:en?'Check the final job status before trying again.':'Cek status akhir job sebelum mencoba lagi.',
+   fundStatus:en?'Check the credit history for the confirmed outcome.':'Cek riwayat kredit untuk memastikan dana sudah dilepas.',
   };
  }
  if(PROVIDER_REJECTED_CODES.has(code)){

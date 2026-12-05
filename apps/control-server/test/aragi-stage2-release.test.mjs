@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { randomBytes } from 'node:crypto';
 import { request as httpRequest } from 'node:http';
 import { openCredits } from '../credit-ledger.mjs';
+import { feedbackCode } from '../../../packages/providers/src/video-feedback.mjs';
 import { createLocalConsole } from '../server.mjs';
 import { teamPassword } from '../team-password.mjs';
 import {
@@ -413,13 +414,16 @@ test('Tahap 2.5 (Model Plaza: HT 2.5 & Magi — katalog tampil != route siap dip
   assert.ok(ht, 'HT 2.5 harus tercatat di plazaCatalog');
   assert.ok(magi, 'Magi harus tercatat di plazaCatalog');
 
-  // HT 2.5: teks, sampai 30 gambar & 10 audio, tanpa video referensi; belum aktif
+  // HT 2.5: katalog 30 gambar / 10 video / 10 audio; API belum aktif
   assert.equal(ht.maxImages, 30);
   assert.equal(ht.maxAudios, 10);
-  assert.equal(ht.maxVideos, 0);
+  assert.equal(ht.maxVideos, 10);
+  assert.equal(ht.providerCatalogName, "HT-2.5（满血·官链）");
+  assert.equal(ht.catalogPricing.byResolution["720p"] * 5, 2.25);
+  assert.equal(ht.catalogPricing.minimumBilledSeconds, 4);
   assert.equal(ht.routeReady, false);
-  assert.equal(ht.pricingVerified, false);
-  assert.equal(canActivatePlazaModel('ht-2.5', 'hubmodel').ok, false);
+  assert.equal(ht.pricingVerified, true);
+  assert.deepEqual(canActivatePlazaModel('ht-2.5', 'hubmodel'), { ok: false, reason: 'PLAZA_HT_API_ROUTE_UNVERIFIED' });
 
   // Magi: hanya jalur pilihan 888API, bukan Hubmodel; belum aktif bila ID/tarif masih bertentangan
   assert.deepEqual(magi.allowedProviders, ['888api']);
@@ -483,4 +487,13 @@ test('Tahap 2.6 (UI Error & Keamanan): membedakan aset tidak valid, Aragi bermas
   const json = JSON.stringify(serialized);
   assert.doesNotMatch(json, /hubmodel|sk-super-secret|huatianli/i);
   assert.equal(serialized.errorCode, 'STUDIO_PROVIDER_REJECTED');
+});
+
+test('Terminal Hubmodel render timeout has specific customer-safe feedback but no success or refund claim', () => {
+  const body = { status: 'failed', fail_reason: '视频生成超时，请重新提交' };
+  assert.equal(feedbackCode(body, undefined, { terminalRender: true }), 'VIDEO_PROVIDER_RENDER_TIMEOUT');
+  assert.notEqual(feedbackCode(body, 502), 'VIDEO_PROVIDER_RENDER_TIMEOUT');
+  const message = classifyUserError('VIDEO_PROVIDER_RENDER_TIMEOUT');
+  assert.match(message.label, /kehabisan waktu/);
+  assert.match(message.fundStatus, /Cek riwayat kredit/);
 });

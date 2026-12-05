@@ -129,27 +129,32 @@ export const profiles = [
   },
 ];
 // Model Plaza (katalog tampil != route siap dipakai):
-// - HT 2.5: teks, sampai 30 gambar dan 10 audio, tanpa video referensi.
-//   Jangan aktifkan harga/Generate sampai route & biaya nyata terverifikasi.
+// - HT 2.5: spesifikasi dan tarif dari Model Plaza Hubmodel (6 Des 2026).
+//   Kartu publik tidak membuktikan aktivasi key atau kontrak payload/hasil via API.
 // - Magi: hanya jalur pilihan 888API, bukan Hubmodel. Jangan aktifkan jika
 //   ID atau tarif resmi 888API masih bertentangan.
 export const plazaCatalog = Object.freeze([
   Object.freeze({
     id: "ht-2.5",
     label: "HT 2.5",
+    providerCatalogName: "HT-2.5（满血·官链）",
     provider: "hubmodel",
     allowedProviders: Object.freeze(["hubmodel"]),
     modes: Object.freeze(["text_to_video", "reference"]),
     maxImages: 30,
-    maxVideos: 0,
+    maxVideos: 10,
     maxAudios: 10,
     minDuration: 4,
     maxDuration: 30,
-    resolutions: Object.freeze(["720p"]),
-    ratioOptions: Object.freeze(["9:16", "16:9", "1:1"]),
+    resolutions: Object.freeze(["480p", "720p", "1080p", "4k"]),
+    ratioOptions: Object.freeze(["9:16", "16:9", "1:1", "4:3", "3:4"]),
     routeReady: false,
-    pricingVerified: false,
-    activationBlockedReason: "PLAZA_ROUTE_AND_PRICING_UNVERIFIED",
+    pricingVerified: true, // Official catalog only, not measured provider debit.
+    catalogPricing: Object.freeze({
+      currency: "CNY", unit: "second", minimumBilledSeconds: 4,
+      byResolution: Object.freeze({"480p": 0.30, "720p": 0.45, "1080p": 1.20, "4k": 3.00}),
+    }),
+    activationBlockedReason: "PLAZA_HT_API_ROUTE_UNVERIFIED",
   }),
   Object.freeze({
     id: "magi-1",
@@ -472,7 +477,7 @@ export function channelAdapter(provider, secret, fetchImpl) {
                 body.output?.video_url),
         };
       if (["failed", "failure", "cancelled", "expired"].includes(state))
-        return { state: "failed", errorCode: feedbackCode(body) };
+        return { state: "failed", errorCode: feedbackCode(body, undefined, { terminalRender: true }) };
       if (
         [
           "queued",
