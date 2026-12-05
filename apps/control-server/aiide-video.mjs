@@ -242,7 +242,7 @@ export function createAiideVideoEngine({root,keyPool,creditLedger=null,online=fa
   // sebelum patch ini tidak punya field reserved -> fallback plafon yang
   // dicadangkan saat itu). Harus sama dengan pengurang di submit supaya
   // pembukuan kredit route seimbang.
-  if(j.quote){control.routes[providerOf(j)].credit+=(j.reserved??j.quote);j.released=true;revision++;}
+  if(j.quote&&!j.released){control.routes[providerOf(j)].credit+=(j.reserved??j.quote);j.released=true;revision++;}
   delete j.input;
  }
  // Bentuk payload referensi untuk satu route (D9, 2 Des 2026): setting
@@ -279,8 +279,17 @@ export function createAiideVideoEngine({root,keyPool,creditLedger=null,online=fa
   try{
    const a=channelAdapter(provider,reserved.secret,channelFetch);
    const r=await a.submit(plan);j.providerTaskId=r.providerTaskId;j.status='submitted';j.errorCode=null;
-  }catch(e){j.errorCode='AIIDE_SUBMISSION_UNKNOWN';j.feedback=e.feedback??null;j.httpStatus=Number.isInteger(e.status)&&e.status>=400&&e.status<=599?e.status:null;}finally{sending.delete(j.id);}
+  }catch(e){
+   j.errorCode='AIIDE_SUBMISSION_UNKNOWN';j.feedback=e.feedback??null;
+   j.httpStatus=Number.isInteger(e.status)&&e.status>=400&&e.status<=599?e.status:null;
+   if(e.definitelyNotAccepted===true&&j.feedback==='VIDEO_PROVIDER_PROMPT_REJECTED'&&!j.providerTaskId){
+    j.status='failed';j.errorCode='VIDEO_PROVIDER_PROMPT_REJECTED';releaseWaiting(j);
+   }
+  }finally{sending.delete(j.id);}
   j.updatedAt=new Date().toISOString();await save();
+  // Persist the terminal decision first. Credit release is idempotent;
+  // startup completes it if interrupted between the two SQLite writes.
+  if(j.status==='failed'&&j.errorCode==='VIDEO_PROVIDER_PROMPT_REJECTED'&&j.released)creditLedger?.release(j.id);
   };
  }
  return Object.freeze({
@@ -300,6 +309,7 @@ export function createAiideVideoEngine({root,keyPool,creditLedger=null,online=fa
     jobs=d.jobs.map(j=>j.status==='succeeded'?{...j,status:'download_pending',errorCode:null}:j);
     if(recovered||managed)await save();
    }catch(e){if(e.code!=='ENOENT')throw e;await save();}
+   for(const j of jobs)if(j.status==='failed'&&j.errorCode==='VIDEO_PROVIDER_PROMPT_REJECTED'&&j.released&&!j.providerTaskId)creditLedger?.release(j.id);
    for(const j of jobs.filter(j=>j.status==='ready'&&!j.mediaExpired&&!j.assetId&&!j.assetError&&Date.now()-Date.parse(j.updatedAt)<72*3600000))await archive(j);
    initialized=true;
   },

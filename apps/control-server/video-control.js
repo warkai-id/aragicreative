@@ -93,6 +93,10 @@ const feedbackMessages = {
     "Provider melaporkan kegagalan.",
     "The provider reported a failure.",
   ],
+  VIDEO_PROVIDER_PROMPT_REJECTED: [
+    "Provider menolak prompt sebelum task dibuat. Tidak ada tagihan provider.",
+    "The provider rejected the prompt before creating a task. No provider charge.",
+  ],
   AIIDE_INVALID_PARAMETER: [
     "Provider menolak parameter. Periksa pengaturan dan referensi.",
     "The provider rejected a parameter. Review settings and references.",

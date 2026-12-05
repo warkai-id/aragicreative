@@ -93,3 +93,9 @@ test('888API lite: prompt 10000 karakter diterima, 10001 ditolak INVALID_PROMPT'
     (e) => e.code === 'INVALID_PROMPT',
   );
 });
+
+test('Hubmodel nested state preserves a valid top-level provider progress',async()=>{
+ const {channelAdapter}=await import('../src/video-routes.mjs');
+ const a=channelAdapter('hubmodel','fixture',async()=>Response.json({data:{status:'processing'},progress:'30%'}));
+ assert.deepEqual(await a.getStatus('task_fixture'),{state:'running',progress:30});
+});

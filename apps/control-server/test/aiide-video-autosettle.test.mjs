@@ -18,7 +18,7 @@ const fixture=new URL('../../../fixtures/fixture-video.mp4',import.meta.url);
 async function harness(){
   const root=await mkdtemp(join(tmpdir(),'aragi-autosettle-'));
   const clip=await readFile(fixture);
-  let mode='completed';
+  let mode='completed',calls=0;
   const provider=async(url,opts={})=>{
     const u=new URL(url);
     if(u.pathname.endsWith('/models')){
@@ -27,8 +27,16 @@ async function harness(){
     }
     if(u.hostname==='cdn.example.test')
       return new Response(clip,{headers:{'content-type':'video/mp4','content-length':String(clip.length)}});
-    if(opts.method==='POST')
+    if(opts.method==='POST'){
+      calls++;
+      if(mode==='reject-prompt'||mode==='unknown-400'){
+        const {prompt}=JSON.parse(opts.body);
+        const message=mode==='reject-prompt'?`当前视频模型提示词最多 10 个字符，完整提示词为 ${[...prompt].length} 个字符。系统不会自动截断，请精简当前输入、连线内容或技能上下文后重试`:'invalid parameter';
+        return Response.json({error:{type:'invalid_request_error',code:'upstream_error',message}}, {status:400});
+      }
+      if(mode==='timeout')throw new Error('fixture transport timeout');
       return Response.json({id:u.hostname==='huatianli.cc'?'task_hub_1':'task_888_1'});
+    }
     if(u.pathname.endsWith('/content'))
       return new Response(clip,{headers:{'content-type':'video/mp4','content-length':String(clip.length)}});
     if(mode==='failed')
@@ -63,7 +71,7 @@ async function harness(){
     await app.aiideVideo.close();
     await rm(root,{recursive:true,force:true});
   };
-  return {app,call,close,setMode:m=>{mode=m}};
+  return {app,call,close,setMode:m=>{mode=m},calls:()=>calls};
 }
 
 async function hubmodelFunded(h){
@@ -233,4 +241,36 @@ test('888API lite flat: sukses -> settle measured per-submit ¥3,5 (Rp9.597) + m
   const after=(await h.call('/api/credits/lots')).data.lots[0];
   assert.equal(after.unallocatedRp,32260);
   assert.equal(after.providerRemainingRp,72663);
+});
+
+test('confirmed provider prompt rejection restores the entire hold once without another POST',async t=>{
+ const h=await harness();t.after(h.close);
+ await hubmodelFunded(h);await configure(h,'hubmodel',30000,32260);
+ h.setMode('reject-prompt');
+ const quote=12097,input=submitInput(MODEL_S);
+ const submit=await h.call('/api/aiide-video/submit','POST',{input,consent:'I_ACCEPT_PROVIDER_CHARGES',expectedQuote:quote});
+ assert.equal(submit.status,201,JSON.stringify(submit.data));
+ const id=submit.data.job.id;
+ assert.equal((await h.call('/api/credits/me')).data.held,quote);
+ await h.app.aiideVideo.pump();await h.app.aiideVideo.pump();
+ const j=h.app.aiideVideo.job(id);
+ assert.equal(j.status,'failed');assert.equal(j.errorCode,'VIDEO_PROVIDER_PROMPT_REJECTED');assert.equal(j.providerTaskId,null);
+ const me=(await h.call('/api/credits/me')).data;
+ assert.equal(me.held,0);assert.equal(me.available,50000);assert.equal(me.spent,0);
+ const row=(await h.call('/api/credits/admin')).data.usage.find(u=>u.job===id);
+ assert.equal(row.state,'released');assert.equal(row.charged,0);assert.equal(h.calls(),1);
+ await assert.rejects(h.app.aiideVideo.reconcile({id,outcome:'confirmed_not_created'}),{code:'VIDEO_RECONCILE_INVALID'});
+ assert.equal(h.calls(),1);
+});
+test('generic 400 and transport timeout retain the hold and are never automatically resent',async t=>{
+ for(const mode of ['unknown-400','timeout']){
+  const h=await harness();t.after(h.close);
+  await hubmodelFunded(h);await configure(h,'hubmodel',30000,32260);h.setMode(mode);
+  const submit=await h.call('/api/aiide-video/submit','POST',{input:submitInput(MODEL_S),consent:'I_ACCEPT_PROVIDER_CHARGES',expectedQuote:12097});
+  assert.equal(submit.status,201);
+  await h.app.aiideVideo.pump();await h.app.aiideVideo.pump();
+  assert.equal(h.app.aiideVideo.job(submit.data.job.id).status,'submission_unknown');
+  assert.equal((await h.call('/api/credits/me')).data.held,12097);
+  assert.equal(h.calls(),1);
+ }
 });

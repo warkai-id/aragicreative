@@ -391,6 +391,21 @@ export function compileVideo(input, resolveAsset, options = {}) {
   };
 }
 
+// Only the structured 400 observed from Hubmodel's prompt validator is
+// currently strong enough to infer that this synchronous request was not
+// accepted. Do not classify generic 4xx/5xx, timeouts or any response with
+// a task ID as safe to release or retry.
+function hubmodelPromptRejected(status, data, payload, taskId) {
+  const err=data?.error;
+  if (status!==400||taskId||err?.type!=="invalid_request_error"||
+      err.code!=="upstream_error"||typeof err.message!=="string"||
+      typeof payload?.prompt!=="string") return false;
+  const match=err.message.match(/^当前视频模型提示词最多 (\d{1,5}) 个字符，完整提示词为 (\d{1,5}) 个字符。系统不会自动截断，请精简当前输入、连线内容或技能上下文后重试$/u);
+  if (!match) return false;
+  const [,limit,actual]=match.map(Number);
+  return limit>0&&actual>limit&&actual===[...payload.prompt].length;
+}
+
 export function channelAdapter(provider, secret, fetchImpl) {
   const origin = origins[provider];
   if (!profiles.some((model) => model.provider === provider))
@@ -426,7 +441,10 @@ export function channelAdapter(provider, secret, fetchImpl) {
       const id = data.task_id || data.id || data.data?.task_id || data.data?.id;
       if (!res.ok || !id) {
         const e = videoError("AIIDE_SUBMISSION_UNKNOWN", res.ok ? 502 : res.status);
-        e.feedback = feedbackCode(data, res.status);
+        if(provider==="hubmodel"&&hubmodelPromptRejected(res.status,data,plan.payload,id)){
+          e.definitelyNotAccepted=true;
+          e.feedback="VIDEO_PROVIDER_PROMPT_REJECTED";
+        }else e.feedback = feedbackCode(data, res.status);
         throw e;
       }
       taskPath(id);
@@ -441,7 +459,7 @@ export function channelAdapter(provider, secret, fetchImpl) {
         });
       const body = Array.isArray(d.data) ? d : (d.data ?? d),
         state = String(body.status ?? d.status ?? "").toLowerCase();
-      const progress = providerProgress(body.progress);
+      const progress = providerProgress(body.progress) ?? providerProgress(d.progress);
       if (["completed", "succeeded", "success"].includes(state))
         return {
           state: "succeeded",
