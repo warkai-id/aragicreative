@@ -25,8 +25,9 @@ export function routeModelIds(provider) {
   return profiles.filter((m) => m.provider === provider).map((m) => m.id);
 }
 export function modelEnabled(route, modelId) {
-  // Tanpa entri = ON (kompatibel dengan control lama sebelum ada sakelar).
-  return route?.models?.[modelId]?.enabled !== false;
+  const enabled = route?.models?.[modelId]?.enabled;
+  if (profiles.some((m) => m.id === modelId && m.pilotOptIn)) return enabled === true;
+  return enabled !== false;
 }
 export function enabledRouteModels(provider, route) {
   return routeModelIds(provider).filter((id) => modelEnabled(route, id));

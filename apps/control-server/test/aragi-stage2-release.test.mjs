@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { randomBytes } from 'node:crypto';
 import { request as httpRequest } from 'node:http';
+import { modelEnabled } from '../video-control.mjs';
 import { openCredits } from '../credit-ledger.mjs';
 import { feedbackCode } from '../../../packages/providers/src/video-feedback.mjs';
 import { createLocalConsole } from '../server.mjs';
@@ -27,6 +28,7 @@ import {
   compileVideo,
   plazaCatalog,
   profiles,
+  HUBMODEL_HT25_ID,
 } from '../../../packages/providers/src/video-routes.mjs';
 
 const ROUTE3 = 'Seedance2.5 · 720P（全参考）';
@@ -496,4 +498,25 @@ test('Terminal Hubmodel render timeout has specific customer-safe feedback but n
   const message = classifyUserError('VIDEO_PROVIDER_RENDER_TIMEOUT');
   assert.match(message.label, /kehabisan waktu/);
   assert.match(message.fundStatus, /Cek riwayat kredit/);
+});
+
+test('HT model is an explicit 720p pilot, with verified catalog estimate and bound full-reference request', () => {
+  const model=HUBMODEL_HT25_ID;
+  assert.equal(modelEnabled({},model),false);
+  assert.equal(modelEnabled({models:{[model]:{enabled:true}}},model),true);
+  const quote=aragiVideoQuote({provider:'hubmodel',model,resolution:'720p',duration:5,marginPerSecond:0,maxMarginRp:0});
+  assert.equal(quote.providerCny,2.25);
+  assert.equal(quote.totalRp,6170);
+  assert.equal(aragiVideoQuote({provider:'hubmodel',model,resolution:'1080p',duration:5}),null);
+  assert.equal(aragiVideoQuote({provider:'hubmodel',model,resolution:'720p',duration:3}),null);
+  const refs = Object.fromEntries(['image','image','video','audio','audio'].map((kind,i) => {
+    const id='mat_fixture_ht_'+i;
+    return [id,{id,kind,bytes:64,durationSeconds:kind==='video'?5:2,mime:kind==='audio'?'audio/mpeg':'',providerReference:'https://media.example/'+id}];
+  }));
+  const input={model,mode:'reference',resolution:'720p',ratio:'9:16',duration:5,prompt:'Use @image1, @image2, @video1, @audio1 and @audio2.',assets:Object.values(refs).map(a=>({assetId:a.id,role:'reference_'+a.kind}))};
+  const plan=compileVideo(input,id=>refs[id],{forDispatch:true,payloadShape:'content'});
+  assert.equal(plan.payload.model,model);
+  assert.equal(plan.payload.prompt,'Use @图片1, @图片2, @视频1, @音频1 and @音频2.');
+  assert.deepEqual(plan.payload.content.map(x=>x.role),['reference_image','reference_image','reference_video','reference_audio','reference_audio']);
+  assert.throws(()=>compileVideo({...input,prompt:'Use @video2'},id=>refs[id]),{code:'VIDEO_TAG_UNBOUND'});
 });

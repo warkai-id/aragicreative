@@ -3,7 +3,7 @@ import {operatorView,aragiVideoQuote,classifyUserError,ARAGI_MARGIN_PER_SECOND,A
 import {warkaiBridge} from './warkai-previz.mjs';
 import {previzTargets,planPreviz} from './previz-plan.mjs';
 import {productionAccounts} from './production-accounts.mjs';
-import {profiles,plazaCatalog,compileVideo,routedModelId} from '../../packages/providers/src/video-routes.mjs';
+import {profiles,plazaCatalog,compileVideo,routedModelId,HUBMODEL_HT25_ID,HUBMODEL_HT25_CNY_720P} from '../../packages/providers/src/video-routes.mjs';
 import {normalizeMotionSpec,compileMotion} from '../../packages/workflow/src/motion.mjs';
 import {createImageEngine} from './image-engine.mjs';
 import {createStudioCapabilities,isLlmModel} from './studio-capabilities.mjs';
@@ -193,6 +193,7 @@ export function createLocalConsole({googleAuth=createGoogleAuth(),host='127.0.0.
  // Harga docs Hubmodel (https://huatianli.cc/docs/, dibaca 25 Nov 2026), kurs ¥1=Rp2.742.
  // Flat per-submit; konflik flat vs per-detik katalog ditampilkan sebagai catatan.
  const hubmodelDocsPrice={
+  [HUBMODEL_HT25_ID]:{cny:HUBMODEL_HT25_CNY_720P,perSecond:true,note:'Pilot HT 720p: Model Plaza ¥0,45/dtk, minimal 4 dtk; debit aktual perlu dicocokkan.'},
   // ID katalog live /v1/models (Periksa Koneksi 26 Nov 2026); tarif per-detik.
   // Total 30 dtk: S TERBUKTI tagihan Tes 02 (¥10,5, 26 Nov 2026); Route 3
   // tarif/dtk TERBUKTI Tes 01 (5 dtk = ¥2,34). Lanchi B: FLAT per request

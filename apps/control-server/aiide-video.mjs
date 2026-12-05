@@ -12,7 +12,7 @@ import {createReadStream} from 'node:fs';
 import {join,resolve} from 'node:path';
 import {randomBytes,createHash} from 'node:crypto';
 import {isIP} from 'node:net';
-import {compileVideo,channelAdapter,origins,videoError} from '../../packages/providers/src/video-routes.mjs';
+import {compileVideo,channelAdapter,origins,videoError,HUBMODEL_HT25_ID} from '../../packages/providers/src/video-routes.mjs';
 import {aragiMarginRp,aragiVideoQuote,ARAGI_MARGIN_MAX_RP,ARAGI_MARGIN_PER_SECOND,researchVideoEstimate,researchRouteMinEstimate} from './operator-view.mjs';
 import {createProviderConnectionTester} from './provider-connection.mjs';
 import {terminal,ownerOf,providerOf,openJob,usesSlot,initialControl,settingsUpdate,routeSummary,queueInfo,modelProvider,normalizeControl,modelEnabled,enabledRouteModels} from './video-control.mjs';
@@ -191,6 +191,12 @@ export function createAiideVideoEngine({root,keyPool,creditLedger=null,online=fa
   // karena settle gagal: hold ditandai needs_settlement untuk settle manual.
   if(!creditLedger?.settle)return;
   if(typeof creditLedger.canSend==='function'&&!creditLedger.canSend(j.id))return;
+  // Catalog price is an estimate. On the HT pilot, do not claim measured
+  // provider debit until supplied through the existing evidence flow.
+  if(j.model===HUBMODEL_HT25_ID){
+   j.needsSettlement=true;j.settleError='VIDEO_HT_ACTUAL_COST_UNVERIFIED';
+   await save();return;
+  }
   const price=j.price||null;
   const lot=typeof creditLedger.lotForOwner==='function'?creditLedger.lotForOwner(ownerOf(j),providerOf(j)):null;
   const seconds=Number.isFinite(j.mediaDuration)?Math.max(0,Math.round(j.mediaDuration)):null;
@@ -359,7 +365,7 @@ export function createAiideVideoEngine({root,keyPool,creditLedger=null,online=fa
    for(const r of eligible){
     const key=await keyPool.preview('video',r.id);if(!key.selected)continue;
     const live=await channelModels(key.selected);
-    const candidates=enabledRouteModels(r.id,r).filter((id)=>live.includes(id));
+    const candidates=enabledRouteModels(r.id,r).filter((id)=>live.includes(id)&&id!==HUBMODEL_HT25_ID);
     for(const model of candidates){
      try{
       const shape=['content','legacy'].includes(options.payloadShape)?options.payloadShape:payloadShapeFor(r.id);

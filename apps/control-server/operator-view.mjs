@@ -1,7 +1,7 @@
 import {createHmac} from 'node:crypto';
 import {modelEnabled} from './video-control.mjs';
 import {EIGHT_API_IMAGE_MODELS} from '../../packages/providers/src/888api-image-plan.mjs';
-import {profiles} from '../../packages/providers/src/video-routes.mjs';
+import {profiles,HUBMODEL_HT25_ID,HUBMODEL_HT25_CNY_720P} from '../../packages/providers/src/video-routes.mjs';
 
 const videoModels=[...profiles];
 const pick=(value,keys)=>Object.fromEntries(keys.filter(k=>Object.hasOwn(value,k)).map(k=>[k,value[k]]));
@@ -165,6 +165,7 @@ export function operatorView(secret){
 // The active route's booking cap is separate (clipLimit, video-control.mjs).
 export const IDR_PER_CNY=2742;
 const hubmodelPerSecond={
+ [HUBMODEL_HT25_ID]:HUBMODEL_HT25_CNY_720P,
  'Seedance2.5 · 720P（全参考）':0.468,
  'seedance2.5-S（全参考）':0.35,
 };
@@ -190,6 +191,7 @@ function modelShortInfo(m){
  return `${short} — ${price?price+', ':''}${dur}, ref ${m.maxImages??0}/${m.maxVideos??0}/${m.maxAudios??0}`;
 }
 export function researchPrice(id,resolution,seconds=5){
+ if(id===HUBMODEL_HT25_ID && ((resolution&&resolution!=='720p')||seconds<4||seconds>30))return null;
  if(id==='seedance-2.5 · 720P · 澜驰B(¥7.5)')return Math.round(7.5*IDR_PER_CNY);
  if(id==='seedance2.5-720p-lite')return Math.round(3.5*IDR_PER_CNY);
  if(id==='seedance2.5-720-max')return Math.round(5*IDR_PER_CNY);
@@ -213,6 +215,7 @@ export function aragiMarginRp(duration,marginPerSecond=ARAGI_MARGIN_PER_SECOND,m
 }
 export function aragiVideoQuote({provider,model,resolution='720p',duration,idrPerCny=IDR_PER_CNY,marginPerSecond=ARAGI_MARGIN_PER_SECOND,maxMarginRp=ARAGI_MARGIN_MAX_RP}={}){
  if(!Number.isInteger(duration)||duration<1||duration>30)return null;
+ if(model===HUBMODEL_HT25_ID && ((provider&&provider!=='hubmodel')||resolution!=='720p'||duration<4))return null;
  if(!Number.isFinite(idrPerCny)||idrPerCny<=0)return null;
  const perSec=hubmodelPerSecond[model]??(model==='seedance2.5-flash-720p'?0.20:null);
  const flat=flatCnyPerVideo[model]??null;

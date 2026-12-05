@@ -19,6 +19,10 @@ const base = {
   supportsAudio: false,
   supportsWatermark: false,
 };
+// Exact public model name copied from Hubmodel Model Plaza (6 Dec 2026).
+// The live key catalog must independently recognize it before dispatch.
+export const HUBMODEL_HT25_ID = "HT-2.5（满血·官链）";
+export const HUBMODEL_HT25_CNY_720P = 0.45;
 // ID model Hubmodel = nama persis dari katalog live GET /v1/models
 // (terverifikasi via Periksa Koneksi, 26 Nov 2026), BUKAN ID dari docs
 // (docs memakai seedance-2-5-301010线路3 / seedance_2.5_720p(稳定) —
@@ -79,6 +83,19 @@ export const profiles = [
     ratioOptions: ["9:16", "16:9", "1:1", "4:3", "3:4", "21:9"],
     referenceAudioFormats: ["audio/mpeg"],
   },
+  {
+    ...base,
+    id: HUBMODEL_HT25_ID,
+    label: "HT 2.5 Full Reference 720p · Pilot",
+    provider: "hubmodel",
+    pilotOptIn: true,
+    promptMaxChars: 8000, // Conservative Aragi pilot limit, not a provider claim.
+    promptLimitSource: "app",
+    minDuration: 4,
+    resolutions: ["720p"],
+    ratioOptions: ["9:16", "16:9", "1:1", "4:3", "3:4"],
+    referenceAudioFormats: ["audio/mpeg"],
+  },
   // 888API lite: 720p tetap, rasio 9:16/16:9/1:1 (9:16 belum terkonfirmasi
   // di kartu — dibuktikan tes live), durasi 4–30 dtk, refs 30/10/10,
   // prompt maks 10.000 karakter. Flat ¥3,5/request — JANGAN hitung per detik.
@@ -137,7 +154,7 @@ export const plazaCatalog = Object.freeze([
   Object.freeze({
     id: "ht-2.5",
     label: "HT 2.5",
-    providerCatalogName: "HT-2.5（满血·官链）",
+    providerCatalogName: HUBMODEL_HT25_ID,
     provider: "hubmodel",
     allowedProviders: Object.freeze(["hubmodel"]),
     modes: Object.freeze(["text_to_video", "reference"]),
@@ -152,7 +169,7 @@ export const plazaCatalog = Object.freeze([
     pricingVerified: true, // Official catalog only, not measured provider debit.
     catalogPricing: Object.freeze({
       currency: "CNY", unit: "second", minimumBilledSeconds: 4,
-      byResolution: Object.freeze({"480p": 0.30, "720p": 0.45, "1080p": 1.20, "4k": 3.00}),
+      byResolution: Object.freeze({"480p": 0.30, "720p": HUBMODEL_HT25_CNY_720P, "1080p": 1.20, "4k": 3.00}),
     }),
     activationBlockedReason: "PLAZA_HT_API_ROUTE_UNVERIFIED",
   }),
@@ -306,8 +323,12 @@ export function compileVideo(input, resolveAsset, options = {}) {
   // bentuk kanonis Seedance 2.5 (Runware) — BUKAN "@Image 1" atau "@image1".
   const prompt = input.prompt.replace(
     /(?<![\w@])@(image|audio|video)[ \t]*(\d+)\b/gi,
-    (_, kind, n) =>
-      "@" + kind[0].toUpperCase() + kind.slice(1).toLowerCase() + Number(n),
+    (_, kind, n) => {
+      const token = kind.toLowerCase();
+      return "@" + (model.id === HUBMODEL_HT25_ID
+        ? { image: "图片", audio: "音频", video: "视频" }[token]
+        : token[0].toUpperCase() + token.slice(1)) + Number(n);
+    },
   );
   const payload = {
     model: model.id,
