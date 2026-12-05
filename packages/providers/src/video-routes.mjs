@@ -62,6 +62,7 @@ export const profiles = [
   {
     ...base,
     id: hubLanchiBId,
+    providerStatusHint: "catalog-not-reconfirmed",
     label: "Seedance 2.5 Lanchi B 720p",
     provider: "hubmodel",
     promptMaxChars: 20000,
@@ -74,6 +75,7 @@ export const profiles = [
   {
     ...base,
     id: "seedance2.5-S（全参考）",
+    maxReferenceAssetBytes: 10_000_000, // Official Model Plaza: 10 MB per reference asset.
     label: "Seedance 2.5 Full Reference S 720p",
     provider: "hubmodel",
     // Hubmodel Common Logs, 6 Dec 2026: HTTP 400, provider maximum 8,000.
@@ -103,6 +105,7 @@ export const profiles = [
   {
     ...base,
     id: eightLiteId,
+    providerStatusHint: "new-jobs-paused",
     label: "Seedance 2.5 Lite 720p",
     provider: "888api",
     promptMaxChars: 10000,
@@ -118,6 +121,7 @@ export const profiles = [
   {
     ...base,
     id: eightMaxId,
+    providerStatusHint: "new-jobs-paused",
     label: "Seedance 2.5 Max 720p",
     provider: "888api",
     promptMaxChars: 20000,
@@ -132,6 +136,7 @@ export const profiles = [
   {
     ...base,
     id: eightFlashId,
+    maxAudioTotalSeconds: 30, // Official 888API docs: combined audio limit for this ID only.
     label: "Seedance 2.5 Flash 720p",
     provider: "888api",
     promptMaxChars: 10000,
@@ -289,12 +294,17 @@ export function compileVideo(input, resolveAsset, options = {}) {
     media = { images: [], videos: [], audios: [] };
   let totalVideoBytes = 0;
   let totalVideoDuration = 0;
+  let totalAudioDuration = 0;
   for (const ref of refs) {
     const a = resolveAsset(ref.assetId);
     if (!a || ref.role !== "reference_" + a.kind || seen.has(a.id))
       throw videoError("ASSET_ROLE_MISMATCH");
     if (a.kind === "audio" && model.referenceAudioFormats && !model.referenceAudioFormats.includes(a.mime))
       throw videoError("REFERENCE_AUDIO_MP3_REQUIRED");
+    if (model.maxReferenceAssetBytes && Number.isFinite(a.bytes) && a.bytes > model.maxReferenceAssetBytes)
+      throw videoError("VIDEO_REFERENCE_FILE_SIZE_EXCEEDED");
+    if (a.kind === "audio" && Number.isFinite(a.durationSeconds))
+      totalAudioDuration += a.durationSeconds;
     if (a.kind === "video") {
       if (Number.isFinite(a.bytes)) totalVideoBytes += a.bytes;
       if (Number.isFinite(a.durationSeconds)) totalVideoDuration += a.durationSeconds;
@@ -318,6 +328,8 @@ export function compileVideo(input, resolveAsset, options = {}) {
     throw videoError("VIDEO_REFERENCE_SIZE_EXCEEDED");
   if (counts.video > 0 && model.videoDurationMustFitOutput && totalVideoDuration > input.duration + 0.05)
     throw videoError("VIDEO_REFERENCE_DURATION");
+  if (model.maxAudioTotalSeconds && totalAudioDuration > model.maxAudioTotalSeconds + 1e-6)
+    throw videoError("VIDEO_REFERENCE_AUDIO_DURATION");
   if (options.forDispatch && missingReferences.length)
     throw videoError("AIIDE_LOCAL_ASSETS_NEED_PUBLIC_REFERENCE");
   // Token referensi dinormalisasi ke @Image1/@Audio1 (kapital, tanpa spasi),

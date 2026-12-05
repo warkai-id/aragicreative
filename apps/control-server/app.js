@@ -151,6 +151,8 @@ function sdSpecificationLines(model, mode, promptLimit, automatic){
   ? `${new Intl.NumberFormat(t('id-ID','en-US')).format(promptLimit.max)} ${t('karakter','characters')} · ${promptLimit.verified?t('batas provider','provider limit'):t('batas Aragi; batas provider belum terverifikasi','Aragi limit; provider limit not verified')}`
   : t('Batas belum terverifikasi','Limit not verified');
  const rows=[[t('Prompt','Prompt'),prompt]];
+ if(model.providerStatusHint==='new-jobs-paused')rows.push([t('Status provider','Provider status'),t('Pengiriman baru ditangguhkan menurut dokumentasi terakhir.','New submissions were paused in the last published documentation.')]);
+ if(model.providerStatusHint==='catalog-not-reconfirmed')rows.push([t('Status provider','Provider status'),t('Model dan harga lama belum cocok dengan katalog terbaru.','The previous model and price have not been matched to the latest catalog.')]);
  if(automatic)rows.push([t('Rute','Route'),t('Spesifikasi mengikuti rute yang dipilih otomatis. Pilih model langsung untuk melihat batas pastinya.','Specifications depend on the automatically selected route. Choose a model directly to see its limits.')]);
  const frames=mode==='image_to_video'||mode==='first_last';
  if(mode==='text_to_video'){
@@ -158,6 +160,7 @@ function sdSpecificationLines(model, mode, promptLimit, automatic){
   return rows;
  }
  if(automatic&&!frames)return rows;
+ if(model.maxReferenceAssetBytes)rows.push([t('Ukuran per file','Per-file size'),`${model.maxReferenceAssetBytes/1e6} MB · ${t('batas provider','provider limit')}`]);
  const images=frames?Math.min(model.maxImages||0,mode==='first_last'?2:1):model.maxImages;
  rows.push([t('Gambar','Images'),images?`${t('Maks.','Max.')} ${images} ${t('gambar','images')}`:no]);
  if(frames){
@@ -175,7 +178,7 @@ function sdSpecificationLines(model, mode, promptLimit, automatic){
  if(model.maxAudios){
   audio.push(`${t('Maks.','Max.')} ${model.maxAudios} ${t('audio','audio clips')}`);
   if(model.referenceAudioFormats?.length)audio.push(model.referenceAudioFormats.map(f=>({'audio/mpeg':'MP3','audio/wav':'WAV'})[f]||f).join(' / '));
-  if(Number.isFinite(model.maxAudioTotalSeconds))audio.push(`${model.maxAudioTotalSeconds} ${t('detik total','seconds total')}`);
+  if(Number.isFinite(model.maxAudioTotalSeconds))audio.push(`${model.maxAudioTotalSeconds} ${t('detik total · batas provider','seconds total · provider limit')}`);
   else if(model.family!=='external')audio.push(t('30 detik total · batas Aragi','30 seconds total · Aragi limit'));
   else if(model.audioDurationEvidence==='combined-limit-observed')audio.push(t('Provider membatasi total durasi; angka pastinya belum diketahui','Provider limits total duration; the exact limit is not yet known'));
   else audio.push(t('Batas durasi provider belum terverifikasi','Provider duration limit not verified'));
@@ -257,6 +260,8 @@ function sdAttachmentCheck(items){
  const outDuration=Number($('sd-duration')?.value)||model?.maxDuration||30;
  if(sdMode()==='text_to_video'&&items.length)throw Error(videoText('Lepas lampiran atau pilih mode referensi.','Remove attachments or select reference mode.'));
  for(const a of items){counts[a.kind]++;
+  if(model?.maxReferenceAssetBytes&&Number.isFinite(a.bytes)&&a.bytes>model.maxReferenceAssetBytes)throw Error('VIDEO_REFERENCE_FILE_SIZE_EXCEEDED');
+  if(a.kind==='audio'&&Number.isFinite(a.durationSeconds))seconds.audio+=a.durationSeconds;
   if(a.kind==='audio'&&model.referenceAudioFormats&&!model.referenceAudioFormats.includes(a.mime))throw Error('REFERENCE_AUDIO_MP3_REQUIRED');
   if(a.kind==='video'){
    if(Number.isFinite(a.bytes))totalVideoBytes+=a.bytes;
@@ -266,7 +271,6 @@ function sdAttachmentCheck(items){
    if(a.kind==='audio'&&a.bytes>5*1024*1024)throw Error('Audio maksimal 5 MB per file.');
    if(a.kind==='audio'&&a.mime!=='audio/mpeg')throw Error('Audio referensi harus MP3.');
    if(!a.inspected||!Number.isFinite(a.durationSeconds)||a.durationSeconds<=0)throw Error('MEDIA_UNREADABLE_OR_FFPROBE_MISSING');
-   if(a.kind==='audio')seconds.audio+=a.durationSeconds;
   }
  }
  if(counts.image>(model.family==='external'?model.maxImages:Math.min(10,model.maxImages))||counts.video>model.maxVideos||counts.audio>model.maxAudios)throw Error('REF_LIMIT');
@@ -274,6 +278,7 @@ function sdAttachmentCheck(items){
  if(counts.video>0&&maxVideoBytes>0&&totalVideoBytes>maxVideoBytes)throw Error('VIDEO_REFERENCE_SIZE_EXCEEDED');
  if(counts.video>0&&model?.videoDurationMustFitOutput!==false&&seconds.video>outDuration+0.05)throw Error('VIDEO_REFERENCE_DURATION');
  if(model.family!=='external'&&items.filter(a=>a.kind==='audio').reduce((sum,a)=>sum+a.bytes,0)>5*1024*1024)throw Error('Total ukuran audio maksimal 5 MB.');
+ if(model.maxAudioTotalSeconds&&seconds.audio>model.maxAudioTotalSeconds+1e-6)throw Error('VIDEO_REFERENCE_AUDIO_DURATION');
  if(model.family!=='external'&&(seconds.audio>30.001||seconds.video>30.001))throw Error('VIDEO_REFERENCE_DURATION');
  if(sdMode()==='image_to_video'&&items.length>1)throw Error('Mode gambar awal hanya menerima satu gambar.');
  if(sdMode()==='first_last'&&items.length>2)throw Error('Mode awal/akhir hanya menerima dua gambar.');
@@ -329,7 +334,7 @@ function sdRenderAssets(){
  $('sd-audio-group').hidden=(frames||!model?.maxAudios)&&!count('audio');
  const acceptsWav=model?.family==='external'&&(!model.referenceAudioFormats||model.referenceAudioFormats.includes('audio/wav'));
  $('sd-audio-upload').accept=acceptsWav?'audio/mpeg,.mp3,audio/wav,.wav':'audio/mpeg,.mp3';
- const audioLimit=model?.family==='external'?(acceptsWav?' s · MP3 / WAV':' s · MP3'):' / 30 s · MP3 · 5 MB';
+ const audioLimit=model?.family==='external'?((model.maxAudioTotalSeconds?' / '+model.maxAudioTotalSeconds:'')+(acceptsWav?' s · MP3 / WAV':' s · MP3')):' / 30 s · MP3 · 5 MB';
  sdText('sd-audio-summary',count('audio')+' / '+(model?.maxAudios||0)+' audio · '+total('audio')+audioLimit+(model?.audioDurationEvidence==='combined-limit-observed'?videoText(' · batas durasi total provider belum diketahui',' · exact provider total duration limit unknown'):''));
  $('sd-audio-assets').replaceChildren();
  const videoAllowed=!frames&&!!model?.maxVideos;

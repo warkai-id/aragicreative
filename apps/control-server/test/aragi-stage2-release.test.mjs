@@ -532,3 +532,20 @@ test('Route 3 terminal audio-duration rejection is distinct from a video length 
  assert.match(publicResult.action,/angka batas pastinya/);
  assert.match(publicResult.fundStatus,/Cek riwayat kredit/);
 });
+
+test('only documented limits block the affected model before dispatch',()=>{
+ const assets={
+  img:{id:'img',kind:'image',bytes:10000000},
+  a1:{id:'a1',kind:'audio',bytes:3000,durationSeconds:15,mime:'audio/mpeg'},
+  a2:{id:'a2',kind:'audio',bytes:3000,durationSeconds:15,mime:'audio/mpeg'},
+ };
+ const lookup=id=>assets[id];
+ const make=(model,ids)=>({model,mode:'reference',ratio:'9:16',resolution:'720p',duration:5,prompt:'A short clip.',assets:ids.map(assetId=>({assetId,role:'reference_'+assets[assetId].kind}))});
+ assert.equal(compileVideo(make(FLASH_888,['img','a1','a2']),lookup).attachmentCount,3);
+ assets.a2.durationSeconds=15.01;
+ assert.throws(()=>compileVideo(make(FLASH_888,['img','a1','a2']),lookup),{code:'VIDEO_REFERENCE_AUDIO_DURATION'});
+ assert.equal(compileVideo(make(ROUTE3,['img','a1','a2']),lookup).attachmentCount,3);
+ assert.equal(compileVideo(make(MODEL_S,['img']),lookup).attachmentCount,1);
+ assets.img.bytes++;
+ assert.throws(()=>compileVideo(make(MODEL_S,['img']),lookup),{code:'VIDEO_REFERENCE_FILE_SIZE_EXCEEDED'});
+});

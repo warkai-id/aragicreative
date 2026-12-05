@@ -37,6 +37,14 @@ const feedbackMessages = {
     "Saldo provider tidak cukup.",
     "The provider reported insufficient credit.",
   ],
+  VIDEO_REFERENCE_FILE_SIZE_EXCEEDED: [
+    "Ukuran salah satu file melampaui batas model. Dana tidak dipotong.",
+    "One attachment exceeds the model’s per-file size limit. No funds were deducted.",
+  ],
+  VIDEO_REFERENCE_AUDIO_DURATION: [
+    "Total durasi audio referensi melampaui batas model. Dana tidak dipotong.",
+    "The total reference audio duration exceeds the model limit. No funds were deducted.",
+  ],
   VIDEO_REFERENCE_DURATION: [
     "Aset tidak valid: total durasi video referensi melebihi durasi output. Kurangi lampiran atau naikkan durasi output. Dana tidak dipotong.",
     "Invalid attachment: total reference video duration exceeds output duration. Reduce attachments or increase output duration. No balance was deducted.",

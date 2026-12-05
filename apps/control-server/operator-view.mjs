@@ -5,7 +5,7 @@ import {profiles,HUBMODEL_HT25_ID,HUBMODEL_HT25_CNY_720P} from '../../packages/p
 
 const videoModels=[...profiles];
 const pick=(value,keys)=>Object.fromEntries(keys.filter(k=>Object.hasOwn(value,k)).map(k=>[k,value[k]]));
-const capabilityFields=['modes','minDuration','maxDuration','durationStep','ratioOptions','resolutions','supportsAudio','supportsWatermark','supportsSeed','supportsDraft','maxImages','maxVideos','maxAudios','sizes','maxReferences','maxReferenceBytes','maxVideoTotalBytes','videoDurationMustFitOutput','promptMaxChars','promptLimitSource','referenceAudioFormats','audioDurationEvidence','maxAudioTotalSeconds'];
+const capabilityFields=['modes','minDuration','maxDuration','durationStep','ratioOptions','resolutions','supportsAudio','supportsWatermark','supportsSeed','supportsDraft','maxImages','maxVideos','maxAudios','sizes','maxReferences','maxReferenceBytes','maxVideoTotalBytes','videoDurationMustFitOutput','promptMaxChars','promptLimitSource','referenceAudioFormats','audioDurationEvidence','maxAudioTotalSeconds','maxReferenceAssetBytes','providerStatusHint'];
 const privateFields=new Set(['provider','sources','sourceUrls','documentationUrls','endpoint','payload','contract','keyId','keyLabel','resultHost','providerTaskId','httpStatus','feedback','availableAccounts','sourceUrl','origin','modelCompatibility','costEstimate','simulatedRequests','catalogModels','activationState','apiKey','policy','requestUrl','resultUrl']);
 const videoIds=new Set(videoModels.map(m=>m.id));
 const imageIds=new Set(EIGHT_API_IMAGE_MODELS.map(m=>m.id));
@@ -23,7 +23,7 @@ export const publicError=code=>{
  return code;
 };
 const ASSET_INVALID_CODES=new Set([
- 'STUDIO_REFERENCE_INVALID','VIDEO_REFERENCE_SIZE_EXCEEDED','VIDEO_REFERENCE_DURATION',
+ 'STUDIO_REFERENCE_INVALID','VIDEO_REFERENCE_SIZE_EXCEEDED','VIDEO_REFERENCE_DURATION','VIDEO_REFERENCE_FILE_SIZE_EXCEEDED','VIDEO_REFERENCE_AUDIO_DURATION',
  'REFERENCE_AUDIO_MP3_REQUIRED','MEDIA_TOO_SMALL','UNSUPPORTED_MEDIA_SIGNATURE',
  'ASSET_TOO_LARGE','ASSET_SIZE_INVALID','MEDIA_UNREADABLE_OR_FFPROBE_MISSING',
  'REF_LIMIT','VIDEO_TAG_UNBOUND','ASSET_ROLE_MISMATCH','INVALID_ASSETS',
@@ -43,6 +43,10 @@ export function classifyUserError(rawCode,lang='id'){
    label:en?'Invalid attachment or input':'Aset atau input tidak valid',
    action:code==='VIDEO_REFERENCE_SIZE_EXCEEDED'
     ?(en?'Reduce total reference video size to at most 10 MB (10,000,000 bytes) without auto-cropping.':'Kurangi total ukuran video referensi maksimal 10 MB (10.000.000 byte).')
+    :code==='VIDEO_REFERENCE_AUDIO_DURATION'
+    ?(en?'Reduce the total length of the reference audio for this model.':'Kurangi total durasi audio referensi sesuai spesifikasi model.')
+    :code==='VIDEO_REFERENCE_FILE_SIZE_EXCEEDED'
+    ?(en?'Reduce the file size or select another attachment.':'Kurangi ukuran per file atau pilih lampiran lain.')
     :code==='VIDEO_REFERENCE_DURATION'
     ?(en?'Ensure total reference video duration does not exceed the selected output duration.':'Pastikan total durasi video referensi tidak melebihi durasi output yang dipilih.')
     :(en?'Check the attachment format, duration, size, and prompt tags, then try again.':'Periksa format, durasi, ukuran lampiran, dan tag prompt lalu coba lagi.'),
