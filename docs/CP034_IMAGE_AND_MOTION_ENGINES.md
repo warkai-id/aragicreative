@@ -4,7 +4,7 @@ Scope: Aragi Creative local console. Dramasaku and Studio Film are outside this 
 
 ## Studio Gambar
 
-1. Start the local console and sign in. A usable AIIDE key in Creative or Video is reused; credentials remain encrypted in the backend. An image-only key does not need video entitlement.
+1. Start the local console and sign in. Image and text calls use only the **Teks & Gambar** key group. Video uses only the **Video** group. There is no cross-group fallback. Credentials remain encrypted.
 2. Click **Periksa API gambar**. The initial supported image contract is **gpt-image-2** at **1024 × 1024**, one output per request. The key's current model catalog must contain that exact model. Other catalog image models are not advertised as supported until their request and response contracts are implemented.
 3. Enter a prompt, select shot size/framing/angle and attach zero to ten local reference images. Keep the total reference payload at or below 20 MiB. Import normalization and per-file limits from CP033 still apply.
 4. Click **Hasilkan Gambar** and confirm the named account/model and provider charges. Text-only requests use JSON `/v1/images/generations`; references use multipart `/v1/images/edits`, with actual local file bytes in attachment order. Image references do not require public URLs in this contract.

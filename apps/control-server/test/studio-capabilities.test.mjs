@@ -48,9 +48,7 @@ test("image capability uses image-only catalog on Creative key, refuses revoked/
   assert.equal((await cap.status()).configured, false);
 });
 
-// Router A Fase 1: kelompok Creative/Video digabung; pemilihan mengikuti
-// urutan route video; fallback hanya ke provider yang katalog live-nya
-// punya model untuk layanan itu; tanpa provider bermodel -> no_available_key.
+// Teks/gambar tidak memakai key Video, meski katalog Video mendukungnya.
 async function fixturePools(t) {
   const root = await mkdtemp(join(tmpdir(), "studio-cap-router-a-"));
   t.after(() => rm(root, { recursive: true, force: true }));
@@ -68,7 +66,7 @@ function catalogFetch(catalogs) {
   };
 }
 
-test("Router A: tanpa key Creative, memakai key Video provider aktif", async (t) => {
+test("Teks dan gambar menolak key Video yang punya model cocok", async (t) => {
   const pools = await fixturePools(t);
   const key = await pools.add({
     group: "video",
@@ -79,22 +77,23 @@ test("Router A: tanpa key Creative, memakai key Video provider aktif", async (t)
   });
   const cap = createStudioCapabilities({
     keyPools: pools,
-    fetchImpl: catalogFetch({ "888api.xin": ["gpt-image-2"] }),
+    fetchImpl: async () => assert.fail("Jangan cek katalog key Video"),
     routeProviders: () => ["888api"],
   });
-  const status = await cap.status();
-  assert.equal(status.provider, "888api");
-  assert.equal(status.group, "video");
-  assert.deepEqual(status.models, ["gpt-image-2"]);
-  assert.equal((await cap.select({ service: "image" })).id, key.id);
+  for (const service of ["image", "llm"]) {
+    assert.equal((await cap.status({ service })).state, "no_available_key");
+    assert.equal(await cap.select({ service }), null);
+  }
+  await assert.rejects(cap.authorize(key, "gpt-image-2"), { code: "IMAGE_MODEL_NOT_AVAILABLE" });
+  await assert.rejects(cap.authorize(key, "deepseek-chat", { service: "llm" }), { code: "WORKFLOW_LLM_MODEL_NOT_AVAILABLE" });
 });
 
 test("Router A: provider aktif tanpa model gambar jatuh ke provider berikut yang punya", async (t) => {
   const pools = await fixturePools(t);
   const hubKey = await pools.add({
-    group: "video",
+    group: "creative",
     provider: "hubmodel",
-    label: "Hubmodel video fixture",
+    label: "Hubmodel creative fixture",
     secret: "router-a-hubmodel-fixture-not-real",
     dailyLimit: 5,
   });
@@ -130,16 +129,16 @@ test("Router A: provider aktif tanpa model gambar jatuh ke provider berikut yang
 test("Router A: tidak ada provider bermodel -> no_available_key, bukan fallback diam-diam", async (t) => {
   const pools = await fixturePools(t);
   await pools.add({
-    group: "video",
+    group: "creative",
     provider: "hubmodel",
-    label: "Hubmodel video fixture",
+    label: "Hubmodel creative fixture",
     secret: "router-a-hubmodel-nomodel-not-real",
     dailyLimit: 5,
   });
   const cap = createStudioCapabilities({
     keyPools: pools,
     fetchImpl: catalogFetch({
-      "huatianli.cc": ["Seedance2.5 · 720P（全参考）"],
+      "huatianli.cc": ["gpt-image-2 · 高速通道", "Seedance2.5 · 720P（全参考）"],
     }),
     routeProviders: () => ["hubmodel", "888api"],
   });

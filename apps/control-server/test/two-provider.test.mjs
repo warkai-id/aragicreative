@@ -339,7 +339,7 @@ test("§6.5 LLM hanya Hubmodel, mode aiide tidak memanggil LLM, helptext tersama
       key: vaultKey,
     });
     await keyPools.add({
-      group: "video",
+      group: "creative",
       provider: "888api",
       label: "Kunci 888API tes",
       secret: "sk-888api-llm-test-1234567890",
@@ -352,7 +352,7 @@ test("§6.5 LLM hanya Hubmodel, mode aiide tidak memanggil LLM, helptext tersama
     const caps = createStudioCapabilities({ keyPools, fetchImpl });
     assert.equal(await caps.select({ service: "llm" }), null, "888api saja tidak boleh melayani LLM");
     await keyPools.add({
-      group: "video",
+      group: "creative",
       provider: "hubmodel",
       label: "Kunci Hubmodel tes",
       secret: "sk-hubmodel-llm-test-1234567890",

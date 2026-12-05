@@ -27,7 +27,7 @@ function stubPools(keyId, { previewId = keyId } = {}) {
       return { selected: previewId ? { id: previewId } : null };
     },
     async reserveForInternalDispatch(group, provider, { authorize } = {}) {
-      assert.equal(group, "video");
+      assert.equal(group, "creative");
       if (authorize) await authorize({ id: keyId });
       return { keyId, provider, secret: "workflow-llm-fixture-secret-not-real" };
     },
@@ -44,7 +44,7 @@ function stubCapabilities({ provider, keyId, catalogModels, state = "connected" 
         state,
         provider,
         keyId,
-        group: "video",
+        group: "creative",
         models: [],
         catalogModels,
       };

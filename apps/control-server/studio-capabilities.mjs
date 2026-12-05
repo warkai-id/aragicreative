@@ -1,4 +1,4 @@
-/** Reuse an eligible key from the merged Creative/Video pool, following the
+/** Reuse only an eligible Creative key, following the
  * active video route order (Router A Fase 1). Catalog reads never generate.
  * Image/LLM models are only ever taken from a provider's live /v1/models
  * catalog (Periksa Koneksi); a provider with no known model for a service
@@ -15,7 +15,7 @@ const IMAGE_MODELS_BY_PROVIDER = Object.freeze({
   hubmodel: HUBMODEL_IMAGE_MODELS,
   "888api": EIGHT_API_IMAGE_MODELS,
 });
-const CREATIVE_GROUPS = ["creative", "video"];
+const CREATIVE_GROUP = "creative";
 export function isLlmModel(model) {
   return (
     typeof model === "string" &&
@@ -28,10 +28,8 @@ export function createStudioCapabilities({
   fetchImpl = fetch,
   clock = Date.now,
   // Urutan provider aktif, mengikuti route video (prioritas tertinggi dulu).
-  // Default mengikuti prioritas rute (hubmodel, 888api) — Hubmodel aktif
-  // perdana, 888API disiapkan nonaktif (2 Des 2026). allowVideoKey
-  // dihapus (Router A): kelompok Creative/Video tidak lagi menggerbang
-  // routing — parameter lama diabaikan bila masih dikirim.
+  // Prioritas provider tetap mengikuti kebijakan admin. Hanya kelompok
+  // Teks & Gambar yang boleh dipakai untuk gambar dan teks.
   routeProviders = () => ["hubmodel", "888api"],
 } = {}) {
   const tester = createProviderConnectionTester({
@@ -45,16 +43,13 @@ export function createStudioCapabilities({
     let providers = routeProviders() || [];
     providers = [...new Set(providers.filter((p) => typeof p === "string"))];
     if (!providers.length) return [];
-    const collect = async (list) => {
-      const out = [];
-      for (const provider of list)
-        for (const group of CREATIVE_GROUPS) {
-          const { selected } = await keyPools.preview(group, provider);
-          if (selected) out.push({ ...selected, group, provider });
-        }
-      return out;
-    };
-    return collect(providers);
+    const out = [];
+    for (const provider of providers) {
+      const { selected } = await keyPools.preview(CREATIVE_GROUP, provider);
+      if (selected?.group === CREATIVE_GROUP)
+        out.push({ ...selected, provider });
+    }
+    return out;
   }
   // service: "image" | "llm" | undefined. Dengan service, hanya key yang
   // katalog live-nya berisi model untuk layanan itu yang dikembalikan
@@ -135,11 +130,13 @@ export function createStudioCapabilities({
     };
   }
   async function authorize(key, model, { service = "image" } = {}) {
-    const result = await check(key, { fresh: true });
     const code =
       service === "llm"
         ? "WORKFLOW_LLM_MODEL_NOT_AVAILABLE"
         : "IMAGE_MODEL_NOT_AVAILABLE";
+    if (key?.group !== CREATIVE_GROUP)
+      throw Object.assign(Error(code), { code, status: 403 });
+    const result = await check(key, { fresh: true });
     if (
       result.state !== "connected" ||
       !(result.modelIds || []).includes(model)

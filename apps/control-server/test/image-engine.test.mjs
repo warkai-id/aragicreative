@@ -27,7 +27,7 @@ async function harness(t, { reply } = {}) {
   });
   const key = await pools.add({
     provider: "888api",
-    group: "video",
+    group: "creative",
     label: "Image fixture",
     secret: "local-qa-NOT-A-REAL-KEY-123456",
     dailyLimit: 5,

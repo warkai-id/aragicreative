@@ -74,7 +74,7 @@
     return (
       {
         IMAGE_LIVE_DISABLED: "Generate gambar sedang OFF.",
-        IMAGE_KEY_REQUIRED: "Pembuatan gambar belum tersedia.",
+        IMAGE_KEY_REQUIRED: "Periksa key Teks & Gambar dan model yang didukung di Kunci API.",
         IMAGE_MODEL_NOT_AVAILABLE:
           "Model gambar tidak tersedia pada key aktif.",
         IMAGE_SUBMISSION_UNCERTAIN:
@@ -449,7 +449,7 @@
         : live.enabled
           ? live.configured
             ? "Key terbaca, tetapi belum ada profil gambar yang didukung dari provider aktif."
-            : "Tambahkan key gambar di Kunci API untuk mengaktifkan generator gambar."
+            : "Studio memerlukan key Teks & Gambar aktif dengan model gambar yang didukung. Periksa katalog key di Kunci API."
           : "Pembuatan gambar sedang nonaktif.";
       paintJobs();
       paint();

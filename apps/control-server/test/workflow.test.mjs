@@ -328,7 +328,7 @@ test("LLM planning requires consent and valid active catalog; mock sends no actu
         state: "connected",
         provider: "hubmodel",
         keyId: "key",
-        group: "video",
+        group: "creative",
         catalogModels: ["deepseek-v4-pro"],
       }),
       authorize: async (selected, model, { service } = {}) => {

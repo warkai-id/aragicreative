@@ -53,6 +53,7 @@ async function harness(t){
   t.after(async()=>{await new Promise(r=>app.server.close(r));await app.aiideVideo.close();await rm(root,{recursive:true,force:true});});
   await call('/api/login',{token:'live-price-admin-token'});
   await app.keyPools.add({label:'Hubmodel mock',provider:'hubmodel',group:'video',secret:'mock-hubmodel-key'});
+  await app.keyPools.add({label:'Hubmodel creative mock',provider:'hubmodel',group:'creative',secret:'mock-hubmodel-creative-key'});
   return {app,call,posts,root};
 }
 

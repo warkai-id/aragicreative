@@ -29,6 +29,7 @@ test("Studio Image HTTP generates from references into downloadable assets; Moti
       }),
     imageFetchImpl: async (url, opts) => {
       imagePosts++;
+      assert.equal(new Headers(opts.headers).get("authorization"), "Bearer mock-creative-key-NOT-A-REAL-SECRET");
       assert(url.endsWith("/images/edits"));
       assert(opts.body instanceof FormData);
       assert.equal(opts.body.getAll("image[]").length, 1);
@@ -37,6 +38,7 @@ test("Studio Image HTTP generates from references into downloadable assets; Moti
     channelFetch: async (url, opts) => {
       if (opts.method === "POST") {
         videoPosts++;
+        assert.equal(new Headers(opts.headers).get("authorization"), "Bearer mock-hubmodel-key-NOT-A-REAL-SECRET");
         const payload = JSON.parse(opts.body);
         if (videoPosts === 1)
           assert.deepEqual(
@@ -98,6 +100,13 @@ test("Studio Image HTTP generates from references into downloadable assets; Moti
       secret: "mock-hubmodel-key-NOT-A-REAL-SECRET",
       dailyLimit: 5,
     });
+    const creativeKey = await app.keyPools.add({
+      group: "creative",
+      provider: "hubmodel",
+      label: "Mock creative key",
+      secret: "mock-creative-key-NOT-A-REAL-SECRET",
+      dailyLimit: 5,
+    });
     const asset = await app.seedance.addAsset(png, "character.png");
     await app.seedance.inspectAsset(asset.id);
     await app.seedance.bindReference(
@@ -106,6 +115,7 @@ test("Studio Image HTTP generates from references into downloadable assets; Moti
     );
     const live = (await call("/api/images/status")).data;
     assert.deepEqual(live.availableModels, ["gpt-image-2"]);
+    assert.equal(live.keyId, creativeKey.id);
     const input = {
         model: "gpt-image-2",
         prompt: "@Image 1 at a window.",

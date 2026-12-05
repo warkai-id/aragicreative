@@ -71,7 +71,8 @@ export async function runWorkflowLlm({
     !isLlmModel(model)
   )
     throw bad("WORKFLOW_LLM_MODEL");
-  const group=status.group??"video";
+  const group="creative";
+  if (status.group !== group) throw bad("WORKFLOW_LLM_NO_ACTIVE_KEY", 409);
   const pool = await keyPools.preview(group, provider);
   if (!pool.selected || pool.selected.id !== status.keyId)
     throw bad("WORKFLOW_LLM_NO_ACTIVE_KEY", 409);
