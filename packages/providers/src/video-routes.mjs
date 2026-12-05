@@ -93,7 +93,7 @@ export const profiles = [
   {
     ...base,
     id: HUBMODEL_HT25_ID,
-    label: "HT 2.5 Full Reference 720p · Pilot",
+    label: "HT 2.5 Full Reference 720p",
     provider: "hubmodel",
     pilotOptIn: true,
     promptMaxChars: 8000, // Conservative Aragi pilot limit, not a provider claim.
