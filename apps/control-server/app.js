@@ -171,6 +171,7 @@ function sdSpecificationLines(model, mode, promptLimit, automatic){
  if(model.maxVideos){
   video.push(`${t('Maks.','Max.')} ${model.maxVideos} ${t('video','videos')}`);
   if(model.maxVideoTotalBytes>0)video.push(`${model.maxVideoTotalBytes/1e6} MB ${t('total · batas Aragi','total · Aragi limit')}`);
+  if(model.maxVideoTotalSeconds)video.push(`${model.maxVideoTotalSeconds} ${t('detik total · batas Aragi','seconds total · Aragi limit')}`);
   if(model.videoDurationMustFitOutput)video.push(t('Total durasi ≤ durasi hasil','Total duration ≤ output duration'));
  }
  rows.push([t('Video','Video'),video.length?video.join(' · '):no]);
@@ -178,7 +179,11 @@ function sdSpecificationLines(model, mode, promptLimit, automatic){
  if(model.maxAudios){
   audio.push(`${t('Maks.','Max.')} ${model.maxAudios} ${t('audio','audio clips')}`);
   if(model.referenceAudioFormats?.length)audio.push(model.referenceAudioFormats.map(f=>({'audio/mpeg':'MP3','audio/wav':'WAV'})[f]||f).join(' / '));
-  if(Number.isFinite(model.maxAudioTotalSeconds))audio.push(`${model.maxAudioTotalSeconds} ${t('detik total · batas provider','seconds total · provider limit')}`);
+  if(Number.isFinite(model.maxAudioTotalSeconds)){
+   const official=model.audioDurationLimitSource==='provider';
+   audio.push(`${model.maxAudioTotalSeconds} ${official?t('detik total · batas provider','seconds total · provider limit'):t('detik total · standar Aragi','seconds total · Aragi standard')}`);
+   if(!official)audio.push(t('Provider bisa menetapkan batas lebih pendek','Provider may enforce a shorter limit'));
+  }
   else if(model.family!=='external')audio.push(t('30 detik total · batas Aragi','30 seconds total · Aragi limit'));
   else if(model.audioDurationEvidence==='combined-limit-observed')audio.push(t('Provider membatasi total durasi; angka pastinya belum diketahui','Provider limits total duration; the exact limit is not yet known'));
   else audio.push(t('Batas durasi provider belum terverifikasi','Provider duration limit not verified'));
@@ -276,6 +281,7 @@ function sdAttachmentCheck(items){
  if(counts.image>(model.family==='external'?model.maxImages:Math.min(10,model.maxImages))||counts.video>model.maxVideos||counts.audio>model.maxAudios)throw Error('REF_LIMIT');
  const maxVideoBytes=model?.maxVideoTotalBytes??10000000;
  if(counts.video>0&&maxVideoBytes>0&&totalVideoBytes>maxVideoBytes)throw Error('VIDEO_REFERENCE_SIZE_EXCEEDED');
+ if(counts.video>0&&model?.maxVideoTotalSeconds&&seconds.video>model.maxVideoTotalSeconds+1e-6)throw Error('VIDEO_REFERENCE_VIDEO_DURATION_MAX');
  if(counts.video>0&&model?.videoDurationMustFitOutput!==false&&seconds.video>outDuration+0.05)throw Error('VIDEO_REFERENCE_DURATION');
  if(model.family!=='external'&&items.filter(a=>a.kind==='audio').reduce((sum,a)=>sum+a.bytes,0)>5*1024*1024)throw Error('Total ukuran audio maksimal 5 MB.');
  if(model.maxAudioTotalSeconds&&seconds.audio>model.maxAudioTotalSeconds+1e-6)throw Error('VIDEO_REFERENCE_AUDIO_DURATION');
@@ -343,7 +349,8 @@ function sdRenderAssets(){
  const videoMb=(videoBytes/1000000).toFixed(2);
  const maxVideoMb=((model?.maxVideoTotalBytes??10000000)/1000000).toFixed(0);
  const outDuration=Number($('sd-duration')?.value)||model?.maxDuration||30;
- sdText('sd-video-summary',`${count('video')}/${model?.maxVideos||0} video · ${total('video')}/${outDuration} ${videoText('dtk','s')} · ${videoMb}/${maxVideoMb} MB${studioLimit}`);
+ const allowedVideoSeconds=model?.videoDurationMustFitOutput===false?(model.maxVideoTotalSeconds??outDuration):Math.min(model?.maxVideoTotalSeconds??outDuration,outDuration);
+ sdText('sd-video-summary',`${count('video')}/${model?.maxVideos||0} video · ${total('video')}/${allowedVideoSeconds} ${videoText('dtk','s')} · ${videoMb}/${maxVideoMb} MB${studioLimit}`);
  for(const a of chosen){
   const row=document.createElement('article');row.className='reference-row attachment-card';row.id='sd-asset-'+a.id;row.tabIndex=-1;
   const visual=document.createElement('div');visual.className='asset-preview';

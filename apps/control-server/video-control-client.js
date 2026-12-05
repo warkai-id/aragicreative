@@ -41,6 +41,10 @@ const feedbackMessages = {
     "Ukuran salah satu file melampaui batas model. Dana tidak dipotong.",
     "One attachment exceeds the model’s per-file size limit. No funds were deducted.",
   ],
+  VIDEO_REFERENCE_VIDEO_DURATION_MAX: [
+    "Total durasi video referensi melampaui batas di Spesifikasi. Dana tidak dipotong.",
+    "The total reference video duration exceeds the limit in Specifications. No funds were deducted.",
+  ],
   VIDEO_REFERENCE_AUDIO_DURATION: [
     "Total durasi audio referensi melampaui batas model. Dana tidak dipotong.",
     "The total reference audio duration exceeds the model limit. No funds were deducted.",

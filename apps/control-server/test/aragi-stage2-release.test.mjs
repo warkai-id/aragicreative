@@ -533,7 +533,7 @@ test('Route 3 terminal audio-duration rejection is distinct from a video length 
  assert.match(publicResult.fundStatus,/Cek riwayat kredit/);
 });
 
-test('only documented limits block the affected model before dispatch',()=>{
+test('official Flash limit and Aragi fallback block excess total duration before dispatch',()=>{
  const assets={
   img:{id:'img',kind:'image',bytes:10000000},
   a1:{id:'a1',kind:'audio',bytes:3000,durationSeconds:15,mime:'audio/mpeg'},
@@ -544,7 +544,13 @@ test('only documented limits block the affected model before dispatch',()=>{
  assert.equal(compileVideo(make(FLASH_888,['img','a1','a2']),lookup).attachmentCount,3);
  assets.a2.durationSeconds=15.01;
  assert.throws(()=>compileVideo(make(FLASH_888,['img','a1','a2']),lookup),{code:'VIDEO_REFERENCE_AUDIO_DURATION'});
+ assert.throws(()=>compileVideo(make(ROUTE3,['img','a1','a2']),lookup),{code:'VIDEO_REFERENCE_AUDIO_DURATION'});
+ assets.a2.durationSeconds=15;
  assert.equal(compileVideo(make(ROUTE3,['img','a1','a2']),lookup).attachmentCount,3);
+ assets.v={id:'v',kind:'video',bytes:3000,durationSeconds:30.01};
+ assert.throws(()=>compileVideo({...make(ROUTE3,['v']),duration:30},lookup),{code:'VIDEO_REFERENCE_VIDEO_DURATION_MAX'});
+ assets.v.durationSeconds=5.5;
+ assert.throws(()=>compileVideo(make(ROUTE3,['v']),lookup),{code:'VIDEO_REFERENCE_DURATION'});
  assert.equal(compileVideo(make(MODEL_S,['img']),lookup).attachmentCount,1);
  assets.img.bytes++;
  assert.throws(()=>compileVideo(make(MODEL_S,['img']),lookup),{code:'VIDEO_REFERENCE_FILE_SIZE_EXCEEDED'});

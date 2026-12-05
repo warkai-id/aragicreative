@@ -214,17 +214,17 @@ test('specifications follow model and mode without inventing a Route 3 audio lim
  assert.ok(pairs().some(x=>x.startsWith('Tanpa lampiran.')));
  assert.ok(!pairs().includes('Audio'));
  nodes['sd-mode'].value='reference';revise();
- assert.ok(pairs().includes('Maks. 10 video · 10 MB total · batas Aragi · Total durasi ≤ durasi hasil'));
- assert.ok(pairs().some(x=>x.includes('Maks. 10 audio · MP3 · Provider membatasi total durasi; angka pastinya belum diketahui')));
- assert.ok(!pairs().some(x=>x.includes('30 detik total')));
+ assert.ok(pairs().includes('Maks. 10 video · 10 MB total · batas Aragi · 30 detik total · batas Aragi · Total durasi ≤ durasi hasil'));
+ assert.ok(pairs().some(x=>x.includes('Maks. 10 audio · MP3 · 30 detik total · standar Aragi')));
+ assert.ok(!pairs().some(x=>x.includes('30 detik total · batas provider')));
  assert.ok(pairs().some(x=>x.includes('20.000 karakter · batas Aragi')));
  nodes['sd-model'].value=modelId(models,'Full Reference S');revise();
  assert.ok(pairs().some(x=>x.includes('8.000 karakter · batas provider')));
- assert.ok(!pairs().some(x=>x.includes('Provider membatasi total durasi')));
+ assert.ok(pairs().some(x=>x.includes('30 detik total · standar Aragi')));
  nodes['sd-model'].value=modelId(models,'Flash 720p');revise();
  const detail=pairs();
  assert.equal(detail[detail.indexOf('Video')+1],'Tidak didukung');
- assert.ok(detail.some(x=>x.includes('Maks. 5 audio')));
+ assert.ok(detail.some(x=>x.includes('Maks. 5 audio · MP3 · 30 detik total · batas provider')));
 });
 
 test('automatic model does not show one provider’s reference limits as universal',()=>{

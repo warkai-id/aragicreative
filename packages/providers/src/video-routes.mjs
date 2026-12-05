@@ -7,6 +7,7 @@ import { createHash } from "node:crypto";
 import { isIP } from "node:net";
 
 export const STUDIO_MAX_VIDEO_REF_BYTES = 10_000_000;
+export const STUDIO_FALLBACK_REF_SECONDS = 30;
 const base = {
   family: "external",
   modes: ["text_to_video", "reference"],
@@ -14,6 +15,9 @@ const base = {
   maxVideos: 10,
   maxAudios: 10,
   maxVideoTotalBytes: STUDIO_MAX_VIDEO_REF_BYTES,
+  maxVideoTotalSeconds: STUDIO_FALLBACK_REF_SECONDS,
+  maxAudioTotalSeconds: STUDIO_FALLBACK_REF_SECONDS,
+  audioDurationLimitSource: "studio",
   videoDurationMustFitOutput: true,
   maxDuration: 30,
   supportsAudio: false,
@@ -137,6 +141,7 @@ export const profiles = [
     ...base,
     id: eightFlashId,
     maxAudioTotalSeconds: 30, // Official 888API docs: combined audio limit for this ID only.
+    audioDurationLimitSource: "provider",
     label: "Seedance 2.5 Flash 720p",
     provider: "888api",
     promptMaxChars: 10000,
@@ -326,6 +331,8 @@ export function compileVideo(input, resolveAsset, options = {}) {
   // Jangan pernah crop atau menghapus lampiran otomatis — tolak jelas sebelum submit.
   if (counts.video > 0 && model.maxVideoTotalBytes != null && totalVideoBytes > model.maxVideoTotalBytes)
     throw videoError("VIDEO_REFERENCE_SIZE_EXCEEDED");
+  if (counts.video > 0 && model.maxVideoTotalSeconds && totalVideoDuration > model.maxVideoTotalSeconds + 1e-6)
+    throw videoError("VIDEO_REFERENCE_VIDEO_DURATION_MAX");
   if (counts.video > 0 && model.videoDurationMustFitOutput && totalVideoDuration > input.duration + 0.05)
     throw videoError("VIDEO_REFERENCE_DURATION");
   if (model.maxAudioTotalSeconds && totalAudioDuration > model.maxAudioTotalSeconds + 1e-6)
