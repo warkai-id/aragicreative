@@ -85,6 +85,14 @@ const feedbackMessages = {
     "Provider membatasi permintaan.",
     "The provider rate-limited the request.",
   ],
+  VIDEO_PROVIDER_AUDIO_DURATION_REJECTED: [
+    "Total durasi audio referensi ditolak provider. Pendekkan audionya dan cek riwayat kredit.",
+    "The provider rejected the total reference audio duration. Shorten the clips and check credit history.",
+  ],
+  STUDIO_AUDIO_DURATION_REJECTED: [
+    "Total durasi audio referensi terlalu panjang. Gunakan cuplikan lebih pendek.",
+    "Total reference audio duration is too long. Use shorter clips.",
+  ],
   VIDEO_PROVIDER_RENDER_TIMEOUT: [
     "Provider kehabisan waktu saat membuat video. Cek riwayat kredit.",
     "The provider timed out while generating the video. Check credit history.",

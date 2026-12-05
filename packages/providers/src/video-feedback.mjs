@@ -12,6 +12,8 @@ export function feedbackCode(data, status, { terminalRender = false } = {}) {
     data?.message,
     typeof err === "string" ? err : "",
   ].join(" ");
+  if (terminalRender && /所选模型对音频总时长有限制[，,]\s*当前音频已超过上限/u.test(hint))
+    return "VIDEO_PROVIDER_AUDIO_DURATION_REJECTED";
   if (terminalRender && /视频生成超时/i.test(hint))
     return "VIDEO_PROVIDER_RENDER_TIMEOUT";
   if (/content.?policy|moderation|内容审核|违规/i.test(hint))

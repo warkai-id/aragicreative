@@ -520,3 +520,15 @@ test('HT model is an explicit 720p pilot, with verified catalog estimate and bou
   assert.deepEqual(plan.payload.content.map(x=>x.role),['reference_image','reference_image','reference_video','reference_audio','reference_audio']);
   assert.throws(()=>compileVideo({...input,prompt:'Use @video2'},id=>refs[id]),{code:'VIDEO_TAG_UNBOUND'});
 });
+
+test('Route 3 terminal audio-duration rejection is distinct from a video length error or a refund',()=>{
+ const reason='所选模型对音频总时长有限制，当前音频已超过上限，请缩短音频后重试。';
+ const code=feedbackCode({status:'failed',failure_reason:reason},undefined,{terminalRender:true});
+ assert.equal(code,'VIDEO_PROVIDER_AUDIO_DURATION_REJECTED');
+ assert.notEqual(feedbackCode({message:reason},502),code);
+ const publicResult=classifyUserError(code);
+ assert.equal(publicResult.code,'STUDIO_AUDIO_DURATION_REJECTED');
+ assert.match(publicResult.label,/audio referensi/);
+ assert.match(publicResult.action,/angka batas pastinya/);
+ assert.match(publicResult.fundStatus,/Cek riwayat kredit/);
+});

@@ -49,6 +49,7 @@ export const profiles = [
     ...base,
     id: hubRoute3Id,
     label: "Seedance 2.5 Route 3",
+    audioDurationEvidence: "combined-limit-observed",
     provider: "hubmodel",
     promptMaxChars: 20000,
     minDuration: 4,

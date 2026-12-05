@@ -144,6 +144,45 @@ function sdModelSupportLine(model){
  const refs=[['gambar',model.maxImages],['video',model.maxVideos],['audio',model.maxAudios]].filter(([,n])=>n>0).map(([k,n])=>`${n} ${k}`);
  return [res.join('/')||null,dur,ratios?`rasio ${ratios}`:null,refs.length?`ref ${refs.join('/')}`:null].filter(Boolean).join(' · ');
 }
+// Build guidance from the active profile and mode; no inferred provider limits.
+function sdSpecificationLines(model, mode, promptLimit, automatic){
+ const t=videoText, no=t('Tidak didukung','Not supported');
+ const prompt=promptLimit
+  ? `${new Intl.NumberFormat(t('id-ID','en-US')).format(promptLimit.max)} ${t('karakter','characters')} · ${promptLimit.verified?t('batas provider','provider limit'):t('batas Aragi; batas provider belum terverifikasi','Aragi limit; provider limit not verified')}`
+  : t('Batas belum terverifikasi','Limit not verified');
+ const rows=[[t('Prompt','Prompt'),prompt]];
+ if(automatic)rows.push([t('Rute','Route'),t('Spesifikasi mengikuti rute yang dipilih otomatis. Pilih model langsung untuk melihat batas pastinya.','Specifications depend on the automatically selected route. Choose a model directly to see its limits.')]);
+ const frames=mode==='image_to_video'||mode==='first_last';
+ if(mode==='text_to_video'){
+  rows.push([t('Referensi','References'),t('Tanpa lampiran. Pilih mode Referensi untuk memakai gambar, video, atau audio.','No attachments. Choose reference mode to use images, video, or audio.')]);
+  return rows;
+ }
+ if(automatic&&!frames)return rows;
+ const images=frames?Math.min(model.maxImages||0,mode==='first_last'?2:1):model.maxImages;
+ rows.push([t('Gambar','Images'),images?`${t('Maks.','Max.')} ${images} ${t('gambar','images')}`:no]);
+ if(frames){
+  rows.push([t('Video & audio','Video & audio'),no]);
+  return rows;
+ }
+ const video=[];
+ if(model.maxVideos){
+  video.push(`${t('Maks.','Max.')} ${model.maxVideos} ${t('video','videos')}`);
+  if(model.maxVideoTotalBytes>0)video.push(`${model.maxVideoTotalBytes/1e6} MB ${t('total · batas Aragi','total · Aragi limit')}`);
+  if(model.videoDurationMustFitOutput)video.push(t('Total durasi ≤ durasi hasil','Total duration ≤ output duration'));
+ }
+ rows.push([t('Video','Video'),video.length?video.join(' · '):no]);
+ const audio=[];
+ if(model.maxAudios){
+  audio.push(`${t('Maks.','Max.')} ${model.maxAudios} ${t('audio','audio clips')}`);
+  if(model.referenceAudioFormats?.length)audio.push(model.referenceAudioFormats.map(f=>({'audio/mpeg':'MP3','audio/wav':'WAV'})[f]||f).join(' / '));
+  if(Number.isFinite(model.maxAudioTotalSeconds))audio.push(`${model.maxAudioTotalSeconds} ${t('detik total','seconds total')}`);
+  else if(model.family!=='external')audio.push(t('30 detik total · batas Aragi','30 seconds total · Aragi limit'));
+  else if(model.audioDurationEvidence==='combined-limit-observed')audio.push(t('Provider membatasi total durasi; angka pastinya belum diketahui','Provider limits total duration; the exact limit is not yet known'));
+  else audio.push(t('Batas durasi provider belum terverifikasi','Provider duration limit not verified'));
+ }
+ rows.push([t('Audio','Audio'),audio.length?audio.join(' · '):no]);
+ return rows;
+}
 // Kartu model premium (1 Des 2026): satu kartu ringkas untuk model yang
 // sedang dipilih saja — judul (nama pendek dari shortInfo, tanpa nama
 // provider) + pill harga 30 detik + satu baris dukungan. Harga 30 detik
@@ -161,7 +200,15 @@ function sdRenderModelCard(){
  const title=document.createElement('strong');title.textContent=sdModelShortName(model);head.append(title);
  if(model.price30s!=null){const pill=document.createElement('span');pill.className='pill accent';pill.textContent='30 dtk ≈ '+sdFormatRp(model.price30s);head.append(pill);}
  const support=document.createElement('div');support.className='model-card-support';support.textContent=sdModelSupportLine(model);
- infoEl.replaceChildren(head,support);infoEl.hidden=false;
+ const spec=document.createElement('details');spec.className='model-spec';spec.open=infoEl.querySelector?.('.model-spec')?.open??true;
+ const summary=document.createElement('summary');summary.textContent=videoText('Spesifikasi mode ini','Specifications for this mode');spec.append(summary);
+ const list=document.createElement('dl');
+ const activeMode=model.modes.includes(sdMode())?sdMode():model.modes[0];
+ for(const [label,value] of sdSpecificationLines(model,activeMode,sdPromptLimit(),Boolean(sdCatalog?.models.find(m=>m.id===model.id)?.variants))){
+  const term=document.createElement('dt'),detail=document.createElement('dd');term.textContent=label;detail.textContent=value;list.append(term,detail);
+ }
+ spec.append(list);
+ infoEl.replaceChildren(head,support,spec);infoEl.hidden=false;
 }
 function sdMode(){return $('sd-mode').value;}
 function sdRevise(){sdRenderModelCard();const model=sdCurrent();if(!model)return;
@@ -189,7 +236,7 @@ function sdRevise(){sdRenderModelCard();const model=sdCurrent();if(!model)return
  $('sd-watermark').disabled=!model.supportsWatermark;if(!model.supportsWatermark)$('sd-watermark').checked=false;
  sdText('sd-modelhint','Pilih format dan lampirkan referensi yang diperlukan.');
  $('sd-reference-section').hidden=mode==='text_to_video'&&!sdChosen.length;
- sdRenderAssets();$('sd-live').disabled=!sdCanGenerate(sdLiveConfiguration);
+ sdRenderModelCard();sdRenderAssets();$('sd-live').disabled=!sdCanGenerate(sdLiveConfiguration);
 }
 const sdRoles={image:[['first_frame','First frame'],['last_frame','Last frame'],['reference_image','Reference image']],video:[['reference_video','Reference video']],audio:[['reference_audio','Reference audio']]};
 function sdTags(){const counts={image:0,audio:0,video:0};return new Map(sdChosen.map(r=>{const a=sdAssets.find(x=>x.id===r.assetId);return [r.assetId,a?'@'+a.kind+(++counts[a.kind]):''];}));}
@@ -283,7 +330,7 @@ function sdRenderAssets(){
  const acceptsWav=model?.family==='external'&&(!model.referenceAudioFormats||model.referenceAudioFormats.includes('audio/wav'));
  $('sd-audio-upload').accept=acceptsWav?'audio/mpeg,.mp3,audio/wav,.wav':'audio/mpeg,.mp3';
  const audioLimit=model?.family==='external'?(acceptsWav?' s · MP3 / WAV':' s · MP3'):' / 30 s · MP3 · 5 MB';
- sdText('sd-audio-summary',count('audio')+' / '+(model?.maxAudios||0)+' audio · '+total('audio')+audioLimit+studioLimit);
+ sdText('sd-audio-summary',count('audio')+' / '+(model?.maxAudios||0)+' audio · '+total('audio')+audioLimit+(model?.audioDurationEvidence==='combined-limit-observed'?videoText(' · batas durasi total provider belum diketahui',' · exact provider total duration limit unknown'):''));
  $('sd-audio-assets').replaceChildren();
  const videoAllowed=!frames&&!!model?.maxVideos;
  for(const el of [document.querySelector('label[for="sd-video-upload"]'),$('sd-video-upload'),$('sd-video-summary')])el.hidden=!videoAllowed;
@@ -581,7 +628,7 @@ for(const control of ['sd-model','sd-mode']){
  });
 }
 for(const id of ['sd-prompt','sd-prompt-language','sd-duration','sd-resolution','sd-ratio','sd-audio','sd-watermark'])$(id).addEventListener('input',sdInvalidate);
-$('sd-resolution').addEventListener('change',()=>{if(sdCatalog?.models.find(m=>m.id===$('sd-model').value)?.variants)sdRevise();});
+$('sd-resolution').addEventListener('change',()=>{if(sdCatalog?.models.find(m=>m.id===$('sd-model').value)?.variants)sdRevise();else sdRenderModelCard();});
 $('sd-draft').addEventListener('change',sdRevise);
 $('sd-refresh').addEventListener('click',()=>sdRefresh().catch(e=>sdText('sd-live-status',e.message)));
 $('sd-live-refresh').addEventListener('click',async()=>{

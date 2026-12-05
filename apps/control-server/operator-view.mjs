@@ -5,7 +5,7 @@ import {profiles,HUBMODEL_HT25_ID,HUBMODEL_HT25_CNY_720P} from '../../packages/p
 
 const videoModels=[...profiles];
 const pick=(value,keys)=>Object.fromEntries(keys.filter(k=>Object.hasOwn(value,k)).map(k=>[k,value[k]]));
-const capabilityFields=['modes','minDuration','maxDuration','durationStep','ratioOptions','resolutions','supportsAudio','supportsWatermark','supportsSeed','supportsDraft','maxImages','maxVideos','maxAudios','sizes','maxReferences','maxReferenceBytes','maxVideoTotalBytes','videoDurationMustFitOutput','promptMaxChars','promptLimitSource','referenceAudioFormats'];
+const capabilityFields=['modes','minDuration','maxDuration','durationStep','ratioOptions','resolutions','supportsAudio','supportsWatermark','supportsSeed','supportsDraft','maxImages','maxVideos','maxAudios','sizes','maxReferences','maxReferenceBytes','maxVideoTotalBytes','videoDurationMustFitOutput','promptMaxChars','promptLimitSource','referenceAudioFormats','audioDurationEvidence','maxAudioTotalSeconds'];
 const privateFields=new Set(['provider','sources','sourceUrls','documentationUrls','endpoint','payload','contract','keyId','keyLabel','resultHost','providerTaskId','httpStatus','feedback','availableAccounts','sourceUrl','origin','modelCompatibility','costEstimate','simulatedRequests','catalogModels','activationState','apiKey','policy','requestUrl','resultUrl']);
 const videoIds=new Set(videoModels.map(m=>m.id));
 const imageIds=new Set(EIGHT_API_IMAGE_MODELS.map(m=>m.id));
@@ -16,6 +16,7 @@ export const publicError=code=>{
  if(secretLeakPattern.test(code))return /REFERENCE|ASSET/i.test(code)?'STUDIO_REFERENCE_INVALID':'STUDIO_UNAVAILABLE';
  if(/REFERENCE|ASSET/.test(code)&&/AIIDE|PROVIDER|HOST/.test(code))return 'STUDIO_REFERENCE_INVALID';
  if(/CHANGED/.test(code)&&/AIIDE|KEY/.test(code))return 'STUDIO_SETTINGS_CHANGED';
+ if(code==='VIDEO_PROVIDER_AUDIO_DURATION_REJECTED')return 'STUDIO_AUDIO_DURATION_REJECTED';
  if(code==='VIDEO_PROVIDER_RENDER_TIMEOUT')return 'STUDIO_RENDER_TIMEOUT';
  if(code==='VIDEO_PROVIDER_FAILED'||code==='AIIDE_PROVIDER_FAILED'||code==='AIIDE_INVALID_PARAMETER')return 'STUDIO_PROVIDER_REJECTED';
  if(/BALANCE|NO_ACTIVE_KEY|KEY_REQUIRED|MODEL_NOT_AVAILABLE|PROVIDER|AIIDE|SEEDANCE|OPENAI|HUBMODEL|VOLCENGINE|CDN/.test(code))return 'STUDIO_UNAVAILABLE';
@@ -46,6 +47,15 @@ export function classifyUserError(rawCode,lang='id'){
     ?(en?'Ensure total reference video duration does not exceed the selected output duration.':'Pastikan total durasi video referensi tidak melebihi durasi output yang dipilih.')
     :(en?'Check the attachment format, duration, size, and prompt tags, then try again.':'Periksa format, durasi, ukuran lampiran, dan tag prompt lalu coba lagi.'),
    fundStatus:en?'No balance was deducted (validated before submission).':'Dana tidak dipotong (divalidasi sebelum pengiriman).',
+  };
+ }
+ if(code==='STUDIO_AUDIO_DURATION_REJECTED'){
+  return {
+   category:'provider_rejected',
+   code,
+   label:en?'Total reference audio is too long':'Total durasi audio referensi terlalu panjang',
+   action:en?'Use shorter reference audio clips. The provider did not report its exact limit.':'Gunakan cuplikan audio lebih pendek. Provider belum memberikan angka batas pastinya.',
+   fundStatus:en?'Check credit history for the confirmed refund.':'Cek riwayat kredit untuk memastikan pengembalian dana.',
   };
  }
  if(code==='STUDIO_RENDER_TIMEOUT'){

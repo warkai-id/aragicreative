@@ -370,3 +370,8 @@ body.signed-out :is(#page-title,#page-subtitle){display:none}
 .model-card-head{display:flex;justify-content:space-between;align-items:center;gap:10px}
 .model-card-head strong{font-size:13px}
 .model-card-support{font-size:11px;color:var(--muted);margin-top:6px;line-height:1.6}
+.model-spec{margin-top:.45rem;font-size:.78rem;line-height:1.4}
+.model-spec>summary{cursor:pointer;font-weight:600}
+.model-spec>dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:.24rem .65rem;margin:.42rem 0 0}
+.model-spec dt{font-weight:600}
+.model-spec dd{margin:0;color:var(--muted);overflow-wrap:anywhere}

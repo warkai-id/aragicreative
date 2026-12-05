@@ -205,3 +205,34 @@ test('model card + retention: console serves the new UI',async()=>{
   assert.match(styles,/\.model-card\{/);
  }finally{await new Promise(resolve=>app.server.close(resolve));await rm(root,{recursive:true,force:true});}
 });
+
+test('specifications follow model and mode without inventing a Route 3 audio limit',()=>{
+ const models=serializedCatalog();
+ const {nodes,revise}=setup(models,modelId(models,'Route 3'));
+ const pairs=()=>nodes['sd-model-info'].children[2].children[1].children.map(x=>x.textContent);
+ revise();
+ assert.ok(pairs().some(x=>x.startsWith('Tanpa lampiran.')));
+ assert.ok(!pairs().includes('Audio'));
+ nodes['sd-mode'].value='reference';revise();
+ assert.ok(pairs().includes('Maks. 10 video · 10 MB total · batas Aragi · Total durasi ≤ durasi hasil'));
+ assert.ok(pairs().some(x=>x.includes('Maks. 10 audio · MP3 · Provider membatasi total durasi; angka pastinya belum diketahui')));
+ assert.ok(!pairs().some(x=>x.includes('30 detik total')));
+ assert.ok(pairs().some(x=>x.includes('20.000 karakter · batas Aragi')));
+ nodes['sd-model'].value=modelId(models,'Full Reference S');revise();
+ assert.ok(pairs().some(x=>x.includes('8.000 karakter · batas provider')));
+ assert.ok(!pairs().some(x=>x.includes('Provider membatasi total durasi')));
+ nodes['sd-model'].value=modelId(models,'Flash 720p');revise();
+ const detail=pairs();
+ assert.equal(detail[detail.indexOf('Video')+1],'Tidak didukung');
+ assert.ok(detail.some(x=>x.includes('Maks. 5 audio')));
+});
+
+test('automatic model does not show one provider’s reference limits as universal',()=>{
+ const [variant]=serializedCatalog();
+ const auto={...variant,id:'aragi-seedance-2.5',label:'Otomatis',variants:[variant]};
+ const {nodes,revise}=setup([auto],auto.id);
+ nodes['sd-mode'].value='reference';revise();
+ const lines=nodes['sd-model-info'].children[2].children[1].children.map(x=>x.textContent);
+ assert.ok(lines.some(x=>x.includes('rute yang dipilih otomatis')));
+ assert.ok(!lines.includes('Audio'));
+});
