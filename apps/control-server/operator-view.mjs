@@ -5,7 +5,7 @@ import {profiles} from '../../packages/providers/src/video-routes.mjs';
 
 const videoModels=[...profiles];
 const pick=(value,keys)=>Object.fromEntries(keys.filter(k=>Object.hasOwn(value,k)).map(k=>[k,value[k]]));
-const capabilityFields=['modes','minDuration','maxDuration','durationStep','ratioOptions','resolutions','supportsAudio','supportsWatermark','supportsSeed','supportsDraft','maxImages','maxVideos','maxAudios','sizes','maxReferences','maxReferenceBytes','maxVideoTotalBytes','videoDurationMustFitOutput','promptMaxChars','referenceAudioFormats'];
+const capabilityFields=['modes','minDuration','maxDuration','durationStep','ratioOptions','resolutions','supportsAudio','supportsWatermark','supportsSeed','supportsDraft','maxImages','maxVideos','maxAudios','sizes','maxReferences','maxReferenceBytes','maxVideoTotalBytes','videoDurationMustFitOutput','promptMaxChars','promptLimitSource','referenceAudioFormats'];
 const privateFields=new Set(['provider','sources','sourceUrls','documentationUrls','endpoint','payload','contract','keyId','keyLabel','resultHost','providerTaskId','httpStatus','feedback','availableAccounts','sourceUrl','origin','modelCompatibility','costEstimate','simulatedRequests','catalogModels','activationState','apiKey','policy','requestUrl','resultUrl']);
 const videoIds=new Set(videoModels.map(m=>m.id));
 const imageIds=new Set(EIGHT_API_IMAGE_MODELS.map(m=>m.id));

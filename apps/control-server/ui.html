@@ -97,8 +97,8 @@
     <h2>Pengaturan video</h2><p class="hint simple-intro">Ceritakan videomu dan pilih model.</p>
     <label for="sd-model">Model video</label><select disabled id="sd-model"></select>
     <div class="model-card" id="sd-model-info" hidden></div>
-    <label for="sd-prompt">Prompt video</label><div class="prompt-editor"><div aria-hidden="true" data-no-translate id="sd-highlight"></div><textarea aria-controls="sd-mentions" aria-autocomplete="list" id="sd-prompt" maxlength="4000" rows="6" placeholder="Ceritakan adegan, karakter, aksi, dan gerakan kamera..."></textarea></div><div data-no-translate id="sd-mentions" role="listbox" aria-label="Referensi" hidden></div><div data-no-translate id="sd-binding" aria-live="polite"></div>
-<div class="prompt-tools"><small id="sd-prompt-count">0 / 4000</small><button class="ghost" type="button" data-expand-prompt="sd-prompt" aria-controls="sd-prompt" aria-expanded="false">Perluas prompt</button></div>
+    <label for="sd-prompt">Prompt video</label><div class="prompt-editor"><div aria-hidden="true" data-no-translate id="sd-highlight"></div><textarea aria-controls="sd-mentions" aria-autocomplete="list" id="sd-prompt" aria-describedby="sd-prompt-count sd-prompt-limit" rows="6" placeholder="Ceritakan adegan, karakter, aksi, dan gerakan kamera..."></textarea></div><div data-no-translate id="sd-mentions" role="listbox" aria-label="Referensi" hidden></div><div data-no-translate id="sd-binding" aria-live="polite"></div>
+<div class="prompt-tools"><small id="sd-prompt-count">0</small><small id="sd-prompt-limit" class="hint"></small><button class="ghost" type="button" data-expand-prompt="sd-prompt" aria-controls="sd-prompt" aria-expanded="false">Perluas prompt</button></div>
     <div class="simple-mode-row"><label for="sd-mode">Mode</label><select disabled id="sd-mode"></select></div>
     <div class="simple-mode-attachments" id="sd-reference-section" hidden>
        <label for="sd-upload">Gambar referensi</label><input accept="image/png,image/jpeg,image/webp" id="sd-upload" multiple type="file"/>

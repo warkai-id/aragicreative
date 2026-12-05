@@ -92,6 +92,20 @@ function sdCurrent(){
  const variant=model.variants.find(m=>m.resolutions.includes($('sd-resolution').value))||model.variants[0];
  return {...variant,id:model.id,label:model.label,resolutions:model.resolutions};
 }
+const sdPromptLength=value=>[...value].length;
+function sdPromptLimit(){
+ const selected=sdCatalog?.models.find(m=>m.id===$('sd-model').value);
+ if(!selected)return null;
+ const eligible=selected.variants?.filter(m=>m.resolutions.includes($('sd-resolution').value));
+ const candidates=eligible?.length?eligible:(selected.variants||[selected]);
+ const limits=candidates.filter(m=>Number.isSafeInteger(m.promptMaxChars)&&m.promptMaxChars>0);
+ if(!limits.length||limits.length!==candidates.length)return null;
+ const max=Math.min(...limits.map(m=>m.promptMaxChars));
+ return {max,verified:limits.filter(m=>m.promptMaxChars===max).every(m=>m.promptLimitSource==='provider'),automatic:Boolean(selected.variants)};
+}
+function sdPromptOverLimit(value=$('sd-prompt').value){
+ const limit=sdPromptLimit();return Boolean(limit&&sdPromptLength(value)>limit.max);
+}
 function sdFormatSignature(status){return JSON.stringify([status?.availableModels,status?.automaticFormat]);}
 function sdSyncFormats(data){
  if(!sdCatalog)return;
@@ -151,7 +165,6 @@ function sdRenderModelCard(){
 }
 function sdMode(){return $('sd-mode').value;}
 function sdRevise(){sdRenderModelCard();const model=sdCurrent();if(!model)return;
- $('sd-prompt').maxLength=model.promptMaxChars??(model.family==='external'?15000:4000);updatePromptCount('sd-prompt');
  sdOptions('sd-mode',sdCatalog.modes.map(m=>({...m,disabled:!model.modes.includes(m.id)})),sdMode());
  const mode=sdMode();
  // Keep all references when the operator changes models or modes.
@@ -170,6 +183,7 @@ function sdRevise(){sdRenderModelCard();const model=sdCurrent();if(!model)return
  sdText('sd-duration-hint',sourceDuration?'Durasi mengikuti sumber.':`Model ini: ${slider.min}–${slider.max} detik. `);
  sdOptions('sd-resolution',model.resolutions.map(id=>({id,label:id==='provider_default'?(globalThis.AragiLang?.language==='en'?'Auto':'Otomatis'):id})),$('sd-resolution').value);
  $('sd-resolution').disabled=model.resolutions.length<2;
+ updatePromptCount('sd-prompt');
  $('sd-draft').disabled=true;$('sd-draft').checked=false;$('sd-seed').disabled=true;$('sd-seed').value='';
  $('sd-audio').disabled=!model.supportsAudio;if(!model.supportsAudio)$('sd-audio').checked=false;
  $('sd-watermark').disabled=!model.supportsWatermark;if(!model.supportsWatermark)$('sd-watermark').checked=false;
@@ -311,7 +325,7 @@ function sdRenderAssets(){
  }
  sdPromptPaint();
 }
-function sdCanGenerate(live){return !!(!$('sd-prompt').validity?.customError&&(!live?.managed||live.occupied<2)&&live?.enabled&&(live.capabilityVerified||live.credentialVerified)&&live.configured&&(!(live.autoActivation||live.managed)||live.availableModels.includes($('sd-model').value)));}
+function sdCanGenerate(live){return !!(!sdPromptOverLimit()&&!$('sd-prompt').validity?.customError&&(!live?.managed||live.occupied<2)&&live?.enabled&&(live.capabilityVerified||live.credentialVerified)&&live.configured&&(!(live.autoActivation||live.managed)||live.availableModels.includes($('sd-model').value)));}
 function videoLiveHelp(live){
  if(!adminView()&&live?.enabled){
   if(live.managed&&live.occupied>=2)return videoMessage('VIDEO_ACCOUNT_FULL');
@@ -469,6 +483,7 @@ function sdLocalGate(){
  else{
   let fail4=null;
   if(!$('sd-prompt').value.trim())fail4={code:null,reason:videoText('Isi prompt video dulu.','Write the video prompt first.')};
+  else if(sdPromptOverLimit())fail4={code:null,reason:videoText('Prompt melebihi batas model aktif. Ringkas sebelum menghasilkan video.','Prompt exceeds the selected model limit. Shorten it before generating.')};
   else if(sdPromptPaint().invalid)fail4={code:'VIDEO_TAG_UNBOUND',reason:''};
   else{
    try{sdAttachmentCheck(sdChosen.map(r=>sdAssets.find(a=>a.id===r.assetId)));}
@@ -813,7 +828,20 @@ function workspaceInput(){
 }
 function workspaceSummary(metric,label){const div=document.createElement('div');div.className='metric-mini';const strong=document.createElement('strong');strong.textContent=String(metric);const small=document.createElement('small');small.textContent=label;div.append(strong,small);return div;}
 function updatePromptCount(id){
- $(id+'-count').textContent=$(id).value.length+' / '+$(id).maxLength;
+ const field=$(id),count=$(id+'-count');
+ if(id!=='sd-prompt'){count.textContent=field.value.length+' / '+field.maxLength;return;}
+ const limit=sdPromptLimit(),length=sdPromptLength(field.value),over=Boolean(limit&&length>limit.max);
+ count.textContent=limit?length+' / '+limit.max:String(length);
+ field.setAttribute('aria-invalid',String(over));
+ const hint=$('sd-prompt-limit');
+ const locale=window.AragiLang?.language==='en'?'en-US':'id-ID';
+ if(!limit){hint.textContent=videoText('Pilih model untuk melihat batas prompt.','Select a model to see its prompt limit.');return;}
+ const max=limit.max.toLocaleString(locale);
+ const model=sdCurrent();
+ const provider=model?.provider==='hubmodel'?'Hubmodel':model?.provider==='888api'?'888API':null;
+ const name=limit.automatic?videoText('Rute otomatis','Automatic routing'):[provider,model?.label].filter(Boolean).join(' · ');
+ const source=limit.automatic?videoText('batas terendah dari rute yang tersedia','lowest limit among available routes'):limit.verified?videoText('batas provider','provider limit'):videoText('batas Aragi, belum terverifikasi provider','Aragi limit, not verified by provider');
+ hint.textContent=videoText(`${name}: maks. ${max} karakter (${source}).`,`${name}: max ${max} characters (${source}).`)+(over?videoText(' Ringkas prompt; teks tidak dipotong otomatis.',' Shorten the prompt; text is not automatically truncated.'):'');
 }
 for(const button of document.querySelectorAll('[data-expand-prompt]')){
  const id=button.dataset.expandPrompt;
@@ -856,21 +884,22 @@ for(const input of document.querySelectorAll('input[type="password"]')){
  });
 }
 function transferVideoPrompt(prompt,statusId){
- const max=sdCatalog?.promptMaxChars??4000;
- if(!prompt.trim()||prompt.length>max){sdText(statusId,`Prompt video perlu 1–${max} karakter. Ringkas prompt sebelum melanjutkan.`);return false;}
+ const max=sdPromptLimit()?.max;
+ if(!max){sdText(statusId,'Pilih model video sebelum memuat prompt.');return false;}
+ if(!prompt.trim()||sdPromptLength(prompt)>max){sdText(statusId,`Prompt video perlu 1–${max} karakter. Ringkas prompt sebelum melanjutkan.`);return false;}
  $('sd-prompt').value=prompt;sdPromptPaint();openView('video-studio');sdText('sd-plan-status','Prompt shot sudah dimuat. Naskah proyek tetap tersimpan.');return true;
 }
 function createStoryboardPromptEditor(prompt,shotId){
- const max=sdCatalog?.promptMaxChars??4000;
  const container=document.createElement('div');
  const label=document.createElement('label');label.textContent=`Prompt shot · ${shotId}`;
  const editor=document.createElement('textarea');editor.className='full-textarea';editor.rows=6;editor.value=prompt;editor.setAttribute('aria-label',`Prompt video ${shotId}`);
  const counter=document.createElement('p');counter.className='hint';counter.setAttribute('role','status');
  const button=document.createElement('button');button.type='button';button.className='ghost';button.textContent='Gunakan untuk Video →';
  const update=()=>{
-  const valid=editor.value.trim().length>0&&editor.value.length<=max;
-  button.disabled=!valid;imageButton.disabled=!valid;
-  counter.textContent=`${editor.value.length}/${max} karakter. `+(editor.value.length>max?'Ringkas prompt shot ini sebelum melanjutkan. Pertahankan dialog dan identitas karakter.':'Periksa prompt sebelum melanjutkan.');
+  const max=sdPromptLimit()?.max,length=sdPromptLength(editor.value);
+  const valid=Boolean(max&&editor.value.trim()&&length<=max);
+  button.disabled=!valid;imageButton.disabled=!editor.value.trim();
+  counter.textContent=max?`${length}/${max} karakter. `+(length>max?'Ringkas prompt shot ini sebelum melanjutkan. Pertahankan dialog dan identitas karakter.':'Periksa prompt sebelum melanjutkan.'):`${length} karakter. Pilih model video untuk melihat batasnya.`;
   editor.setAttribute('aria-invalid',String(!valid));
  };
  editor.addEventListener('input',update);

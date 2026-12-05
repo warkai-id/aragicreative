@@ -2,23 +2,18 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { profiles, routedModelId, routeNames, compileVideo } from '../src/video-routes.mjs';
 
-// Batas prompt Hubmodel 15000 -> 20000 (29 Nov 2026, spec payload-fix):
-// batas upstream Doubao/Seedance 2.5 terverifikasi 20000 karakter
-// (satuan karakter, bukan token); khusus Hubmodel belum terverifikasi —
-// dibuktikan tes live.
-// Label S: "Seedance 2.5 Full Reference 720p" -> "Seedance 2.5 Full
-// Reference S 720p" agar operator bisa membedakan S dari Route 3
-// (keduanya Full Reference).
-
 const ROUTE3 = 'Seedance2.5 · 720P（全参考）';
 const S = 'seedance2.5-S（全参考）';
 const LANCHI_B = 'seedance-2.5 · 720P · 澜驰B(¥7.5)';
 const byId = (id) => profiles.find((m) => m.id === id);
 
-test('Hubmodel: ketiga profil promptMaxChars = 20000', () => {
-  const hub = profiles.filter((m) => m.provider === 'hubmodel');
-  assert.equal(hub.length, 3);
-  for (const m of hub) assert.equal(m.promptMaxChars, 20000, m.id);
+test('Hubmodel S uses its verified 8000 cap without changing unverified Route 3 and Lanchi B', () => {
+  assert.equal(byId(S).promptMaxChars, 8000);
+  assert.equal(byId(S).promptLimitSource, 'provider');
+  for (const id of [ROUTE3, LANCHI_B]) {
+    assert.equal(byId(id).promptMaxChars, 20000);
+    assert.equal(byId(id).promptLimitSource, undefined);
+  }
 });
 
 test('Label S eksplisit "S" dan berbeda dari Route 3; label lain tidak berubah', () => {
@@ -45,18 +40,17 @@ const promptInput = (n) => ({
 });
 const noop = () => undefined;
 
-test('compileVideo: prompt 6000, 14000, 16000 dan 20000 karakter diterima (model S)', () => {
-  for (const n of [6000, 14000, 16000, 20000]) {
+test('compileVideo: prompt 6000 dan 8000 karakter diterima (model S)', () => {
+  for (const n of [6000, 8000]) {
     assert.equal(compileVideo(promptInput(n), noop).status, 'prepared_local');
   }
 });
 
-test('compileVideo: prompt 20000 karakter diterima, 20001 ditolak INVALID_PROMPT', () => {
-  assert.equal(compileVideo(promptInput(20000), noop).status, 'prepared_local');
-  assert.throws(
-    () => compileVideo(promptInput(20001), noop),
-    (e) => e.code === 'INVALID_PROMPT',
+test('compileVideo S: 8001 atau prompt gagal asli 11054 ditolak tanpa pemotongan', () => {
+  for (const n of [8001,11054]) assert.throws(
+    () => compileVideo(promptInput(n), noop), (e) => e.code === 'INVALID_PROMPT',
   );
+  assert.equal(compileVideo({...promptInput(8000),prompt:'😀'.repeat(8000)}, noop).status, 'prepared_local');
 });
 
 // 888API max 20000 karakter — dikonfirmasi admin 888API via DM 1 Des 2026

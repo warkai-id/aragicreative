@@ -107,7 +107,7 @@ test('compileVideo 888API: durasi 3 dtk, rasio 4:3, dan 480p ditolak', () => {
   );
 });
 
-test('compileVideo 888API: prompt 10000 diterima, 10001 ditolak INVALID_PROMPT; max 20000, S tetap 20000', () => {
+test('compileVideo 888API: prompt 10000 diterima, 10001 ditolak INVALID_PROMPT; max 20000, S 8000', () => {
   assert.equal(compileVideo(textInput(LITE, { prompt: 'x'.repeat(10000) }), noop).status, 'prepared_local');
   assert.throws(
     () => compileVideo(textInput(LITE, { prompt: 'x'.repeat(10001) }), noop),
@@ -119,9 +119,9 @@ test('compileVideo 888API: prompt 10000 diterima, 10001 ditolak INVALID_PROMPT; 
     () => compileVideo(textInput(MAX, { prompt: 'x'.repeat(20001) }), noop),
     (e) => e.code === 'INVALID_PROMPT',
   );
-  // Batas per-profil: S (Hubmodel) tetap 20000 — penegakan baru tidak
+  // Batas per-profil: S (Hubmodel) 8000 — penegakan ini tidak
   // mengubah profil lama.
-  assert.equal(compileVideo(textInput('seedance2.5-S（全参考）', { prompt: 'x'.repeat(20000) }), noop).status, 'prepared_local');
+  assert.equal(compileVideo(textInput('seedance2.5-S（全参考）', { prompt: 'x'.repeat(8000) }), noop).status, 'prepared_local');
   assert.throws(
     () => compileVideo(textInput('seedance2.5-S（全参考）', { prompt: 'x'.repeat(20001) }), noop),
     (e) => e.code === 'INVALID_PROMPT',

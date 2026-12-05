@@ -101,10 +101,10 @@ test('F4: long storyboard prompts remain intact and can be edited into a valid v
   const source=await readFile(new URL('../app.js',import.meta.url),'utf8');
   const helper=source.slice(source.indexOf('function transferVideoPrompt('),source.indexOf('function renderWorkspace('));
   function element(tag){return {tag,children:[],value:'',events:{},attributes:{},append(...nodes){this.children.push(...nodes);},setAttribute(k,v){this.attributes[k]=v;},addEventListener(k,fn){this.events[k]=fn;}};}
-  // Katalog video kini /api/aiide-video/catalog (promptMaxChars 20000);
+  // Katalog video mengekspos batas per model; pilih profil pertama pada fixture.
   // katalog seedance lama (/api/seedance/catalog) sudah dihapus.
   const catalog=(await h.request('/api/aiide-video/catalog')).body;let navigation=null;const destination={value:'untouched'};
-  const context={document:{createElement:element},sdCatalog:catalog,sdPromptPaint(){},$:()=>destination,openView:view=>{navigation=view;},sdText:()=>{}};vm.createContext(context);vm.runInContext(helper,context);
+  const context={document:{createElement:element},sdPromptLimit:()=>({max:catalog.models[0].promptMaxChars}),sdPromptLength:value=>[...value].length,sdPromptPaint(){},$:()=>destination,openView:view=>{navigation=view;},sdText:()=>{}};vm.createContext(context);vm.runInContext(helper,context);
   context.prompt=original;const ui=vm.runInContext('createStoryboardPromptEditor(prompt,"SC-001-SH-01")',context);
   const editor=ui.children[0].children[0],counter=ui.children[1],button=ui.children[2];
   assert.equal(editor.value,original,'never silently truncate the story or dialogue');
@@ -113,7 +113,7 @@ test('F4: long storyboard prompts remain intact and can be edited into a valid v
   assert.equal(vm.runInContext('transferVideoPrompt(prompt,"image-status")',context),true,'transfer works under the video cap');
   button.events.click();assert.equal(destination.value,original);assert.equal(navigation,'video-studio');
   // Di atas batas 20000: editor menolak transfer sampai prompt diringkas.
-  const overlong='x'.repeat(catalog.promptMaxChars+1);
+  const overlong='x'.repeat(catalog.models[0].promptMaxChars+1);
   editor.value=overlong;editor.events.input();assert.equal(button.disabled,true);assert.match(counter.textContent,/Ringkas/);
   button.events.click();assert.equal(destination.value,original);assert.equal(navigation,'video-studio');
   context.overlong=overlong;

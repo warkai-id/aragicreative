@@ -158,7 +158,7 @@ export function createLocalConsole({googleAuth=createGoogleAuth(),host='127.0.0.
  // mode channel saja (text_to_video + reference). Menggantikan
  // aiideVideoCatalog() (kontrak AIIDE, dihapus 1 Des 2026).
  function videoCatalog(){
-  return {provider:'video',status:'managed',paidCallsEnabled:true,liveVerified:false,promptMaxChars:20000,models:profiles,plazaCatalog,modes:[{id:'text_to_video',label:'Text → Video'},{id:'reference',label:'Multimodal Reference'}],aspectRatioPresets:[...new Set(profiles.flatMap(m=>m.ratioOptions))].map(id=>({id,label:id,native:true})),sourceUrls:[],unsupportedReason:null};
+  return {provider:'video',status:'managed',paidCallsEnabled:true,liveVerified:false,models:profiles,plazaCatalog,modes:[{id:'text_to_video',label:'Text → Video'},{id:'reference',label:'Multimodal Reference'}],aspectRatioPresets:[...new Set(profiles.flatMap(m=>m.ratioOptions))].map(id=>({id,label:id,native:true})),sourceUrls:[],unsupportedReason:null};
  }
  // Ada key video aktif yang hasil Periksa Koneksi terakhirnya terhubung +
  // cocok model profil? Baca cache tester (tanpa fetch baru) — dipakai

@@ -39,9 +39,8 @@ const eightLiteId = "seedance2.5-720p-lite";
 const eightMaxId = "seedance2.5-720-max";
 const eightFlashId = "seedance2.5-flash-720p";
 export const profiles = [
-  // Batas prompt Hubmodel = 20000 karakter, sama dengan batas compileVideo
-  // di bawah (INVALID_PROMPT); batas upstream Doubao/Seedance 2.5 terverifikasi
-  // 20000 karakter (29 Nov 2026), khusus Hubmodel belum terverifikasi — dibuktikan tes live.
+  // Route 3 dan Lanchi B: 20.000 adalah batas aplikasi;
+  // batas spesifik kedua rute Hubmodel ini belum dikonfirmasi provider.
   {
     ...base,
     id: hubRoute3Id,
@@ -72,7 +71,9 @@ export const profiles = [
     id: "seedance2.5-S（全参考）",
     label: "Seedance 2.5 Full Reference S 720p",
     provider: "hubmodel",
-    promptMaxChars: 20000,
+    // Hubmodel Common Logs, 6 Dec 2026: HTTP 400, provider maximum 8,000.
+    promptMaxChars: 8000,
+    promptLimitSource: "provider",
     minDuration: 5,
     resolutions: ["720p"],
     ratioOptions: ["9:16", "16:9", "1:1", "4:3", "3:4", "21:9"],
@@ -102,6 +103,7 @@ export const profiles = [
     label: "Seedance 2.5 Max 720p",
     provider: "888api",
     promptMaxChars: 20000,
+    promptLimitSource: "provider",
     minDuration: 4,
     resolutions: ["720p"],
     ratioOptions: ["9:16", "16:9", "1:1"],
@@ -229,12 +231,12 @@ export function compileVideo(input, resolveAsset, options = {}) {
       throw videoError("VIDEO_TAG_UNBOUND");
   }
   if (!model) throw videoError("VIDEO_MODEL_NOT_DOCUMENTED");
-  // Batas prompt per-profil (888API: 10.000 karakter); default 20000
-  // (Hubmodel/upstream). Profil tanpa promptMaxChars -> 20000.
+  // Explicit profile contract; no global fallback or silent truncation.
   if (
     typeof input.prompt !== "string" ||
     !input.prompt.trim() ||
-    [...input.prompt].length > (model.promptMaxChars ?? 20000)
+    !Number.isSafeInteger(model.promptMaxChars) ||
+    [...input.prompt].length > model.promptMaxChars
   )
     throw videoError("INVALID_PROMPT");
   if (!["id", "en"].includes(input.promptLanguage ?? "id"))

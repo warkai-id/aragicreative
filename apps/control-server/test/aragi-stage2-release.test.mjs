@@ -364,11 +364,11 @@ test('Tahap 2.4 (Regresi 2 gambar + prompt 15.000 karakter & aturan per-model)',
   const prompt15k = prefix + 'A'.repeat(15000 - prefix.length);
   assert.equal([...prompt15k].length, 15000);
 
-  // Route 3 & S menerima 2 gambar + prompt 15.000 karakter
+  // Kontrak aplikasi Route 3 masih 15.000; model S dibatasi provider ke 8.000.
   for (const model of [ROUTE3, MODEL_S]) {
     const plan = compileVideo({
       model, mode: 'reference', resolution: '720p', ratio: '16:9', duration: 5,
-      prompt: prompt15k,
+      prompt: model === MODEL_S ? prompt15k.slice(0, 8000) : prompt15k,
       assets: [
         { assetId: img1.id, role: 'reference_image' },
         { assetId: img2.id, role: 'reference_image' },
@@ -377,6 +377,11 @@ test('Tahap 2.4 (Regresi 2 gambar + prompt 15.000 karakter & aturan per-model)',
     assert.equal(plan.attachmentCount, 2);
     assert.equal(plan.payload.content.length, 2);
   }
+
+  assert.throws(() => compileVideo({
+    model: MODEL_S, mode: 'reference', resolution: '720p', ratio: '16:9', duration: 5, prompt: prompt15k,
+    assets: [img1,img2].map(a => ({assetId:a.id,role:'reference_image'})),
+  }, resolveAsset, {forDispatch:true}), {code:'INVALID_PROMPT'});
 
   // Per-model bukan global: 888API Lite menolak prompt 15.000 karakter (promptMaxChars = 10000)
   assert.throws(
