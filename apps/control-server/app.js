@@ -83,7 +83,7 @@ window.addEventListener('DOMContentLoaded',()=>refresh().catch(e=>notify(`Studio
 // Seedance generation composer. Browser never sees API secrets; all validation is server-side.
 let sdCatalog=null,sdAssets=[],sdChosen=[],sdLiveConfiguration=null;
 // Gerbang Generate (item 5b): gate terakhir yang dirender + debounce preview.
-let sdGate=null,sdGateTimer=null,sdGateBusy=false,sdGateInputHash=null,sdGateLocalHash=null,sdGateAt=0;
+let sdGate=null,sdGateTimer=null,sdGateBusy=false,sdGateInputHash=null,sdGateLocalHash=null,sdGateAt=0,sdGateRevision=0;
 function sdText(id,text){$(id).textContent=text;}
 function sdOptions(id,items,value){const el=$(id);const prev=value??el.value;el.replaceChildren();items.forEach(item=>{const o=document.createElement('option');o.value=typeof item==='string'?item:item.id;o.textContent=item==='provider_default'?'Otomatis':typeof item==='string'?item:item.label;if(typeof item==='object'){o.disabled=Boolean(item.disabled);if(item.title)o.title=item.title;}el.append(o);});const choices=[...el.options].filter(o=>!o.disabled);if(choices.some(o=>o.value===prev))el.value=prev;else if(choices.length)el.value=choices[0].value;globalThis.aragiCredits?.buttons();}
 function sdCurrent(){
@@ -521,6 +521,13 @@ function sdGateSchedule(){
  clearTimeout(sdGateTimer);
  sdGateTimer=setTimeout(()=>{sdGateRefresh().catch(()=>{});},750);
 }
+window.addEventListener('aragi-credit-changed',()=>{
+ sdGateRevision++;sdGateAt=0;sdGateInputHash=null;
+ if(location.hash==='#video-studio'||location.hash==='#engine-readiness'){
+  sdGateRender(sdLocalGate());
+  sdGateSchedule();
+ }
+});
 async function sdGateRefresh(){
  if(location.hash!=='#video-studio'&&location.hash!=='#engine-readiness'||sdGateBusy)return;
  const local=sdLocalGate();
@@ -528,15 +535,17 @@ async function sdGateRefresh(){
  const inputHash=JSON.stringify(sdInput());
  // Input sama + gate server masih segar (<30 dtk) -> jangan panggil ulang.
  if(inputHash===sdGateInputHash&&Date.now()-sdGateAt<30000)return;
- sdGateBusy=true;
+ sdGateBusy=true;const revision=sdGateRevision;
  try{
   const plan=await api('/api/video/preview',{method:'POST',body:sdInput()});
   // Input berubah selagi preview berjalan -> jadwalkan ulang, buang hasil.
+  if(revision!==sdGateRevision)return;
   if(JSON.stringify(sdInput())!==inputHash){sdGateSchedule();return;}
   if(!plan.gate)return;
   sdGateInputHash=inputHash;sdGateAt=Date.now();
   sdGateRender(plan.gate);
  }catch(e){
+  if(revision!==sdGateRevision)return;
   const code=/^[A-Z][A-Z0-9_]+$/.test(e.message||'')?e.message:null;
   const failedId=code?gatePreviewErrorCheck(code):4;
   const merged={checks:local.checks.map(c=>{
@@ -545,7 +554,7 @@ async function sdGateRefresh(){
    return c;
   }),pass:false,firstFailure:{id:failedId,code},source:'local-error'};
   sdGateRender(merged);
- }finally{sdGateBusy=false;}
+ }finally{sdGateBusy=false;if(revision!==sdGateRevision)sdGateSchedule();}
 }
 for(const control of ['sd-model','sd-mode']){
  $(control).addEventListener('change',()=>{
@@ -651,7 +660,11 @@ async function sdRenderLiveJobs({selectAvailableModel=false}={}){
  const ready=jobs.find(j=>j.status==='ready'&&j.id===sdSelectedResult)||jobs.find(j=>j.status==='ready');sdShowPlayer(ready);
  const current=jobs.find(j=>sdPollable.has(j.status)&&(data.managed||!j.errorCode));
  if(current){sdText('sd-viewer-tag',current.status==='download_pending'?'Mengunduh hasil...':'Membuat video...');if(!ready)sdText('sd-viewer-note','Sedang diproses. Hasil muncul otomatis.');}
- if(current&&data.managed){sdText('sd-viewer-tag',videoText('Sedang diproses','Processing'));if(!ready)sdText('sd-viewer-note',videoText('Progres tersedia di bawah.','See job progress below.'));}
+ if(current&&data.managed&&!ready){
+  const downloading=current.status==='download_pending';
+  sdText('sd-viewer-tag',downloading?videoText('Mengambil MP4','Fetching MP4'):videoText('Sedang diproses','Processing'));
+  sdText('sd-viewer-note',downloading?videoText('Render selesai. Aragi sedang mengambil MP4 task ini.','Rendering finished. Aragi is fetching this task’s MP4.'):videoText('Progres tersedia di bawah.','See job progress below.'));
+ }
  if(!ready&&!current){
   sdText('sd-viewer-tag',jobs.length?'Periksa riwayat tugas':'Belum ada video');
   if(jobs[0]?.status==='failed'){

@@ -12,20 +12,25 @@ async function boundedJson(response){
  try{return JSON.parse(Buffer.concat(parts).toString('utf8'));}catch{throw fail('KEY_CHECK_INVALID_RESPONSE',502);}
 }
 export function createProviderConnectionTester({keyPools,fetchImpl=fetch,cooldownMs=30000,clock=Date.now}={}){
- const active=new Set(),last=new Map();
+ const active=new Map(),last=new Map();
  // Hasil terakhir per key (dalam jendela cooldown) — dipakai status baca
  // (/api/health, channelModels engine) supaya tidak fetch ulang setelah
  // Periksa Koneksi / tambah key baru saja memverifikasi key itu.
  const cached=keyId=>{const e=last.get(keyId);return e&&clock()-e.at<cooldownMs?e.result??null:null;};
- return Object.freeze({cached,async test({keyId}={}){
+ return Object.freeze({cached,async test({keyId,reuse=false}={}){
   if(typeof keyId!=='string'||!/^[a-f0-9]{24}$/.test(keyId))throw fail('INVALID_KEY_ID');
   const snapshot=await keyPools.list();const key=snapshot.pools.flatMap(p=>p.keys).find(k=>k.id===keyId);
   if(!key)throw fail('KEY_NOT_FOUND',404);
   if(!key.enabled)throw fail('KEY_DISABLED',409);
   if(!Object.hasOwn(endpoints,key.provider))throw fail('KEY_CHECK_PROVIDER_UNSUPPORTED',422);
-  const now=clock();if(active.has(keyId)||(last.has(keyId)&&now-last.get(keyId).at<cooldownMs))throw fail('KEY_CHECK_COOLDOWN',429);
-  active.add(keyId);last.set(keyId,{at:now,result:null});
-  try{
+  const now=clock(), pending=active.get(keyId), prior=last.get(keyId);
+  if(pending){if(reuse)return pending;throw fail('KEY_CHECK_COOLDOWN',429);}
+  if(prior&&now-prior.at<cooldownMs){
+   if(reuse&&prior.result)return prior.result;
+   throw fail('KEY_CHECK_COOLDOWN',429);
+  }
+  last.set(keyId,{at:now,result:null});
+  const work=(async()=>{
    const secret=await keyPools.getForInternalTask(keyId,key.group,key.provider);
    let response;try{response=await fetchImpl(endpoints[key.provider],{method:'GET',headers:{authorization:`Bearer ${secret}`,accept:'application/json'},redirect:'manual',signal:AbortSignal.timeout(15000)});}catch{throw fail('KEY_CHECK_UNAVAILABLE',503);}
    const base={provider:key.provider,keyId,checkedAt:new Date().toISOString(),method:'GET',generationCalls:0,enablesPaidGeneration:false,videoContractTested:false};
@@ -41,6 +46,8 @@ export function createProviderConnectionTester({keyPools,fetchImpl=fetch,cooldow
    if(modelIds.some(id=>id.length>160||/[\p{C}<>]/u.test(id)||id===secret))throw fail('KEY_CHECK_INVALID_RESPONSE',502);
    const ids=new Set(modelIds);
    return done({...base,state:'connected',catalogReadable:true,modelCount:ids.size,modelIds,matchingVideoModels:profiles.filter(m=>m.provider===key.provider).filter(m=>ids.has(m.id)).map(m=>m.id)});
-  }finally{active.delete(keyId);}
+  })();
+  active.set(keyId,work);
+  try{return await work;}finally{active.delete(keyId);}
  }});
 }

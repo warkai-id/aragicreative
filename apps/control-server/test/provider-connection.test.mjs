@@ -100,3 +100,16 @@ test('Periksa Koneksi 888API: GET /v1/models, cocokkan 3 model rute (spec §5.7)
  assert.equal(result.generationCalls,0);assert(!JSON.stringify(result).includes(secret888));
  assert.equal(calls,1);
 });
+
+test('manual check reuses a running catalog check and result without an extra provider call',async()=>{
+ let calls=0, resolve;
+ const gate=new Promise(r=>{resolve=r;});
+ const tester=createProviderConnectionTester({keyPools:pools(),fetchImpl:async()=>{calls++;await gate;return Response.json({data:[{id:'seedance2.5-S（全参考）'}]});}});
+ const bg=tester.test({keyId:id});
+ const click=tester.test({keyId:id,reuse:true});
+ resolve();
+ const [first,second]=await Promise.all([bg,click]);
+ assert.deepEqual(second,first);
+ assert.deepEqual(await tester.test({keyId:id,reuse:true}),first);
+ assert.equal(calls,1);
+});

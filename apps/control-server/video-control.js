@@ -53,6 +53,14 @@ const feedbackMessages = {
     "Hasil tersedia. Admin perlu memverifikasi host unduhan.",
     "Result available. The admin needs to verify the download host.",
   ],
+  AIIDE_VIDEO_FETCH_TIMEOUT: [
+    "Render sudah selesai, tetapi transfer MP4 dari provider belum tuntas. Aragi mencoba mengambil hasil task ini lagi. Jangan klik Hasilkan ulang.",
+    "Rendering finished, but the provider MP4 transfer did not complete. Aragi will retry fetching this task. Do not generate it again.",
+  ],
+  AIIDE_VIDEO_RANGE_INVALID: [
+    "Render sudah selesai, tetapi data unduhan MP4 belum lengkap. Aragi akan mencoba lagi pada task yang sama.",
+    "Rendering finished, but the MP4 download is incomplete. Aragi will retry fetching the same task.",
+  ],
   AIIDE_VIDEO_FETCH_FAILED: [
     "Pengambilan MP4 tertunda. Engine mengambil ulang task yang sama.",
     "MP4 retrieval is pending. The engine will fetch the same task again.",

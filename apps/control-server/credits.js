@@ -124,10 +124,15 @@
   document.addEventListener('change',refreshPrices);
   const workflow=el('workflow');
   if(workflow)new MutationObserver(changes=>{if(changes.some(c=>[...c.addedNodes].some(n=>n.nodeType===1)))buttons();}).observe(workflow,{childList:true,subtree:true});
+  let videoCreditSnapshot=null;
   async function wallet(){
     if(!active)return;
     const serial=++refreshSerial,[data,prices]=await Promise.all([api('/api/credits/me'),api('/api/credits/prices').catch(()=>null)]);
     if(serial!==refreshSerial)return;
+    const snapshot=JSON.stringify([data.available,data.held,data.spent]);
+    const changed=videoCreditSnapshot!==null&&videoCreditSnapshot!==snapshot;
+    videoCreditSnapshot=snapshot;
+    if(changed)window.dispatchEvent(new Event('aragi-credit-changed'));
     offers=prices?.offers||[];pricesUnavailable=!prices;priceCards(pricesUnavailable);buttons();
     text('credit-balance-link',(document.documentElement.lang==='en'?'Balance ':'Saldo ')+fmt(data.available));text('credit-available',fmt(data.available));text('credit-held',fmt(data.held));text('credit-spent',fmt(data.spent));
     const current={'image-studio':'image','voice-studio':'voice','video-studio':'video','motion-studio':'motion','workflow':'workflow','previz-studio':'previz'}[location.hash.slice(1)];
@@ -235,7 +240,7 @@
   setInterval(()=>{if(!document.hidden&&active)refresh();},30000);
   window.aragiCredits={
     get enabled(){return active;},
-    async session(s){active=s.authenticated&&s.creditEnabled;admin=s.role==='admin'&&s.interfaceMode==='admin';el('credit-balance-link').hidden=!active;if(active)await view();},
+    async session(s){if(!s.authenticated)videoCreditSnapshot=null;active=s.authenticated&&s.creditEnabled;admin=s.role==='admin'&&s.interfaceMode==='admin';el('credit-balance-link').hidden=!active;if(active)await view();},
     async authorize(path,body){
       if(!active||body.consent!=='I_ACCEPT_PROVIDER_CHARGES')return;
       const studio={'/api/images/generate':'image','/api/workflow/analyse':'workflow'}[path];

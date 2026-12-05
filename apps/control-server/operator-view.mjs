@@ -192,9 +192,11 @@ export function researchPrice(id,resolution,seconds=5){
 // Estimasi live satu klip video untuk preview/submit (harga modal provider +
 // margin Aragi Rp250 x detik output, maks Rp7.500 per klip 30 detik):
 // null bila durasi tidak valid atau tarif model belum ada di tabel harga.
-export const ARAGI_MARGIN_PER_SECOND=250;
-export const ARAGI_MARGIN_MAX_RP=7500;
-export const ARAGI_RATE_VERSION='aragi-rate-2026-12-v2';
+// Cost-only pilots leave the product pricing formula available for later rollout.
+const costOnly=process.env.ARAGI_VIDEO_PRICING==='provider-cost';
+export const ARAGI_MARGIN_PER_SECOND=costOnly?0:250;
+export const ARAGI_MARGIN_MAX_RP=costOnly?0:7500;
+export const ARAGI_RATE_VERSION=costOnly?'aragi-rate-2026-12-v2-cost':'aragi-rate-2026-12-v2';
 export function aragiMarginRp(duration,marginPerSecond=ARAGI_MARGIN_PER_SECOND,maxMarginRp=ARAGI_MARGIN_MAX_RP){
  if(!Number.isFinite(duration)||duration<=0)return 0;
  return Math.min(Math.round(marginPerSecond*duration),maxMarginRp);

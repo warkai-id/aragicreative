@@ -696,7 +696,7 @@ export function createLocalConsole({googleAuth=createGoogleAuth(),host='127.0.0.
    }
    if(req.method==='POST'&&p==='/api/key-pools/test'){
      const body=await readJson(1000);if(!body||typeof body!=='object'||Array.isArray(body)||Object.keys(body).join(',')!=='keyId')return fail(422,'KEY_CHECK_INPUT_INVALID');
-     return send(200,await keyConnection.test(body));
+     return send(200,await keyConnection.test({keyId:body.keyId,reuse:true}));
    }
    if(req.method==='POST'&&p==='/api/key-pools/policy'){
       const {group,strategy}=await readJson();return send(200,await keyPools.setPolicy(group,strategy));
